@@ -6,7 +6,7 @@ import pytest
 from agentconf import AgentsConfig
 from agentconf.models.capability_profile import CapabilityProfile
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -87,7 +87,7 @@ async def test_managed_room_continues_workspace_pages(tmp_path, scenario):
             )
             for name in queries:
                 ref = {"package": "ghrah.fs", "version": "0.2.0", "member": name}
-                await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
                 await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": name})
             await call(_AGENT + "start", agent)
             address = {"project_id": room.project_id, "room_id": room.room_id}

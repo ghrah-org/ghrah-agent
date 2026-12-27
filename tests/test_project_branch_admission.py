@@ -4,7 +4,7 @@ import json
 from agentconf import AgentsConfig
 from agentconf.models.capability_profile import CapabilityProfile
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery
 from test_project_managed_tools import _function, _reply
 
@@ -105,7 +105,7 @@ async def test_project_admission_shares_text_and_serializes_work_before_and_afte
                     "write_roots": [str(workspace)],
                 },
             )
-            await call(_AGENT + "ability-grant", {**agent, "ref": _WRITE})
+            await change_member(call, "grant", {**agent, "ref": _WRITE})
 
             async def configure(room_id, branch_id, endpoint, selection):
                 scope = {**agent, "room_id": room_id, "branch_id": branch_id}

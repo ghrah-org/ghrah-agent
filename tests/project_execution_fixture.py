@@ -2,11 +2,28 @@
 
 import json
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Literal
 
 from agentconf import AgentsConfig
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+async def change_member(
+    call: Callable[[str, dict], Awaitable[dict]],
+    operation: Literal["grant", "revoke"],
+    request: dict,
+) -> dict:
+    """按该 Agent 的当前修订授予或撤回成员。冲突直接交给测试处理。"""
+    assert "expected_revision" not in request, "指定修订的测试应直接调用授权接口"
+    scope = {key: request[key] for key in ("project_id", "agent_id")}
+    state = await call("project/project-agent-ability-list", {**scope, "cursor": None})
+    return await call(
+        "project/project-agent-ability-" + operation,
+        {**request, "expected_revision": state["revision"]},
+    )
 
 
 def model_edition(root: Path, port: int, *, slots: int = 1, mapping_grant: bool = True) -> Path:

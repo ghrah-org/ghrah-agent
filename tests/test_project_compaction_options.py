@@ -7,7 +7,7 @@ import sys
 import pytest
 from aiohttp import web
 from ghrah.legacy.validation import encoded_size
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_large_context_backpressure import _register_model
 from test_managed_tool_compaction import _READ
 from test_project_execution import _create_agent, _edition, _wait_delivery
@@ -58,7 +58,7 @@ async def test_summary_endpoint_and_budget_are_independent(tmp_path, scenario):
             scope = {**agent, "room_id": room.room_id, "branch_id": branch.branch_id}
             await call(_AGENT + "start", agent)
             if managed:
-                await call(_AGENT + "ability-grant", {**agent, "ref": _READ})
+                await change_member(call, "grant", {**agent, "ref": _READ})
                 await call(_AGENT + "ability-bind", {**agent, "ref": _READ, "name": "branch_info"})
             snapshot = await call(_AGENT + "branch-configuration", scope)
             options = {

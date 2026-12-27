@@ -8,6 +8,7 @@ from ghrah_kernel.kernel.rpc_payload import result_budget
 from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.rpc_payload import MAX_SEQUENCE
 from ghrah_kernel.wire import MAX_MESSAGE_BYTES
+from project_execution_fixture import change_member
 from test_project_input_limits import (
     _AGENT,
     _READ_REF,
@@ -59,7 +60,7 @@ async def test_complete_configuration_after_model_claim(tmp_path, monkeypatch, c
             for room, branch in rooms
         ]
         grant = {**agent, "ref": _READ_REF}
-        await call(_AGENT + "ability-grant", grant)
+        await change_member(call, "grant", grant)
         await call(_AGENT + "ability-unbind", {**agent, "name": _READ_REF["member"]})
         for name in names:
             await call(_AGENT + "ability-bind", {**grant, "name": name})
@@ -153,7 +154,7 @@ async def test_complete_configuration_after_model_claim(tmp_path, monkeypatch, c
                 assert await call(_READ, b) == other
     async with _edition(manifest, {}) as call:
         assert await call(_READ, a) == saved
-        await call(_AGENT + "ability-revoke", grant)
+        await change_member(call, "revoke", grant)
         revoked = await call(_READ, a)
         assert revoked["last_claim"] == claim
         assert not any(row["declared"] for row in revoked["tools"])

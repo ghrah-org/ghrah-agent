@@ -3,7 +3,7 @@ import json
 
 import pytest
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -135,7 +135,7 @@ async def test_managed_room_workspace_reads_return_by_call_and_recheck_current_p
 
             await configure_paths([work, extra])
             for member in _TOOLS:
-                await call(_AGENT + "ability-grant", {**agent, "ref": _ref(member)})
+                await change_member(call, "grant", {**agent, "ref": _ref(member)})
                 await call(_AGENT + "ability-bind", {**agent, "ref": _ref(member), "name": member})
             scope = {**agent, "room_id": room.room_id, "branch_id": session.branch_id}
             (branch,) = (await call(_AGENT + "chain-branches", scope))["items"]
@@ -248,7 +248,7 @@ async def test_managed_room_workspace_reads_return_by_call_and_recheck_current_p
             awaiting, release = pause[prompt]
             turn_id = await send(prompt)
             await asyncio.wait_for(awaiting.wait(), 5)
-            await call(_AGENT + "ability-revoke", {**agent, "ref": _ref("read_file")})
+            await change_member(call, "revoke", {**agent, "ref": _ref("read_file")})
             release.set()
             await settled(turn_id, prompt, {"revoked": "ABILITY_DENIED"})
             assert observed[prompt]["still-listed"] == success["list"]
@@ -331,7 +331,7 @@ async def test_project_text_and_branch_info_survive_unavailable_workspace(
         async with _edition(manifest, {}) as call:
             agent, ((room, session), (text_room, text_session)) = await _create_agent(call, None)
             for name, ref in refs.items():
-                await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
                 await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": name})
             scope = {**agent, "room_id": room.room_id, "branch_id": session.branch_id}
             (branch,) = (await call(_AGENT + "chain-branches", scope))["items"]

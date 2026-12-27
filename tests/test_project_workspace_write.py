@@ -7,7 +7,7 @@ import pytest
 from aiohttp import web
 from ghrah.legacy.ability.system_entries import EXECUTE_TOOL
 from ghrah.legacy.persistence.schema import SCHEMA_VERSION
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -163,9 +163,9 @@ async def test_room_workspace_write_approval_restarts_and_revalidates(tmp_path, 
             agent, ((room, session), (other, other_session)) = await _create_agent(call, workspace)
             await configure_paths(call, write=True)
             await call(_AGENT + "start", agent)
-            await call(_AGENT + "ability-grant", {**agent, "ref": _REF})
+            await change_member(call, "grant", {**agent, "ref": _REF})
             if forwarded:
-                await call(_AGENT + "ability-grant", {**agent, "ref": asdict(EXECUTE_TOOL)})
+                await change_member(call, "grant", {**agent, "ref": asdict(EXECUTE_TOOL)})
             else:
                 await call(_AGENT + "ability-bind", {**agent, "ref": _REF, "name": "write_file"})
             await select_write_tool(call, room, session.branch_id)
@@ -277,7 +277,7 @@ async def test_room_workspace_write_approval_restarts_and_revalidates(tmp_path, 
                 elif prompt == "撤销路径":
                     await configure_paths(call, write=False)
                 else:
-                    await call(_AGENT + "ability-revoke", {**agent, "ref": _REF})
+                    await change_member(call, "revoke", {**agent, "ref": _REF})
                 await call(_AGENT + "start", agent)
                 await finish(call, pending, prompt, {"error": error})
                 if prompt == "撤销路径":
@@ -401,9 +401,9 @@ async def test_workspace_request_is_a_new_execution(tmp_path, forwarded):
                 },
             )
             await call(_AGENT + "start", agent)
-            await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+            await change_member(call, "grant", {**agent, "ref": ref})
             if forwarded:
-                await call(_AGENT + "ability-grant", {**agent, "ref": asdict(EXECUTE_TOOL)})
+                await change_member(call, "grant", {**agent, "ref": asdict(EXECUTE_TOOL)})
             else:
                 await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": name})
             assert (await send("before"))["requestable"] is True

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager, closing
 import pytest
 from aiohttp import web
 from ghrah_subject.storage import open_database
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from template_fixture import TemplateFixture
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _READ_REF, _function, _reply
@@ -125,7 +125,7 @@ async def test_all_default_aliases_reach_model_alongside_discovery(tmp_path):
     async with _project(tmp_path, model) as (call, agent, rooms, database):
         room, branch = rooms[0]
         grant = {**agent, "ref": _READ_REF}
-        await call(_AGENT + "ability-grant", grant)
+        await change_member(call, "grant", grant)
         await call(_AGENT + "ability-unbind", {**agent, "name": _READ_REF["member"]})
         names = [f"alias{i:02}" for i in range(1, 66)]
         for name in reversed(names):
@@ -134,7 +134,7 @@ async def test_all_default_aliases_reach_model_alongside_discovery(tmp_path):
         for key, expected in (("plain", names), ("search", with_search)):
             if key == "search":
                 ref = {**_READ_REF, "version": "0.2.0", "member": "search_tools"}
-                await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
             scope = {**agent, "room_id": room.room_id, "branch_id": branch.branch_id}
             receipt = await call(_SEND, {**scope, "client_request_id": key, "text": key})
             turn = await _wait_delivery(database, receipt["deliveries"][0]["delivery_id"])

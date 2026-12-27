@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -155,7 +155,7 @@ async def test_workspace_roots_retirement_preserves_grants_but_rejects_old_appro
             ]
             bindings = [{"name": ref["member"], "ref": ref} for ref in refs]
             for binding in bindings:
-                await call(_AGENT + "ability-grant", {**agent, "ref": binding["ref"]})
+                await change_member(call, "grant", {**agent, "ref": binding["ref"]})
                 await call(_AGENT + "ability-bind", {**agent, **binding})
             scope = {**agent, "room_id": room.room_id, "branch_id": session.branch_id}
             (branch,) = (await call(_AGENT + "chain-branches", scope))["items"]

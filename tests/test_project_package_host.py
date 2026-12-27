@@ -10,7 +10,7 @@ import yaml
 from aiohttp import web
 from ghrah.legacy.ability.package.lock import read_lock
 from ghrah.legacy.ability.system_entries import SKILL_LOAD, SKILL_RUN, SKILL_SEARCH
-from project_execution_fixture import ROOT, model_edition
+from project_execution_fixture import ROOT, change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery
 from test_project_managed_tools import _function, _reply
 
@@ -138,7 +138,7 @@ demo = ["render_document"]
                 (asdict(SKILL_LOAD), None),
                 (asdict(SKILL_RUN), None),
             ):
-                await call(AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
                 if name:
                     await call(AGENT + "ability-bind", {**agent, "ref": ref, "name": name})
             await call(AGENT + "start", agent)

@@ -17,7 +17,7 @@ from ghrah.legacy.chat.actor import Message, ModelError
 from ghrah.legacy.chat.content import ContentBlock
 from ghrah.project_runtime.project_model import ProjectTextModel
 from ghrah_kernel.payloads import encode_payload
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 
 _AGENT = "project/project-agent-"
@@ -178,7 +178,7 @@ async def test_real_managed_tool_batch_survives_pause_restart_and_keeps_live_sco
         async with _edition(manifest, {}) as call:
             agent, ((room, session), (other, other_session)) = await _create_agent(call, workspace)
             for ref in (_READ_REF, _EFFECT_REF):
-                await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
                 await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": ref["member"]})
             scope = await branch(call, room, session)
             other_scope = await branch(call, other, other_session)
@@ -297,8 +297,8 @@ async def test_real_managed_tool_batch_survives_pause_restart_and_keeps_live_sco
             ]
             revoked = await send(call, room, "revoked", "撤销测试")
             await asyncio.wait_for(revoke_waiting.wait(), 5)
-            await call(_AGENT + "ability-revoke", {**agent, "ref": _READ_REF})
-            await call(_AGENT + "ability-grant", {**agent, "ref": _READ_REF})
+            await change_member(call, "revoke", {**agent, "ref": _READ_REF})
+            await change_member(call, "grant", {**agent, "ref": _READ_REF})
             await call(_AGENT + "ability-bind", {**agent, "ref": _READ_REF, "name": "branch_info"})
             revoke_release.set()
             await _wait_state(database, revoked, "completed")
@@ -361,7 +361,7 @@ async def test_real_managed_tool_counts_do_not_limit_a_model_step_or_turn(tmp_pa
         database = tmp_path / "core/core.sqlite3"
         async with _edition(manifest, {}) as call:
             agent, ((room, session), _) = await _create_agent(call, workspace)
-            await call(_AGENT + "ability-grant", {**agent, "ref": _READ_REF})
+            await change_member(call, "grant", {**agent, "ref": _READ_REF})
             await call(_AGENT + "ability-bind", {**agent, "ref": _READ_REF, "name": "branch_info"})
             scope = {**agent, "room_id": room.room_id, "branch_id": session.branch_id}
             (branch,) = (await call(_AGENT + "chain-branches", scope))["items"]

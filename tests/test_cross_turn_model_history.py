@@ -8,7 +8,7 @@ import pytest
 from agentconf import AgentsConfig
 from aiohttp import web
 from ghrah_kernel.payloads import encode_payload
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _AGENT, _READ_REF, _SEND, _function, _reply
 
@@ -58,7 +58,7 @@ async def test_next_turn_http_includes_the_entire_previous_exchange(tmp_path, re
         async with _edition(manifest, {}) as call:
             agent, ((room, branch), _) = await _create_agent(call, None)
             scope = {**agent, "room_id": room.room_id, "branch_id": branch.branch_id}
-            await call(_AGENT + "ability-grant", {**agent, "ref": _READ_REF})
+            await change_member(call, "grant", {**agent, "ref": _READ_REF})
             await call(_AGENT + "ability-bind", {**agent, "ref": _READ_REF, "name": "branch_info"})
             baseline = await call(_AGENT + "branch-configuration", scope)
             await call(

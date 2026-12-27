@@ -9,7 +9,7 @@ from dataclasses import asdict
 from aiohttp import web
 from ghrah.legacy.ability.system_entries import EXECUTE_TOOL
 from ghrah_kernel.integration.identity import Subject
-from project_execution_fixture import ROOT, model_edition
+from project_execution_fixture import ROOT, change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -178,7 +178,7 @@ async def test_delegated_mixed_package_in_project_room(tmp_path, monkeypatch):
             assert not await executable(read) and not await executable(_SAVE)
             await manage(True)
             for ref in (read, _SAVE, asdict(EXECUTE_TOOL)):
-                await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                await change_member(call, "grant", {**agent, "ref": ref})
                 if ref["package"] == "lab.metrics":
                     await call(
                         _AGENT + "ability-bind", {**agent, "ref": ref, "name": ref["member"]}

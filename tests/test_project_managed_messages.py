@@ -9,7 +9,7 @@ from aiohttp import web
 from ghrah_kernel.integration.identity import Subject
 from ghrah_subject.agent_messages import AgentMessages
 from ghrah_subject.storage import SubjectError
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import (
     CONVERSATION,
     _create_agent,
@@ -98,7 +98,7 @@ async def test_managed_message_uses_original_branch_and_survives_pause_restart(t
                 "project/project-create", {"name": "外部项目", "request_id": "foreign"}
             )
             targets["跨项目"] = await target(foreign["project_id"], "foreign-recipient")
-            await call(_AGENT + "ability-grant", {**sender, "ref": _EFFECT})
+            await change_member(call, "grant", {**sender, "ref": _EFFECT})
             await call(_AGENT + "ability-bind", {**sender, "ref": _EFFECT, "name": "send"})
             scope = {**sender, "room_id": room.room_id, "branch_id": session.branch_id}
             (main,) = (await call(_AGENT + "chain-branches", scope))["items"]

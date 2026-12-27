@@ -10,7 +10,7 @@ from pathlib import Path
 from aiohttp import web
 from ghrah_subject.linux_sandbox import backend_available
 from ghrah_subject.workspace_ability import READS, SHELL
-from project_execution_fixture import ROOT, model_edition
+from project_execution_fixture import ROOT, change_member, model_edition
 from subject_notes_fixture import FIRST, SECOND
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
@@ -164,7 +164,7 @@ async def test_subject_hosts_share_one_publisher(tmp_path, monkeypatch):
             refs = (_READ, FIRST, SECOND)
             for ref in refs + ((SHELL,) if shell else ()):
                 payload = {**agent, "ref": asdict(ref)}
-                await call(_AGENT + "ability-grant", payload)
+                await change_member(call, "grant", payload)
                 await call(_AGENT + "ability-bind", {**payload, "name": ref.member})
             page = await call(_AGENT + "ability-list", agent)
             entry = next(row for row in page["items"] if row["ref"] == qualified)

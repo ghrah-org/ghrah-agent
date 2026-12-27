@@ -7,7 +7,7 @@ import pytest
 from agentconf import AgentsConfig
 from agentconf.models.capability_profile import CapabilityProfile
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 
 _AGENT = "project/project-agent-"
@@ -127,7 +127,7 @@ async def test_managed_tool_compaction_keeps_pairs_and_history_after_restart(
             for index, text in enumerate(initial):
                 turn = await send(f"input-{index}", text)
                 await _wait_state(database, turn, "completed")
-            await call(_AGENT + "ability-grant", {**agent, "ref": _READ})
+            await change_member(call, "grant", {**agent, "ref": _READ})
             await call(_AGENT + "ability-bind", {**agent, "ref": _READ, "name": "branch_info"})
             baseline = await call(_AGENT + "branch-configuration", branch_scope)
             await call(

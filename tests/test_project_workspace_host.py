@@ -3,7 +3,7 @@
 import json
 
 from aiohttp import web
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -79,7 +79,7 @@ async def test_multi_workspace_and_shared_directory_through_room(tmp_path):
                 )
                 for name in ("read_file", "write_file"):
                     ref = {"package": "ghrah.fs", "version": "0.1.0", "member": name}
-                    await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+                    await change_member(call, "grant", {**agent, "ref": ref})
                     await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": name})
                 await call(_AGENT + "start", agent)
                 return {**agent, "room_id": room.room_id}, mounts

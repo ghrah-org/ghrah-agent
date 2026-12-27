@@ -14,7 +14,7 @@ from ghrah.legacy.persistence.payload_files import saved_limit
 from ghrah_kernel.provider import ProviderFault
 from ghrah_kernel.rpc_requests import RequestError
 from ghrah_subject.project_agents import ProjectAgents
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_input_limits import _AGENT, _READ, _SEND, _project, _reply
 from test_project_managed_tools import _function
@@ -236,7 +236,7 @@ async def test_template_create_update_get_and_apply(tmp_path, monkeypatch):
 async def _configure(call, agent, room, branch, refs, percent=10):
     scope = {**agent, "room_id": room.room_id, "branch_id": branch.branch_id}
     for ref in refs:
-        await call(_AGENT + "ability-grant", {**agent, "ref": ref})
+        await change_member(call, "grant", {**agent, "ref": ref})
         await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": ref["member"]})
     initial = await call(_AGENT + "branch-configuration", scope)
     options = dict(

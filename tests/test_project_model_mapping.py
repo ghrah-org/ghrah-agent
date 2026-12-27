@@ -10,7 +10,7 @@ import pytest
 from aiohttp import web
 from ghrah.legacy.core import open_core
 from ghrah_kernel.payloads import encode_payload
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="需要 Linux 共享映射和 procfs")
@@ -223,7 +223,7 @@ async def test_large_mixed_reply_and_room_detail_survive_control_frame_budget(tm
         async with _edition(manifest, {}) as call:
             scope, ((room, _), (other_room, _)) = await _create_agent(call, None)
             ref = {"package": "ghrah.core", "version": "0.1.0", "member": "branch_info"}
-            await call("project/project-agent-ability-grant", {**scope, "ref": ref})
+            await change_member(call, "grant", {**scope, "ref": ref})
             await call(
                 "project/project-agent-ability-bind", {**scope, "ref": ref, "name": "branch_info"}
             )

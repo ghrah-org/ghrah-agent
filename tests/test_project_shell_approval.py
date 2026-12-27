@@ -4,7 +4,7 @@ import os
 import pytest
 from aiohttp import web
 from ghrah_subject.linux_sandbox import backend_available
-from project_execution_fixture import model_edition
+from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
 
@@ -133,7 +133,7 @@ async def test_room_shell_approval_restarts_runs_once_and_rechecks_workspace(tmp
             agent, ((room, session), (other, _)) = await _create_agent(call, workspace)
             await configure_paths(call, True)
             await call(_AGENT + "start", agent)
-            await call(_AGENT + "ability-grant", {**agent, "ref": _REF})
+            await change_member(call, "grant", {**agent, "ref": _REF})
             await call(_AGENT + "ability-bind", {**agent, "ref": _REF, "name": "execute_command"})
             address = {**agent, "room_id": room.room_id, "branch_id": session.branch_id}
             (branch,) = (await call(_AGENT + "chain-branches", address))["items"]
@@ -222,7 +222,7 @@ async def test_room_shell_approval_restarts_runs_once_and_rechecks_workspace(tmp
                 elif key == "path-revoked":
                     await configure_paths(call, False)
                 else:
-                    await call(_AGENT + "ability-revoke", {**agent, "ref": _REF})
+                    await change_member(call, "revoke", {**agent, "ref": _REF})
                 await call(_AGENT + "start", agent)
                 await finish(call, pending, key, error)
                 name, cwd = scenarios[key]
