@@ -27,7 +27,7 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 7，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| ghrah-subject | 0.3.0-alpha.0 修订 8，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
 | subject-project-web | 0.3.0-alpha.0 修订 6，导出 `subject` | 含文件权限设置和能力换版核对。联验使用 Observer 后端修订 9 和壳修订 6 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
@@ -49,6 +49,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 在 Agent 的“能力管理”中打开“工作区与文件权限”。选择“启用快捷设置”，勾选项目工作区，指定默认工作目录，核对区内外的权限后保存。预选档位允许工作区内读写、区外只读。也可以选择仅工作区内只读、内外只读或完全文件系统访问。区外包含未选中的本机目录，可能涉及个人资料。移出列表后按区外规则处理。如需禁止访问，请将该项设为禁止。
 
 文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。Shell 继续使用单独的显式路径授权。
+
+Windows 支持本机固定盘和可移动盘上的目录枚举、读取、搜索和受管写入。路径可相对工作目录，也可使用带盘符的绝对路径。区外授权覆盖本机磁盘，仍会排除禁止访问的目录。网络共享、设备路径、短名别名、备用数据流和重解析点（含目录联接）不可用。Windows 的命令沙箱仍未接入。
 
 ## 配置与旧实例验收
 

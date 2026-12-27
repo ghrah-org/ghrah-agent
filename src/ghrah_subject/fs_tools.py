@@ -54,7 +54,10 @@ class WorkspaceFileScope:
                 value.encode("utf-8")
             except UnicodeEncodeError as exc:
                 raise CoreError("INVALID_ARGUMENT", "文件路径编码无效") from exc
-            target = self.cwd / value
+            path = Path(value)
+            if os.name == "nt" and path.anchor and not path.is_absolute():
+                raise CoreError("ACCESS_DENIED", "不接受省略盘符或盘内工作目录的路径")
+            target = self.cwd / path
             if (
                 target.anchor == "//"
                 or ".." in target.parts
@@ -105,14 +108,13 @@ def _entries(
         )
         if len(ordered) > MAX_ENTRIES:
             raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "目录包含过多条目")
-        for item in ordered:
-            info = item.stat(follow_symlinks=False)
+        for name, info in ordered:
             is_dir, is_file = stat.S_ISDIR(info.st_mode), stat.S_ISREG(info.st_mode)
             if not is_dir and not is_file:
                 continue
-            path = (*base, item.name)
+            path = (*base, name)
             yield {
-                "name": item.name,
+                "name": name,
                 "path": "/".join(path),
                 "type": "directory" if is_dir else "file",
                 "size": info.st_size if is_file else -1,
@@ -160,7 +162,7 @@ def _search_files(root: Path, args: Arguments, *, excluded: tuple[Path, ...] = (
     remaining_output = RESULT_BYTES
     deadline = monotonic() + 2
     with fs_paths.directory(root, path[:-1]) as fd:
-        info = os.stat(path[-1], dir_fd=fd, follow_symlinks=False) if path else os.fstat(fd)
+        info = fs_paths.info(fd, path[-1]) if path else os.fstat(fd)
     if stat.S_ISDIR(info.st_mode):
         files = _search_paths(root, path, deadline, excluded)
     else:

@@ -1,6 +1,7 @@
 """按 Agent 选定的挂载和实际目标裁定文件操作，不改变 Shell 的显式挂载。"""
 
 import json
+import os
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -159,8 +160,13 @@ def file_scope(
         if Path(row[0]) not in selected
     )
     blocked = set()
-    reads = {Path("/")} if mode != "workspace_read" else set()
-    writes = {Path("/")} if mode == "full_access" else set()
+    outside = {Path("/")}
+    if os.name == "nt" and mode != "workspace_read":
+        from .fs_windows import local_drives
+
+        outside = set(local_drives())
+    reads = outside.copy() if mode != "workspace_read" else set()
+    writes = outside if mode == "full_access" else set()
     target = cwd / write_target if isinstance(write_target, str) and write_target else None
     destination = current if target is None else "outside"
     direct = False

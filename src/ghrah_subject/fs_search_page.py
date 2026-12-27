@@ -104,7 +104,7 @@ class _Page:
                         items = fs_paths.visible_entries(fd, parent, self.excluded, MAX_ENTRIES + 1)
                     except TimeoutError:
                         raise _PageStopError("time_budget", terminal=True) from None
-                    names = [item.name for item in items]
+                    names = [name for name, _ in items]
                     if len(names) > MAX_ENTRIES:
                         raise _PageStopError("directory_entry_limit", terminal=True)
                     # 子项的权限或硬链接数变化可能不改变父目录时间戳。
@@ -122,7 +122,7 @@ class _Page:
             directory.index += 1
             self.entries += 1
             with fs_paths.directory(self.root, directory.path) as fd:
-                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                info = fs_paths.info(fd, name)
             path = (*directory.path, name)
             if stat.S_ISDIR(info.st_mode):
                 self.state.directories.append(Directory(path, stamp(info)))
@@ -241,7 +241,7 @@ def search_page(root: Path, args: dict, query: tuple, *, excluded: tuple[Path, .
                     require_version(directory.version, stamp(os.fstat(fd)))
         else:
             with fs_paths.directory(root, path[:-1]) as fd:
-                info = os.stat(path[-1], dir_fd=fd, follow_symlinks=False) if path else os.fstat(fd)
+                info = fs_paths.info(fd, path[-1]) if path else os.fstat(fd)
             if stat.S_ISDIR(info.st_mode):
                 state.directories.append(Directory(path, stamp(info)))
             else:

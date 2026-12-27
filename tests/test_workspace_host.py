@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from ghrah.executor_registry import ExecutorRegistry
+from ghrah.legacy.ability.host import HostCall
 from ghrah.legacy.agents.entity.managed_effects import ManagedCallAddress
 from ghrah.legacy.agents.entity.tool_approval import ApprovedPlan, DirectPlan
 from ghrah.legacy.core import open_core
@@ -19,6 +20,7 @@ from ghrah_kernel.integration.identity import Subject
 from ghrah_kernel.provider import ProviderFault
 
 from ghrah_subject import __file__ as subject_file
+from ghrah_subject.agent_access import ActiveAgent
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
 from ghrah_subject.workspace_ability import (
@@ -372,3 +374,72 @@ def test_direct_create_is_bound_to_current_mount_and_absent_target(tmp_path):
         mounts.update(**scope, expected_revision=3, direct_create=False)
         reject(first)
         assert not (root / "another").exists()
+
+
+async def test_every_bundled_file_member_runs_with_a_real_workspace(tmp_path):
+    """在同一个运行绑定上执行所有随包读取和写入版本，包括非 BMP 字符和新目录。"""
+    root = tmp_path / "工作空间"
+    root.mkdir()
+    sample = root / "记录📄.txt"
+    sample.write_bytes("第一行\r\n第二行".encode())
+    with open_database(tmp_path / "db/subject.db") as db:
+        project = Projects(db).create("caller", request_id="p", name="项目").value["project_id"]
+        mounts = Workspaces(db)
+        mounts.attach(
+            "caller",
+            project_id=project,
+            request_id="a",
+            name="项目",
+            path=str(root),
+            expected_revision=0,
+        )
+        identity = ActiveAgent(project, uuid4().hex, uuid4().hex)
+        runs = WorkspaceRuns(mounts)
+        runs.configure(
+            project_id=project,
+            agent_id=identity.agent_id,
+            expected_revision=1,
+            override=None,
+            read_roots=[str(root)],
+            write_roots=[str(root)],
+        )
+        access = SimpleNamespace(for_instance=lambda agent, instance: identity)
+        host = WorkspaceHost(WorkspaceEffects(runs), access)
+        address = ManagedCallAddress(
+            identity.agent_id,
+            identity.instance_id,
+            None,
+            "branch",
+            "delivery",
+            "turn",
+            1,
+            0,
+            0,
+            "id",
+        )
+        args = {
+            "list_directory": {"dir_path": "."},
+            "search_files": {"path": ".", "pattern": "第二行"},
+            "read_file": {"file_path": sample.name},
+        }
+        for ref in READS:
+            call = HostCall(ref, address, args[ref.member], lambda: None, caller_domain_id="core")
+            result = await host.invoke(call)
+            if ref.member == "read_file":
+                assert result["content"] == "第一行\r\n第二行"
+            elif ref.member == "search_files":
+                assert result["total"] == 1 and result["matches"][0]["line"] == 2
+            else:
+                assert [item["name"] for item in result["entries"]] == [sample.name]
+
+        for ref in (WRITE, *REQUEST_WRITES):
+            name = f"新建/{ref.version}/报告📄.txt"
+            body = {"file_path": name, "content": "已批准\n"}
+            call = HostCall(ref, address, body, lambda: None, caller_domain_id="core")
+            preview = host.plan(call)
+            plan = preview if ref == WRITE else preview["plan"]
+            assert not (root / name).parent.exists()
+            approved = ApprovedPlan(plan["plan_id"], int(time()) + 60)
+            receipt = await host.invoke(replace(call, approval=approved))
+            assert receipt["file_path"] == str(root / name)
+            assert (root / name).read_bytes() == body["content"].encode()

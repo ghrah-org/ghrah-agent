@@ -27,8 +27,8 @@ def scope(tmp_path):
     (current / "config").write_text("match hidden")
     return WorkspaceFileScope(
         current,
-        (Path("/"),),
-        (Path("/"),),
+        (Path(current.anchor),),
+        (Path(current.anchor),),
         excluded=(hidden, current / "config"),
         blocked_writes=(hidden.parent,),
     )
@@ -121,6 +121,7 @@ def test_tightening_scope_invalidates_search_cursor(scope, tmp_path):
     assert exc.value.code == "WORKSPACE_CURSOR_STALE"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="仅适用于 POSIX 权限接口")
 def test_os_permission_loss_does_not_reuse_a_changed_listing(scope, tmp_path, monkeypatch):
     query = {"path": str(tmp_path), "pattern": "match", "max_results": 1}
     for _ in range(2):
@@ -139,6 +140,7 @@ def test_os_permission_loss_does_not_reuse_a_changed_listing(scope, tmp_path, mo
     assert exc.value.code == "WORKSPACE_CURSOR_STALE"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="仅适用于 POSIX 权限接口")
 def test_denied_effective_account_cannot_overwrite(scope, monkeypatch):
     access = os.access
     monkeypatch.setattr(
@@ -184,6 +186,7 @@ def test_readonly_file_cannot_be_replaced_by_approved_write(scope):
     assert path.read_text() == "match a"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="仅适用于 POSIX 权限接口")
 def test_parent_and_filesystem_limit_check_before_approval(scope, monkeypatch):
     args = {"file_path": "sub/target", "content": "blocked"}
     scope.cwd.chmod(0o555)

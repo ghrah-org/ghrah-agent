@@ -41,7 +41,7 @@ def _directory(
     identities.append((info.st_dev, info.st_ino))
     for position, name in enumerate(segments):
         try:
-            child = os.open(name, fs_paths.DIRECTORY, dir_fd=parent)
+            child = fs_paths.child(parent, name)
         except FileNotFoundError:
             yield parent, segments[position:], identities
             return
@@ -60,35 +60,28 @@ def file_write(
     ruling: bool = False,
 ) -> ProviderResult:
     """复核当前路径、内容和授权，在批准仍有效时原子发布文件。"""
-    created: list[tuple[int, str]] = []
-    with ExitStack() as stack:
-        try:
-            return _write(stack, created, scope, arguments, approval, ruling)
-        except (CoreError, LookupError, ValueError, OSError) as exc:
-            for parent, name in reversed(created):
-                try:
-                    os.rmdir(name, dir_fd=parent)
-                except OSError as cleanup:
-                    raise ProviderFault(
-                        "TOOL_EFFECT_UNKNOWN", "无法确认写入目录是否已回收"
-                    ) from cleanup
-            if isinstance(exc, CoreError):
-                raise ProviderFault(exc.code, str(exc), effect="NO_EFFECT") from exc
-            if isinstance(exc, OSError):
-                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                    raise ProviderFault(
-                        "ACCESS_DENIED", "路径包含链接或非目录", effect="NO_EFFECT"
-                    ) from exc
-                # 系统调用失败后，跨文件系统或远程挂载的结果可能不可判定。
-                if approval is not None:
-                    raise ProviderFault("TOOL_EFFECT_UNKNOWN", "无法确认文件写入结果") from exc
-                raise ProviderFault("TOOL_FAILED", "无法核验文件路径", effect="NO_EFFECT") from exc
-            raise ProviderFault("INVALID_ARGUMENT", "文件编码无效", effect="NO_EFFECT") from exc
+    try:
+        with ExitStack() as stack:
+            return _write(stack, scope, arguments, approval, ruling)
+    except fs_paths.CleanupError as exc:
+        raise ProviderFault("TOOL_EFFECT_UNKNOWN", "无法确认写入目录是否已回收") from exc
+    except (CoreError, LookupError, ValueError, OSError) as exc:
+        if isinstance(exc, CoreError):
+            raise ProviderFault(exc.code, str(exc), effect="NO_EFFECT") from exc
+        if isinstance(exc, OSError):
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise ProviderFault(
+                    "ACCESS_DENIED", "路径包含链接或非目录", effect="NO_EFFECT"
+                ) from exc
+            # 系统调用失败后，跨文件系统或远程挂载的结果可能不可判定。
+            if approval is not None:
+                raise ProviderFault("TOOL_EFFECT_UNKNOWN", "无法确认文件写入结果") from exc
+            raise ProviderFault("TOOL_FAILED", "无法核验文件路径", effect="NO_EFFECT") from exc
+        raise ProviderFault("INVALID_ARGUMENT", "文件编码无效", effect="NO_EFFECT") from exc
 
 
 def _write(
     stack: ExitStack,
-    created: list[tuple[int, str]],
     scope: WorkspaceFileScope,
     arguments: dict,
     approval: tuple[str, int] | DirectPlan | None,
@@ -123,7 +116,7 @@ def _write(
             if missing
             else fs_paths.regular(parent, name, missing_ok=True, reject_aliases=reject_aliases)
         )
-        fs_paths.require_writable(parent, name, info)
+        fs_paths.require_writable(parent, name, info, subdirectory=bool(missing))
     except PermissionError as exc:
         raise CoreError("ACCESS_DENIED", "执行账号无权访问目标路径") from exc
     previous = _file_identity(info)
@@ -185,20 +178,12 @@ def _write(
         raise CoreError("APPROVAL_EXPIRED", "写入审批已经到期")
     for segment in missing:
         try:
-            os.mkdir(segment, dir_fd=parent)
+            parent = stack.enter_context(fs_paths.create_child(parent, segment))
         except FileExistsError as exc:
             raise CoreError("WORKSPACE_PLAN_CHANGED", "目标目录已改变") from exc
-        created.append((parent, segment))
-        parent = os.open(segment, fs_paths.DIRECTORY, dir_fd=parent)
-        stack.callback(os.close, parent)
 
     def guard(current: os.stat_result | None) -> None:
-        try:
-            with fs_paths.directory(root, tuple(parents)) as current_parent:
-                if not os.path.samestat(os.fstat(parent), os.fstat(current_parent)):
-                    raise CoreError("WORKSPACE_PLAN_CHANGED", "目标目录已改变")
-        except (FileNotFoundError, NotADirectoryError) as exc:
-            raise CoreError("WORKSPACE_PLAN_CHANGED", "目标目录已改变") from exc
+        fs_paths.verify_parent(parent, root, tuple(parents))
         if _file_identity(current) != previous:
             raise CoreError("WORKSPACE_PLAN_CHANGED", "目标文件已改变")
         if expires_at is not None and expires_at <= time():
