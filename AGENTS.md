@@ -7,3 +7,8 @@
 - Python 使用 uv 和 Python 3.15，公开函数带类型与中文说明。生产文件上限 600 行，测试文件上限 800 行。Web 使用 Node 26 和 pnpm 12。文档和提交描述使用中文。
 - 按 [README](README.md) 进行离线构建和安装代回读。单独运行 `pnpm --dir web install --offline --frozen-lockfile --ignore-scripts`、`pnpm --dir web run build` 和 `pnpm --dir web run test:unit` 检查界面。
 - 在已安装对应 wheel、Observer 发布客户端、pytest 和 pytest-asyncio 的环境中，用 `python -I -m pytest -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function tests/test_subject_launch.py tests/test_project_management.py -q` 检查启动和旧库。用 `tools/check_instance.py` 在隔离目录中复验默认与非默认模型库。原工作树中的测试只用于复核历史组合。
+
+## 版权与 SPDX
+
+- 按 [README](README.md#许可与署名) 保留原署名。新增源码优先在文件头写明真实的 `SPDX-FileCopyrightText` 和 `SPDX-License-Identifier`。不能写注释时用相邻的 `.license` 文件或 [REUSE.toml](REUSE.toml) 中的明确路径。不要从 Git 作者名推定版权归属。
+- 引入或更新外部材料时核对出处、版本、许可、版权和适用的 NOTICE。保留上游声明，避免套用项目默认署名。同步核对包清单及 [LICENSE](LICENSE) 与 [标准许可副本](LICENSES/Apache-2.0.txt)，在仓库根运行 `reuse lint`。
