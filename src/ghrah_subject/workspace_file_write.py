@@ -109,11 +109,24 @@ def _write(
         raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "文件超过写入上限")
     root, (target,) = scope.select(arguments, ("file_path",), write=True)
     *parents, name = fs_paths.parts(root, target, file=True)
-    root_fd = stack.enter_context(fs_paths.directory(root, ()))
-    parent, missing, identities = stack.enter_context(_directory(stack, root_fd, tuple(parents)))
-    if missing and not create:
-        raise CoreError("WORKSPACE_PLAN_CHANGED" if approval else "TOOL_FAILED", "目标目录不存在")
-    previous = None if missing else _file_identity(fs_paths.regular(parent, name, missing_ok=True))
+    reject_aliases = bool(scope.excluded or scope.blocked_writes)
+    try:
+        root_fd = stack.enter_context(fs_paths.directory(root, ()))
+        parent, missing, identities = stack.enter_context(
+            _directory(stack, root_fd, tuple(parents))
+        )
+        if missing and not create:
+            code = "WORKSPACE_PLAN_CHANGED" if approval else "TOOL_FAILED"
+            raise CoreError(code, "目标目录不存在")
+        info = (
+            None
+            if missing
+            else fs_paths.regular(parent, name, missing_ok=True, reject_aliases=reject_aliases)
+        )
+        fs_paths.require_writable(parent, name, info)
+    except PermissionError as exc:
+        raise CoreError("ACCESS_DENIED", "执行账号无权访问目标路径") from exc
+    previous = _file_identity(info)
     plan = {
         "file_path": target,
         "bytes": len(value),
@@ -151,7 +164,12 @@ def _write(
         elif missing:
             reason = "创建缺失的父目录需要确认"
         return ProviderResult(
-            {"decision": "DENY", "requestable": True, "reason": reason, "plan": preview},
+            {
+                "decision": "DENY",
+                "requestable": True,
+                "reason": reason,
+                "plan": preview,
+            },
             "NO_EFFECT",
         )
     if isinstance(approval, DirectPlan):
@@ -186,5 +204,5 @@ def _write(
         if expires_at is not None and expires_at <= time():
             raise CoreError("APPROVAL_EXPIRED", "写入审批已经到期")
 
-    fs_paths.write(parent, name, value, guard=guard)
+    fs_paths.write(parent, name, value, guard=guard, reject_aliases=reject_aliases)
     return ProviderResult({"file_path": target, "bytes_written": len(value)}, "EFFECT_OCCURRED")

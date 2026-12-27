@@ -3,6 +3,7 @@ import type { PropType } from "vue";
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, useId } from "vue";
 import { AgentCreation } from "./agent-creation.ts";
 import { AgentAbilities } from "./agent-abilities.ts";
+import type { AgentAbility } from "./agent-manager-client.ts";
 import { agentCard, agentFilters, agentPhaseLabel } from "./agent-directory.ts";
 import { AgentBranches } from "./agent-branches.ts";
 import type { AgentBranchSections } from "./agent-branches.ts";
@@ -138,6 +139,8 @@ export const AgentPanel = defineComponent({
     const detail = shallowRef<Detail | null>(null);
     const live = shallowRef<Detail | null>(null);
     const selected = ref<string | null>(null);
+    const workspace = shallowRef<{ agentId: string; hasFiles: boolean; focusFiles: () => void } | null>(null);
+    const members = shallowRef<{ agentId: string; items: AgentAbility[] | null } | null>(null);
     const error = ref("");
     const creating = ref(false);
     const names = shallowRef<string[] | null>(null);
@@ -403,21 +406,20 @@ export const AgentPanel = defineComponent({
           props.abilityAccess && h(AgentAbilities, {
             key: item.agent_id, api: props.api, scope,
             editable: editable && props.abilityAccess === "write",
+            onMembers: (items) => { members.value = { agentId: item.agent_id, items }; },
+            openWorkspace: props.workspaceAccess && workspace.value?.agentId === item.agent_id && workspace.value.hasFiles
+              ? workspace.value.focusFiles : undefined,
           }),
           !props.actionChainEnabled && chain,
           props.usageEnabled && h(AgentUsage, {
             key: item.agent_id, api: props.api, projectId: item.project_id, agentId: item.agent_id,
           }),
           props.workspaceAccess ? h(AgentWorkspace, {
-            key: item.agent_id, api: props.api, projectId: item.project_id, agentId: item.agent_id,
+            key: item.agent_id, ref: workspace, api: props.api, projectId: item.project_id, agentId: item.agent_id,
+            abilities: props.abilityAccess && members.value?.agentId === item.agent_id ? members.value.items : null,
             runtime: current.workspace, editable: editable && props.workspaceAccess === "write",
             refreshAgent: () => readDetail(true),
-          }) : h("section", { class: "project-agent-block", "aria-label": "工作目录" }, [
-            h("h4", "工作目录"),
-            h("p", `当前绑定目录 ${current.workspace.current ?? "未绑定"}`),
-            h("p", `首次工具调用可绑定的目录 ${current.workspace.next_start ?? "未配置"}`),
-            current.workspace.problem && notice(current.workspace.problem.message),
-          ]),
+          }) : null,
         ];
       }
       if (!props.branchReadEnabled) return sections();

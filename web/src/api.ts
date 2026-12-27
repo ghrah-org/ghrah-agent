@@ -122,17 +122,30 @@ export interface AgentWorkspaceStatus {
   problem: { message: string } | null;
 }
 
+export type FileMode = "workspace_read" | "read_only" | "workspace_write" | "full_access";
+export type FileAccess = "inherit" | "read" | "deny";
+export type FilePolicy = {
+  mode: FileMode;
+  workspaces: { workspace_id: string; access: FileAccess }[];
+};
+export type FileMember = { package: string; version: string; member: string };
+
 export interface AgentWorkspaceConfig extends AgentWorkspaceStatus {
   revision: number;
   override: WorkspaceLocation | null;
   read_roots: string[];
   write_roots: string[];
+  /** 旧服务不含此字段。新服务用 null 表示沿用旧授权。 */
+  file_policy?: FilePolicy | null;
+  current_workspace_id?: string | null;
+  file_members: FileMember[];
+  can_attach: boolean;
 }
 
-export interface Page<T> {
+export interface Page<T, Revision = number> {
   items: T[];
   next: string | null;
-  revision: number | null;
+  revision: Revision | null;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -248,8 +261,31 @@ function workspace(value: unknown): Workspace {
   };
 }
 
-function workspaceConfig(value: unknown): AgentWorkspaceConfig {
+function filePolicy(value: unknown): FilePolicy | null {
+  if (value === null) return null;
+  const { mode, workspaces } = record(value);
+  if ((mode !== "workspace_read" && mode !== "read_only" && mode !== "workspace_write" && mode !== "full_access")
+    || !Array.isArray(workspaces)) throw new TypeError("文件权限模式无效");
+  const seen = new Set<string>();
+  return { mode, workspaces: workspaces.map((item) => {
+    const { workspace_id, access } = record(item);
+    if (typeof workspace_id !== "string" || !workspace_id || seen.has(workspace_id)
+      || (access !== "inherit" && access !== "read" && access !== "deny")) {
+      throw new TypeError("文件授权配置无效");
+    }
+    seen.add(workspace_id);
+    return { workspace_id, access };
+  }) };
+}
+
+function workspaceConfig(value: unknown, project: string, agent: string): AgentWorkspaceConfig {
   const data = record(value);
+  if ((data.agent_id !== undefined && data.agent_id !== agent)
+    || (data.project_id !== undefined && data.project_id !== project)) {
+    throw new TypeError("工作区配置归属不符");
+  }
+  const members = data.file_members === undefined ? [] : data.file_members;
+  if (!Array.isArray(members)) throw new TypeError("文件成员格式无效");
   const location = data.override === null ? null : record(data.override);
   if (!Array.isArray(data.read_roots) || !Array.isArray(data.write_roots)) {
     throw new TypeError("Agent 的路径授权格式无效");
@@ -262,6 +298,13 @@ function workspaceConfig(value: unknown): AgentWorkspaceConfig {
     override: location && { workspace_id: string(location.workspace_id), subpath: string(location.subpath) },
     read_roots: data.read_roots.map(string),
     write_roots: data.write_roots.map(string),
+    ...("file_policy" in data ? { file_policy: filePolicy(data.file_policy) } : {}),
+    current_workspace_id: data.current_workspace_id == null ? null : string(data.current_workspace_id),
+    file_members: members.map((item) => {
+      const ref = record(item);
+      return { package: string(ref.package), version: string(ref.version), member: string(ref.member) };
+    }),
+    can_attach: data.can_attach === true,
   };
 }
 
@@ -301,7 +344,7 @@ export function managementApi(host: ObserverHost) {
     workspaces: async (project_id: string, cursor: string | null, signal: AbortSignal) =>
       page(await call("workspace-list", { project_id, cursor }, signal), workspace, true),
     agentWorkspace: async (project_id: string, agent_id: string, signal: AbortSignal) =>
-      workspaceConfig(await call("workspace-agent-get", { project_id, agent_id }, signal)),
+      workspaceConfig(await call("workspace-agent-get", { project_id, agent_id }, signal), project_id, agent_id),
     agents: async (project_id: string, cursor: string | null, signal: AbortSignal, filters?: AgentFilters) =>
       page(await call("project-agent-list", {
         project_id, cursor, include_archived: true, include_runtime: true, ...filters,

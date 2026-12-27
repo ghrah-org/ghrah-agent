@@ -1,5 +1,9 @@
 import type { PropType } from "vue";
-import { defineComponent, h, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, defineComponent, h, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import type { AgentAbility } from "./agent-manager-client.ts";
+import { AgentFileSettings } from "./agent-file-settings.ts";
+import { directoryProblem, fileGrants, relativePath, type FileDraft } from "./workspace-file-policy.ts";
+import { useWorkspaceAttach } from "./workspace-panel.ts";
 import type {
   AgentWorkspaceConfig, AgentWorkspaceStatus, ManagementApi, Workspace, WorkspaceLocation,
 } from "./api.ts";
@@ -15,12 +19,6 @@ function locationText(mounts: Workspace[], location: WorkspaceLocation | null): 
   return location.subpath === "." ? workspace.name : `${workspace.name} / ${location.subpath}`;
 }
 
-function relativePath(value: string): string | null {
-  if (value.startsWith("/") || /^[A-Za-z]:/.test(value) || value.includes("\\") ||
-      value.split("/").includes("..")) return null;
-  return value.split("/").filter((part) => part && part !== ".").join("/") || ".";
-}
-
 function savedGrants(config: AgentWorkspaceConfig): Map<string, Grant> {
   const grants = new Map<string, Grant>(config.read_roots.map((path) => [path, "read"]));
   for (const path of config.write_roots) grants.set(path, "write");
@@ -33,12 +31,17 @@ export const AgentWorkspace = defineComponent({
     projectId: { type: String, required: true },
     agentId: { type: String, required: true },
     editable: { type: Boolean, required: true },
+    abilities: { type: Array as PropType<AgentAbility[] | null>, default: null },
     runtime: { type: Object as PropType<AgentWorkspaceStatus>, required: true },
     refreshAgent: { type: Function as PropType<() => Promise<void>>, required: true },
   },
-  setup(props) {
+  setup(props, { expose }) {
     const config = shallowRef<AgentWorkspaceConfig | null>(null);
     const mounts = shallowRef<Workspace[]>([]);
+    const fileSettings = ref<HTMLElement | null>(null);
+    const policyDraft = shallowRef<FileDraft | null>(null);
+    const grants = computed(() => props.abilities && config.value
+      ? fileGrants(config.value.file_members, props.abilities) : null);
     const directoryDraft = ref<WorkspaceLocation | null | undefined>(undefined);
     const grantDraft = shallowRef(new Map<string, Grant>());
     const loading = ref(false);
@@ -47,6 +50,15 @@ export const AgentWorkspace = defineComponent({
     const saved = ref("");
     const lifetime = new AbortController();
     onUnmounted(() => lifetime.abort());
+    expose({
+      agentId: props.agentId,
+      hasFiles: computed(() => !!grants.value?.length && config.value?.file_policy !== undefined
+        && !readError.value && !loading.value),
+      focusFiles() {
+        fileSettings.value?.focus({ preventScroll: true });
+        fileSettings.value?.scrollIntoView({ block: "start" });
+      },
+    });
 
     async function load() {
       if (loading.value || lifetime.signal.aborted) return;
@@ -56,7 +68,9 @@ export const AgentWorkspace = defineComponent({
         const { projectId, agentId, api } = props;
         const signal = lifetime.signal;
         const snapshot = await api.agentWorkspace(projectId, agentId, signal);
-        const workspaces = [];
+        const workspaces: Workspace[] = [];
+        const seen = new Set<string>();
+        const cursors = new Set<string>();
         let cursor: string | null = null;
         do {
           const page = await api.workspaces(projectId, cursor, signal);
@@ -64,14 +78,29 @@ export const AgentWorkspace = defineComponent({
             readError.value = "读取期间 Workspace 配置已变化，请重新读取。";
             return;
           }
-          workspaces.push(...page.items);
+          for (const item of page.items) {
+            if (item.project_id !== projectId || seen.has(item.workspace_id)) throw new TypeError("项目挂载身份错误");
+            workspaces.push(item);
+            seen.add(item.workspace_id);
+          }
           cursor = page.next;
+          if (cursor !== null) {
+            if (cursors.has(cursor)) throw new TypeError("项目挂载游标重复");
+            cursors.add(cursor);
+          }
         } while (cursor !== null && !signal.aborted);
         if (!signal.aborted) {
           mounts.value = workspaces;
           config.value = snapshot;
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && "code" in error && (error.code === "ACCESS_DENIED" || error.code === "NOT_FOUND")) {
+          config.value = null;
+          mounts.value = [];
+          policyDraft.value = null;
+          directoryDraft.value = undefined;
+          grantDraft.value = new Map();
+        }
         if (!lifetime.signal.aborted) readError.value = "无法读取 Agent 的 Workspace 配置。";
       } finally {
         loading.value = false;
@@ -81,7 +110,34 @@ export const AgentWorkspace = defineComponent({
 
     const command = useCommands(props.api, async () => {
       await Promise.all([load(), props.refreshAgent()]);
+      return !readError.value;
     });
+    const attach = useWorkspaceAttach(command, () => {
+      saved.value = "已关联项目目录，请在工作区列表中选择是否添加。";
+    });
+
+    function updateDraft(next: FileDraft | null) {
+      saved.value = "";
+      inputError.value = "";
+      policyDraft.value = next;
+    }
+
+    async function saveFiles() {
+      const current = config.value;
+      const draft = policyDraft.value;
+      if (!current || current.file_policy === undefined || !draft || !props.editable
+        || (!current.file_policy && !grants.value?.length)
+        || loading.value || readError.value || command.busy.value || directoryProblem(draft, mounts.value)) return;
+      const override = draft.override;
+      await command.run("workspace-agent-configure", {
+        project_id: props.projectId, agent_id: props.agentId, expected_revision: current.revision,
+        override: override && { ...override, subpath: relativePath(override.subpath) },
+        file_policy: draft.file_policy,
+      }, () => {
+        updateDraft(null);
+        saved.value = "文件权限已保存。若工作目录有变化，请重启 Agent。";
+      });
+    }
 
     function changeGrant(path: string, mode?: Grant) {
       const changes = new Map(grantDraft.value);
@@ -94,7 +150,7 @@ export const AgentWorkspace = defineComponent({
 
     async function save(section: "directory" | "grants") {
       const current = config.value;
-      if (!current || !props.editable || loading.value || readError.value) return;
+      if (!current || !props.editable || loading.value || readError.value || policyDraft.value) return;
       let override = current.override;
       const reads = new Set(current.read_roots);
       const writes = new Set(current.write_roots);
@@ -125,6 +181,7 @@ export const AgentWorkspace = defineComponent({
       await command.run("workspace-agent-configure", {
         project_id: props.projectId, agent_id: props.agentId, expected_revision: current.revision,
         override: override && { ...override }, read_roots: [...reads], write_roots: [...writes],
+        ...(current.file_policy && { file_policy: current.file_policy }),
       }, () => {
         if (section === "directory") directoryDraft.value = undefined;
         else grantDraft.value = new Map();
@@ -176,7 +233,8 @@ export const AgentWorkspace = defineComponent({
       }) }, [
         h("label", ["授权 Workspace", h("select", { name: "mount", required: true, disabled }, [
           h("option", { value: "" }, "选择项目挂载"),
-          ...available.map((item) => h("option", { value: item.workspace_id }, item.name)),
+          ...available.map((item) => h("option", { value: item.workspace_id },
+            item.read_only ? `${item.name}（只读）` : item.name)),
         ])]),
         h("label", ["授权子路径", h("input", { name: "path", placeholder: ".", maxlength: 4096, disabled })]),
         h("label", ["权限", h("select", { name: "grant", disabled }, [
@@ -220,29 +278,53 @@ export const AgentWorkspace = defineComponent({
       const projectDefault = mounts.value.find((item) => item.is_default);
       const { runtime, editable } = props;
       const disabled = loading.value || command.busy.value || !!readError.value;
+      const legacyDisabled = disabled || !!policyDraft.value;
+      const editingLegacy = directoryDraft.value !== undefined || !!grantDraft.value.size;
       return h("section", {
         class: "project-agent-block project-agent-workspace", "aria-label": "路径授权", "aria-busy": loading.value,
       }, [
         h("h4", "路径授权"),
-        h("p", `当前绑定目录 ${runtime.current ?? "未绑定"}`),
-        h("p", `首次工具调用可绑定的目录 ${runtime.next_start ?? "未配置"}`),
-        runtime.problem && notice(runtime.problem.message),
         notice(readError.value || command.error.value || inputError.value),
         saved.value && h("p", { role: "status" }, saved.value),
         (current || readError.value) && h("button", { type: "button", disabled: loading.value || command.busy.value,
           onClick: () => { void Promise.all([load(), props.refreshAgent()]); } }, "重新读取路径配置"),
         loading.value && h("p", { role: "status" }, "正在读取路径配置…"),
         current && [
+          h("p", `当前绑定目录 ${runtime.current ?? "未绑定"}`),
+          h("p", `首次工具调用可绑定的目录 ${runtime.next_start ?? "未配置"}`),
+          runtime.problem && notice(runtime.problem.message),
           h("p", `项目默认 Workspace ${projectDefault?.name ?? "未配置"}`),
           h("p", `已保存的工作目录配置 ${locationText(mounts.value, current.override)}`),
-          editable && directoryForm(current, disabled),
-          h("h5", "显式路径授权"),
-          grantList(current, disabled),
+          current.file_policy !== undefined && h("div", {
+            ref: fileSettings, class: "file-settings-anchor", tabindex: -1,
+          }, [
+            h(AgentFileSettings, {
+              config: current, grants: grants.value, mounts: mounts.value, editable, draft: policyDraft.value,
+              disabled: disabled || editingLegacy, onChange: updateDraft, onSave: saveFiles,
+            }),
+            editable && editingLegacy && h("small", "请先保存或取消下方的目录和路径修改。"),
+            editable && current.can_attach && h("details", { class: "workspace-panel file-attach" }, [
+              h("summary", "关联新的项目目录"),
+              h("p", "关联会立即修改项目挂载，取消文件权限草稿不会移除该挂载。"),
+              attach.form({ project_id: props.projectId, expected_revision: current.revision }, disabled || editingLegacy),
+            ]),
+          ]),
+          editable && !current.file_policy && directoryForm(current, legacyDisabled),
+          h("h5", current.file_policy ? "Shell 显式路径授权" : "显式路径授权"),
+          h("p", current.file_policy
+            ? "下方路径只供 Shell 沙箱使用，文件权限模式不会增加命令执行权限。"
+            : "路径授权只决定可访问的范围。请在能力管理中授权相应的文件工具，写入还需遵守挂载和审批规则。"),
+          grantList(current, legacyDisabled),
           editable && [
-            h("p", "每次运行只使用当前 Workspace 的授权。切换工作目录需重新启动 Agent，修改授权对后续调用立即生效。"),
-            grantForm(disabled),
-            h("button", { type: "button", disabled: disabled || !grantDraft.value.size,
+            !current.file_policy && h("p", "每次运行只使用当前 Workspace 的授权。切换工作目录需重新启动 Agent，修改授权对后续调用立即生效。"),
+            mounts.value.some((item) => item.available)
+              ? grantForm(legacyDisabled)
+              : h("p", { role: "status" }, "暂无可用的 Workspace。请先在项目中挂载目录或恢复现有挂载。"),
+            h("button", { type: "button", disabled: legacyDisabled || !grantDraft.value.size,
               onClick: () => save("grants") }, "保存路径授权"),
+            editingLegacy && h("button", { type: "button", disabled: loading.value || command.busy.value,
+              onClick: () => { directoryDraft.value = undefined; grantDraft.value = new Map(); inputError.value = ""; },
+            }, "取消路径修改"),
           ],
         ],
       ]);

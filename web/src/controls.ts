@@ -8,6 +8,7 @@ const ERRORS: Record<string, string> = {
   ROOM_ARCHIVED: "请先恢复 Room。",
   AGENT_ARCHIVED: "请先恢复 Agent。",
   TEMPLATE_ARCHIVED: "该模板已归档，请选择其他模板。",
+  ABILITY_VERSION_MISMATCH: "请求的版本与当前授权不符，请刷新后逐项核对。",
   ABILITY_UNAVAILABLE: "指定修订的能力已不可用，请检查选择。",
   ABILITY_MEMBER_NOT_FOUND: "该能力成员已不可用。",
   ABILITY_DENIED: "该 Agent 尚未获得此能力。",
@@ -54,8 +55,8 @@ export function errorText(error: unknown, fallback: string): string {
   return typeof code === "string" && Object.hasOwn(ERRORS, code) ? ERRORS[code] ?? fallback : fallback;
 }
 
-export function usePage<T>(load: (cursor: string | null, signal: AbortSignal) => Promise<Page<T>>) {
-  const data = shallowRef<Page<T>>({ items: [], next: null, revision: null });
+export function usePage<T, Revision = number>(load: (cursor: string | null, signal: AbortSignal) => Promise<Page<T, Revision>>) {
+  const data = shallowRef<Page<T, Revision>>({ items: [], next: null, revision: null });
   const loading = ref(false);
   const error = ref("");
   let request: AbortController | undefined;
@@ -142,7 +143,7 @@ export function useCommands(api: ManagementApi, refresh: () => Promise<void | bo
       }
       error.value = errorText(failure, "操作未确认，请刷新后核对结果。");
       if (failure instanceof Error && "code" in failure &&
-          (failure.code === "REVISION_CONFLICT" || failure.code === "AGENT_CONFIG_CONFLICT"
+          (failure.code === "REVISION_CONFLICT" || failure.code === "ABILITY_VERSION_MISMATCH" || failure.code === "AGENT_CONFIG_CONFLICT"
            || failure.code === "AGENT_EXECUTION_CONFLICT" || failure.code === "BRANCH_CHANGED"
            || failure.code === "STALE_DELIVERY" || failure.code === "TURN_NOT_PAUSED")) {
         requests.delete(key);

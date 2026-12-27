@@ -12,6 +12,7 @@ from ghrah.legacy.agents.entity.directory import AgentTemplate
 from ghrah.legacy.core import open_core
 from ghrah.legacy.errors import CoreError
 from ghrah.project_runtime.workspace_publication import workspace_definitions
+
 from ghrah_subject import __file__ as subject_file
 
 
@@ -27,7 +28,9 @@ def test_default_binding_batch_checks_version_and_rolls_back(tmp_path):
         core.abilities.grant(agent, info)
         first = api.binding_snapshot(agent_id=agent).value
         attempt = api.replace_bindings(
-            agent_id=agent, expected_version=first["version"], bindings=[{"ref": asdict(info)}]
+            agent_id=agent,
+            expected_version=first["version"],
+            bindings=[{"ref": asdict(info)}],
         )
         saved = attempt.value
         assert attempt.reported_effect == "EFFECT_OCCURRED"
@@ -111,7 +114,9 @@ def test_template_catalog_provides_explicit_conversation_and_end_task(tmp_path):
                 target = {"agent_id": agent.agent_id, "ref": ref}
                 before = api.invoke("ability_inspect", target).value
                 assert before["grantable"] and not before["allowed"] and not before["bindings"]
-                receipt = api.invoke("ability_grant", target)
+                receipt = api.invoke(
+                    "ability_grant", {**target, "expected_revision": before["revision"]}
+                )
                 assert receipt.reported_effect == "EFFECT_OCCURRED"
                 assert not core.abilities.tools(run)
                 if key == "conversation":
@@ -129,7 +134,8 @@ def test_template_catalog_provides_explicit_conversation_and_end_task(tmp_path):
                 assert status["grantable"] and status["bindable"]
                 assert status["declarable"] and not status["managed_executor_registered"]
                 assert status["member_source"] == "component" and status["source"] is None
-                assert api.invoke("ability_grant", target).value == {"allowed": True}
+                request = {**target, "expected_revision": status["revision"]}
+                assert api.invoke("ability_grant", request).value == {"allowed": True}
                 status = api.invoke("ability_inspect", target).value
                 assert status["discoverable"] and status["source"] == "admin"
                 assert api.invoke("ability_bind", {**target, "name": key}).value["name"] == key
@@ -156,8 +162,13 @@ async def test_management_grants_change_the_real_runtime_tools(tmp_path):
             assert tail["next_cursor"] is None
             target = {"agent_id": agent.agent_id, "ref": asdict(ref)}
             assert core.abilities.tools(run) == ()
-            assert api.invoke("ability_grant", target).reported_effect == "EFFECT_OCCURRED"
-            assert api.invoke("ability_grant", target).reported_effect == "NO_EFFECT"
+
+            def current():
+                revision = api.invoke("ability_inspect", target).value["revision"]
+                return {**target, "expected_revision": revision}
+
+            assert api.invoke("ability_grant", current()).reported_effect == "EFFECT_OCCURRED"
+            assert api.invoke("ability_grant", current()).reported_effect == "NO_EFFECT"
             binding = {**target, "name": "session"}
             first = api.invoke("ability_bind", binding)
             retry = api.invoke("ability_bind", binding)
@@ -169,8 +180,8 @@ async def test_management_grants_change_the_real_runtime_tools(tmp_path):
             (tool,) = core.abilities.tools(run)
             result = await core.abilities.execute(run, tool, {})
             assert result["agent"] == {"name": "甲", "branch_id": None}
-            assert api.invoke("ability_revoke", target).reported_effect == "EFFECT_OCCURRED"
-            assert api.invoke("ability_revoke", target).reported_effect == "NO_EFFECT"
+            assert api.invoke("ability_revoke", current()).reported_effect == "EFFECT_OCCURRED"
+            assert api.invoke("ability_revoke", current()).reported_effect == "NO_EFFECT"
             with pytest.raises(CoreError, match="工具绑定已失效"):
                 await core.abilities.execute(run, tool, {})
         finally:

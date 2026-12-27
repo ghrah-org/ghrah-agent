@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from pathlib import Path
 
 from ghrah.legacy.ability.host import HostCall, HostOffer
 from ghrah.legacy.ability.records import JsonValue
@@ -12,7 +13,14 @@ from ghrah_kernel.provider import ProviderFault
 
 from .ability_hosts import HostRegistration, SubjectHosts
 from .agent_access import ProjectAgentAccess
-from .workspace_ability import CONTRACT, REQUEST_WRITE, SHELL, WRITE
+from .workspace_ability import (
+    BUNDLED_REFS,
+    CONTRACT,
+    REQUEST_WRITES,
+    SHELL,
+    WRITE,
+    bundled_refs,
+)
 from .workspace_effects import WorkspaceEffects, shell_result
 from .workspace_host import WorkspaceHost
 
@@ -71,23 +79,32 @@ class ShellHost:
 
 
 def workspace_hosts(
-    caller: KernelClient, effects: WorkspaceEffects, access: ProjectAgentAccess, core: str | None
+    caller: KernelClient,
+    effects: WorkspaceEffects,
+    access: ProjectAgentAccess,
+    core: str | None,
+    *,
+    package_root: Path | None = None,
 ) -> SubjectHosts:
     """以原有的服务身份与契约共同发布文件操作和 Shell。"""
-    workspace = WorkspaceHost(effects, access)
-    shell = ShellHost(workspace)
-    return SubjectHosts(
-        caller,
-        core,
-        CONTRACT,
-        (
+    refs = BUNDLED_REFS if package_root is None else bundled_refs(package_root)
+    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL))
+    registrations = []
+    if workspace.refs:
+        approvals = (WRITE,) if WRITE in refs else ()
+        requests = tuple(ref for ref in REQUEST_WRITES if ref in refs)
+        registrations.append(
             HostRegistration(
                 workspace,
                 workspace.plan,
-                approvals=(WRITE,),
-                requests=(REQUEST_WRITE,),
-                effectful=(WRITE, REQUEST_WRITE),
-            ),
-            HostRegistration(shell, shell.plan, approvals=(SHELL,), effectful=(SHELL,)),
-        ),
-    )
+                approvals=approvals,
+                requests=requests,
+                effectful=(*approvals, *requests),
+            )
+        )
+    if SHELL in refs:
+        shell = ShellHost(workspace)
+        registrations.append(
+            HostRegistration(shell, shell.plan, approvals=(SHELL,), effectful=(SHELL,))
+        )
+    return SubjectHosts(caller, core, CONTRACT, tuple(registrations))

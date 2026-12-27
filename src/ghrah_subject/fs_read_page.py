@@ -31,7 +31,7 @@ class ReadPosition:
     at_start: bool = True
 
 
-def read_page(root: Path, args: dict, query: tuple) -> dict:
+def read_page(root: Path, args: dict, query: tuple, *, reject_aliases: bool = False) -> dict:
     """按源大小无关的扫描和回执预算读取，续页可从行内恢复。"""
     path = fs_paths.parts(root, args["file_path"], file=True)
     offset, limit = args.get("offset", 0), args.get("limit", 0)
@@ -39,7 +39,10 @@ def read_page(root: Path, args: dict, query: tuple) -> dict:
     result = {"file_path": str(root.joinpath(*path)), "total_lines": None, "content": ""}
     if numbered:
         result.update(offset=offset, limit=limit)
-    with fs_paths.directory(root, path[:-1]) as fd, fs_paths.open_regular(fd, path[-1]) as source:
+    with (
+        fs_paths.directory(root, path[:-1]) as fd,
+        fs_paths.open_regular(fd, path[-1], reject_aliases=reject_aliases) as source,
+    ):
         version = stamp(os.fstat(source.fileno()))
         state = PAGES.load(args["cursor"], query) if "cursor" in args else ReadPosition(version)
         require_version(state.version, version)

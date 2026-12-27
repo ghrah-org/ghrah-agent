@@ -1,4 +1,7 @@
+import { agentFileStyles } from "./agent-file-styles.ts";
+
 export const workspaceStyles = `
+${agentFileStyles}
 /* Workspace 管理页：页头、关联卡片、目录卡片与空状态。 */
 .subject-project .project-panel.workspace-panel {
   gap: 1.25rem;

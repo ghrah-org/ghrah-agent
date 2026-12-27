@@ -5,7 +5,9 @@ import { agentManagerApi } from "../../src/agent-manager-client.ts";
 
 test("实例成员池解析嵌套引用并保留版本、可见和绑定状态", async () => {
   const response = {
+    revision: "member-revision",
     items: [{
+      admin_denied: true,
       ref: { package: "ghrah.core", version: "0.2.0", member: "ghrah.core.describe_tool" },
       description: "读取工具定义", kind: "operation", visible: true, bind: false,
       available: true, problem: null, versions: ["0.2.0", "0.1.0"], bindings: [],
@@ -18,12 +20,29 @@ test("实例成员池解析嵌套引用并保留版本、可见和绑定状态",
   const result = await agentManagerApi(api).abilities({
     project_id: "project", agent_id: "agent",
   }, null, new AbortController().signal);
+  assert.equal(result.revision, "member-revision");
+  assert.equal(result.items[0]?.adminDenied, true);
   assert.equal(result.items.length, 1);
   assert.deepEqual(result.items[0]?.ref, response.items[0]?.ref);
   assert.equal(result.items[0]?.visible, true);
   assert.equal(result.items[0]?.bind, false);
   assert.deepEqual(result.items[0]?.versions, ["0.2.0", "0.1.0"]);
   assert.equal(result.items[0]?.problem, null);
+  assert.equal(result.items[0]?.grantable, undefined);
+});
+
+test("授予资格独立于工具名绑定和模板候选状态", async () => {
+  const api = { call: async () => ({
+    items: [false, true].map((grantable, index) => ({
+      ref: { package: "ghrah.fs", version: "0.2.0", member: ["read_file", "search_files"][index] },
+      description: "", kind: "operation", visible: true, bind: false, grantable,
+      available: false, bindable: false, problem: null, versions: ["0.2.0"], bindings: [],
+    })), next_cursor: null,
+  }) } as unknown as ManagementApi;
+  const result = await agentManagerApi(api).abilities({
+    project_id: "project", agent_id: "agent",
+  }, null, new AbortController().signal);
+  assert.deepEqual(result.items.map((item) => item.grantable), [false, true]);
 });
 
 test("实例成员池保留缺失实现原因供页面列出", async () => {
