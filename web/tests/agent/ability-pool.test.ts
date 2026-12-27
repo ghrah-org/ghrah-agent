@@ -100,10 +100,32 @@ test("整包切换版本以目标版本成员集合为准，保留同名成员�
   assert.deepEqual(kept?.ref, { package: "ghrah.core", version: "0.3.0", member: "ghrah.core.bind_member" });
   assert.equal(kept?.bind, true);
   assert.equal(kept?.visible, false);
-  assert.deepEqual(kept?.bindings, ["old_alias"]);
+  assert.deepEqual(kept?.bindings, []);
   const added = targetMembers.find((row) => row.ref.member === "ghrah.core.run_script");
   assert.equal(added?.visible, true);
   assert.equal(added?.bind, false);
   assert.deepEqual(added?.bindings, []);
   assert.equal(switched.some((row) => row.ref.member === "ghrah.core.unbind_member"), false);
+});
+
+test("混合引用逐条保留，显式统一版本时不按列表先后合并授权", () => {
+  const versions = ["0.1.0", "0.5.0", "0.6.0"].map((v) => version(v, [member("branch_info")]));
+  const core = pkg("ghrah.core", versions);
+  const old = installed("ghrah.core", "0.1.0", "branch_info", { bind: true, bindings: ["info"] });
+  const disabled = installed("ghrah.core", "0.5.0", "branch_info");
+  for (const rows of [[old, disabled], [disabled, old]]) {
+    assert.equal(switchablePackageVersions(rows, core).length, 3);
+    assert.deepEqual(withSwitchedPackage(rows, core, versions[0]!), [old]);
+    assert.deepEqual(withSwitchedPackage(rows, core, versions[1]!), [disabled]);
+    const [fresh] = withSwitchedPackage(rows, core, versions[2]!);
+    assert.equal(fresh?.bind, false);
+    assert.deepEqual(fresh?.bindings, []);
+    assert.equal(old.bind, true);
+  }
+});
+
+test("同名成员改变类型时不继承已有授权", () => {
+  const core = pkg("ghrah.core", [version("0.6.0", [member("guide", "skill")])]);
+  const old = installed("ghrah.core", "0.1.0", "guide", { bind: true });
+  assert.equal(withSwitchedPackage([old], core, core.versions[0]!)[0]?.bind, false);
 });

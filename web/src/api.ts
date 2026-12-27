@@ -142,10 +142,10 @@ export interface AgentWorkspaceConfig extends AgentWorkspaceStatus {
   can_attach: boolean;
 }
 
-export interface Page<T> {
+export interface Page<T, Revision = number> {
   items: T[];
   next: string | null;
-  revision: number | null;
+  revision: Revision | null;
 }
 
 function record(value: unknown): Record<string, unknown> {

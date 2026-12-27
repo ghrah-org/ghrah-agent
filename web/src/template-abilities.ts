@@ -7,7 +7,8 @@ interface PendingSwitch {
   pkg: TemplatePackageOptions;
   from: OptionVersion;
   to: OptionVersion;
-  count: number;
+  selected: TemplateMember[];
+  next: TemplateMember[];
 }
 
 /** 按添加顺序排列能力包，最近添加的排在前面，并保留搜索过滤。 */
@@ -145,7 +146,10 @@ export default defineComponent({
       const selected = props.selected.filter((item) => packageName(item) === pkg.full_name);
       const current = activeVersion(pkg);
       if (selected.length > 0 && current.key !== target.key) {
-        pendingSwitch.value = { pkg, from: current, to: target, count: selected.length };
+        const next = memberList(target)
+          .map((row) => toMember(pkg, target, row))
+          .filter((item) => selected.some((old) => old.member === item.member && old.type === item.type));
+        pendingSwitch.value = { pkg, from: current, to: target, selected, next };
       } else {
         versionChoice[pkg.full_name] = target.key;
       }
@@ -155,24 +159,19 @@ export default defineComponent({
       pendingSwitch.value = null;
       versionEpoch.value += 1;
       if (!pending || !confirmed) return;
-      const { pkg, to } = pending;
-      const wasWhole = wholeMode.value.has(pkg.full_name);
+      const { pkg, to, next } = pending;
       versionChoice[pkg.full_name] = to.key;
       setWhole(pkg, false);
-      if (wasWhole && to.selectable) {
-        replacePackage(pkg, memberList(to).map((row) => toMember(pkg, to, row)));
-        if (!props.disabled && to.selectable) setWhole(pkg, true);
-      } else {
-        replacePackage(pkg, []);
-      }
+      replacePackage(pkg, next);
     }
     function wholeState(pkg: TemplatePackageOptions, version: OptionVersion) {
       const members = memberList(version).map((row) => toMember(pkg, version, row));
       const count = members.filter((item) => selectedKeys.value.has(memberKey(item))).length;
-      const whole = wholeMode.value.has(pkg.full_name) && !isHistorical(pkg);
+      const mixed = props.selected.some((item) => packageName(item) === pkg.full_name && item.version !== version.recorded_version);
+      const whole = wholeMode.value.has(pkg.full_name) && !isHistorical(pkg) && !mixed;
       return {
         total: members.length, count, whole,
-        enabled: !props.disabled && version.selectable && members.length > 0 && !isHistorical(pkg),
+        enabled: !mixed && !props.disabled && version.selectable && members.length > 0 && !isHistorical(pkg),
       };
     }
     function chooseWhole(pkg: TemplatePackageOptions, version: OptionVersion, event: Event) {
@@ -192,10 +191,8 @@ export default defineComponent({
       if (!(event.currentTarget instanceof HTMLInputElement) || !version.selectable) return;
       const item = toMember(pkg, version, row);
       versionChoice[pkg.full_name] = version.key;
-      const sameVersion = props.selected.filter((other) => packageName(other) === pkg.full_name &&
-        other.version === item.version && other.ability_type === item.ability_type);
-      if (event.currentTarget.checked) replacePackage(pkg, [...sameVersion.filter((other) => memberKey(other) !== memberKey(item)), item]);
-      else replacePackage(pkg, sameVersion.filter((other) => memberKey(other) !== memberKey(item)));
+      const rest = props.selected.filter((other) => memberKey(other) !== memberKey(item));
+      props.change(event.currentTarget.checked ? [...rest, item] : rest);
     }
     function remove(item: TemplateMember) {
       if (props.disabled) return;
@@ -244,7 +241,7 @@ export default defineComponent({
               }, pkg.versions.map((row) => h("option", {
                 key: row.key, value: row.key, disabled: !row.selectable, selected: row.key === version.key,
               }, versionLabel(row)))),
-              h("small", "此模板只使用该版本"),
+              h("small", props.selected.some((item) => packageName(item) === pkg.full_name && item.version !== version.recorded_version) ? "已保存多个版本，逐项修改保留其他版本" : "此模板只使用该版本"),
             ]),
           h("button", { type: "button", class: "template-package-remove", disabled: props.disabled, "aria-label": "移除能力包 " + pkg.full_name, onClick: () => removePackage(pkg) }, "移除该包"),
         ]),
@@ -345,7 +342,15 @@ export default defineComponent({
       pendingSwitch.value && h("div", { class: "template-version-confirm" }, [
         h("section", { role: "alertdialog", "aria-label": "确认切换能力包版本" }, [
           h("h3", "切换 " + pendingSwitch.value.pkg.full_name + " 从 " + pendingSwitch.value.from.label + " 到 " + pendingSwitch.value.to.label + "？"),
-          h("p", "新版本成员清单不同，当前已选的 " + pendingSwitch.value.count + " 个成员将被清空，保存后才会生效。"),
+          h("p", "保留同名同类选项，新增成员不自动选中。仅影响保存后用此模板创建的 Agent。"),
+          h("ul", { style: { maxHeight: "35vh", overflowY: "auto" } }, [
+            ...pendingSwitch.value.selected.map((old) => h("li", old.member + " @" + old.version +
+              (pendingSwitch.value?.next.some((item) => item.member === old.member && item.type === old.type)
+                ? " → 保留选择" : " → 移除"))),
+            ...memberList(pendingSwitch.value.to).filter((row) => !pendingSwitch.value?.next.some(
+              (item) => item.member === row.member && item.type === row.type,
+            )).map((row) => h("li", row.member + " → 未选中")),
+          ]),
           h("div", [
             h("button", { type: "button", autofocus: true, onClick: () => resolveSwitch(false) }, "取消，保留原版本"),
             h("button", { type: "button", class: "template-primary", onClick: () => resolveSwitch(true) }, "确认切换"),

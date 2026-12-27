@@ -25,12 +25,12 @@ export function addablePackageVersions(
     && (installed.size === 0 || installed.has(version.key)));
 }
 
-/** 整包切换目标版本：只允许当前实例尚未安装的可用版本。 */
+/** 混合版本允许显式统一到其中一版。 */
 export function switchablePackageVersions(
   items: AgentAbility[], pkg: TemplatePackageOptions,
 ): OptionVersion[] {
   const installed = installedPackageVersions(items, pkg.full_name);
-  return pkg.versions.filter((version) => version.selectable && !installed.has(version.key));
+  return pkg.versions.filter((version) => version.selectable && (installed.size > 1 || !installed.has(version.key)));
 }
 
 /** 把一个目录成员加入成员池；新成员可见，但不自动绑定或授权。 */
@@ -60,22 +60,22 @@ export function withoutPackage(items: AgentAbility[], packageName: string): Agen
 
 /**
  * 整包切换到目标版本：成员集合以目标版本的目录成员为准。
- * 同名成员保留可见、绑定与已授权状态并更新版本；目标新增成员默认可见但不绑定；
+ * 同名同类且来源唯一的成员沿用授权意图，新增成员默认不绑定，实际工具名由 Core 预览。
  * 目标不再提供的成员从成员池移除，其绑定与授权由实例保存接口一并撤销。
  */
 export function withSwitchedPackage(
   items: AgentAbility[], pkg: TemplatePackageOptions, version: OptionVersion,
 ): AgentAbility[] {
-  const existing = new Map(
-    items.filter((item) => item.ref.package === pkg.full_name).map((item) => [item.ref.member, item]),
-  );
-  const members = [...version.operations, ...version.skills];
-  const replaced = members.map((member) => {
-    const current = existing.get(member.member);
+  const group = items.filter((row) => row.ref.package === pkg.full_name);
+  const replaced = [...version.operations, ...version.skills].map((member) => {
+    const matches = group.filter((row) => row.ref.member === member.member);
+    const exact = matches.find((row) => row.ref.version === version.key);
+    if (exact) return exact;
+    // 同名多来源或成员种类变化时，不推断新版授权。
+    const current = matches.length === 1 ? matches[0] : undefined;
     const added = newPoolMember(pkg, version, member);
-    return current
-      ? { ...added, description: member.description || current.description, visible: current.visible,
-          bind: current.bind, bindings: current.bindings }
+    return current && current.kind === added.kind
+      ? { ...added, visible: current.visible, bind: current.bind }
       : added;
   });
   const first = items.findIndex((item) => item.ref.package === pkg.full_name);

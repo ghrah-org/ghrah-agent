@@ -27,12 +27,20 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 6，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 5、Kernel 0.1.0-alpha.0 最低修订 4。运行组合使用管理器修订 6 |
-| subject-project-web | 0.3.0-alpha.0 修订 5，导出 `subject` | 含工作区与文件权限设置。桌面组合配套使用 Observer 后端修订 7 和壳修订 5 |
+| ghrah-subject | 0.3.0-alpha.0 修订 7，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。运行组合使用管理器修订 6 |
+| subject-project-web | 0.3.0-alpha.0 修订 6，导出 `subject` | 含文件权限设置和能力换版核对。联验使用 Observer 后端修订 9 和壳修订 6 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
 | [workspace-abilities](src/ghrah_subject/ability_packages/host.toml) | Workspace 文件系统和 Shell 的五份能力定义 | 由 Core 加载。实际可访问路径仍由项目挂载和逐项授权决定 |
+
+## 核对能力版本和授权
+
+在模板中为每个能力包选择一个版本。切换前可以逐项核对同名同类的保留项、移除项和未选中的新增项。模板只决定新建 Agent 时可选的范围。更新模板不会替换已有实例的授权。
+
+要为已有 Agent 换版，在“能力管理”中选择目标版本，核对原来的授权、草稿和实际工具名。选择“取消，保留原版本”不会写入。新增成员默认未授权。旧实例有多个版本时，逐项操作保留其他引用。整包切换会统一到目标版本，同名成员有多个来源时以目标版已有记录为准，否则不推断授权。旧分支上的精确引用不会自动改用新版。
+
+其他窗口已经修改授权或工具名时，页面保留草稿并显示最新状态。关闭草稿，按最新状态重新选择。管理员已拒绝的成员需要管理员重新授权。旧客户端缺少成员修订时不能保存，请配套升级 Core 和两个管理界面。
 
 ## 为 Agent 设置文件权限
 
@@ -57,3 +65,9 @@ python3.15 -I -B tools/check_instance.py "$OLD_GENERATION" "$NEW_GENERATION" --o
 对采用模型投影样本的组合加 `--custom-agentconf`，另选输出目录。核对 `observed.json` 中的对象标识、目录、请求和表摘要。项目库版本保持 15。禁止两个服务同时写入同一数据根。程序回退须恢复配套管理器、应用与 Observer 组合并保留数据和配置。
 
 **首次保存快捷设置前备份项目数据。** 已有实例继续保留原先的路径限制。首次保存新策略时，该项目的工作区库从版本 3 升到 4。旧程序无法读取新库。启用后如需退回旧程序，停机并恢复启用前的配套备份，另行保留之后的业务变更。上述旧实例重放只覆盖未启用快捷设置的回退。
+
+通过[安装后的 Room 文件任务](tools/check_workspace.py)验证默认组合。用候选安装目录内的 Python 启动，测试自行建立临时项目和本机模型。模板从默认候选 `ghrah.core@0.6.0` 显式选择 `conversation` 和 `execute_tool`，所有文件工具来自 `ghrah.fs@0.4.0`。测试覆盖四档权限、跨工作区分页、转调写入的审批拒绝和批准、直接写入和撤销写入成员。随后核对错误版本撤权、过期提交、换版预览、实际工具名和重启后授权。两类冲突都须返回 HTTP 409，并保留具体错误码和执行效果。
+
+```sh
+"$NEW_GENERATION/env/.venv/bin/python" -B tools/check_workspace.py "$NEW_GENERATION"
+```

@@ -170,7 +170,6 @@ export interface BranchToolCandidate {
   binding_ids: Record<string, string>;
   executor_registered: boolean;
 }
-
 export interface AgentAbility {
   ref: AbilityRef;
   description: string;
@@ -183,6 +182,7 @@ export interface AgentAbility {
   allowed?: boolean;
   source?: string | null;
   grantable?: boolean;
+  adminDenied?: boolean;
   bindable?: boolean;
   bindings: string[];
 }
@@ -313,6 +313,7 @@ function ability(value: unknown): AgentAbility {
   return {
     ref: abilityRef(data.ref), description: text(data.description), kind,
     ...(typeof data.grantable === "boolean" ? { grantable: data.grantable } : {}),
+    ...(data.admin_denied === true ? { adminDenied: true } : {}),
     visible: data.visible, bind: data.bind, bindable: data.bindable === true, available: data.available, problem: nullable(data.problem),
     versions: rows(data.versions, text), bindings: rows(data.bindings, text),
   };
@@ -503,11 +504,11 @@ export function agentManagerApi(api: ManagementApi) {
         usage: { dialogue: branchUsage(usage.dialogue), compaction: branchUsage(usage.compaction) },
       };
     },
-    async abilities(scope: AgentScope, cursor: string | null, signal: AbortSignal): Promise<Page<AgentAbility>> {
+    async abilities(scope: AgentScope, cursor: string | null, signal: AbortSignal): Promise<Page<AgentAbility, string>> {
       const after = cursor === null ? null : abilityRef(JSON.parse(cursor));
       const result = record(await api.call("project-agent-ability-list", { ...scope, cursor: after && { ...after } }, signal));
       const next = result.next_cursor === null ? null : JSON.stringify(abilityRef(result.next_cursor));
-      return { items: rows(result.items, ability), next, revision: null };
+      return { items: rows(result.items, ability), next, revision: typeof result.revision === "string" ? result.revision : null };
     },
   };
 }

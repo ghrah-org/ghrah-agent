@@ -68,6 +68,8 @@ class KernelAgentManagement:
                 "AGENT_BUSY",
                 "AGENT_RETIRED",
                 "ABILITY_UNAVAILABLE",
+                "ABILITY_VERSION_MISMATCH",
+                "REVISION_CONFLICT",
                 "IDEMPOTENCY_CONFLICT",
                 "AGENT_CONFIG_CONFLICT",
                 "AGENT_EXECUTION_CONFLICT",

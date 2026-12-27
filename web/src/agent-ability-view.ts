@@ -19,6 +19,7 @@ export interface AbilityCounts {
 
 /** 旧服务未返回授予资格时，保留原有的服务端裁决。 */
 export function abilityProblem(item: AgentAbility): string | null {
+  if (item.adminDenied) return "管理员已撤销此版本的授权，请由管理员重新授予。";
   return item.problem || (item.grantable === false ? "当前版本暂不可授予，请核对成员版本和安装状态。" : null);
 }
 
