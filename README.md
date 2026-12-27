@@ -27,12 +27,20 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 5，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 5、Kernel 0.1.0-alpha.0 最低修订 4。运行组合使用管理器修订 6 |
-| subject-project-web | 0.3.0-alpha.0 修订 4，导出 `subject` | 七个 Web 文件继续使用既有归档。桌面组合配套使用 Observer 后端修订 7 和壳修订 5 |
+| ghrah-subject | 0.3.0-alpha.0 修订 6，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 5、Kernel 0.1.0-alpha.0 最低修订 4。运行组合使用管理器修订 6 |
+| subject-project-web | 0.3.0-alpha.0 修订 5，导出 `subject` | 含工作区与文件权限设置。桌面组合配套使用 Observer 后端修订 7 和壳修订 5 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
 | [workspace-abilities](src/ghrah_subject/ability_packages/host.toml) | Workspace 文件系统和 Shell 的五份能力定义 | 由 Core 加载。实际可访问路径仍由项目挂载和逐项授权决定 |
+
+## 为 Agent 设置文件权限
+
+新模板可选 [ghrah.fs 0.4.0](src/ghrah_subject/ability_packages/fs/0.4.0/ability.yaml)，按需授予列目录、分页读取、分页搜索和写入。旧模板和已授予的旧版本继续使用原有引用。切换版本后，请重新开始分页和申请写入。
+
+在 Agent 的“能力管理”中打开“工作区与文件权限”。选择“启用快捷设置”，勾选项目工作区，指定默认工作目录，核对区内外的权限后保存。预选档位允许工作区内读写、区外只读。也可以选择仅工作区内只读、内外只读或完全文件系统访问。区外包含未选中的本机目录，可能涉及个人资料。移出列表后按区外规则处理。如需禁止访问，请将该项设为禁止。
+
+文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。Shell 继续使用单独的显式路径授权。
 
 ## 配置与旧实例验收
 
@@ -47,3 +55,5 @@ python3.15 -I -B tools/check_instance.py "$OLD_GENERATION" "$NEW_GENERATION" --o
 ```
 
 对采用模型投影样本的组合加 `--custom-agentconf`，另选输出目录。核对 `observed.json` 中的对象标识、目录、请求和表摘要。项目库版本保持 15。禁止两个服务同时写入同一数据根。程序回退须恢复配套管理器、应用与 Observer 组合并保留数据和配置。
+
+**首次保存快捷设置前备份项目数据。** 已有实例继续保留原先的路径限制。首次保存新策略时，该项目的工作区库从版本 3 升到 4。旧程序无法读取新库。启用后如需退回旧程序，停机并恢复启用前的配套备份，另行保留之后的业务变更。上述旧实例重放只覆盖未启用快捷设置的回退。

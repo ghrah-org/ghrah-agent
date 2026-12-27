@@ -29,6 +29,60 @@ function infoMark() {
   }, [h("circle", { cx: 12, cy: 12, r: 9 }), h("path", { d: "M12 11v5M12 7.6v.2" })]);
 }
 
+/** 项目挂载和 Agent 快捷配置共用表单。关联成功后由调用方回读修订。 */
+export function useWorkspaceAttach(command: ReturnType<typeof useCommands>, done?: () => void) {
+  const name = ref("");
+  const path = ref("");
+  const readOnly = ref(false);
+  const nameInput = ref<HTMLInputElement | null>(null);
+
+  function form(key: { project_id: string; expected_revision: number | null }, disabled: boolean) {
+    return h("form", {
+      class: "ws-attach",
+      onSubmit: (event: Event) => submit(event, (data) =>
+        command.run("workspace-attach", {
+          ...key, name: fieldValue(data, "name"), path: fieldValue(data, "path"), read_only: readOnly.value,
+        }, () => { name.value = ""; path.value = ""; readOnly.value = false; done?.(); }, true)),
+    }, [
+      h("header", { class: "ws-card-head" }, [
+        h("span", { class: "ws-card-icon" }, attachMark()),
+        h("div", [
+          h("h3", "关联新的目录"),
+          h("p", "填写名称，并指定服务端上已有目录的绝对路径。"),
+        ]),
+      ]),
+      h("div", { class: "ws-attach-grid" }, [
+        h("label", { class: "ws-field" }, [
+          "新 Workspace 名称",
+          h("input", {
+            ref: nameInput, name: "name", value: name.value, required: true,
+            autocomplete: "off", placeholder: "例如：项目主目录", disabled,
+            onInput: (event: Event) => { name.value = (event.currentTarget as HTMLInputElement).value; },
+          }),
+        ]),
+        h("label", { class: "ws-field" }, [
+          "本地目录的绝对路径",
+          h("input", {
+            name: "path", value: path.value, required: true, autocomplete: "off", spellcheck: "false",
+            placeholder: "例如：D:\\codeWorkSpace\\ghrah-project", disabled,
+            onInput: (event: Event) => { path.value = (event.currentTarget as HTMLInputElement).value; },
+          }),
+        ]),
+        h("button", { class: "ws-btn ws-btn-primary", type: "submit", disabled }, "关联目录"),
+      ]),
+      h("label", { class: "ws-option" }, [h("input", {
+        type: "checkbox", checked: readOnly.value, disabled,
+        onChange: (event: Event) => { readOnly.value = (event.currentTarget as HTMLInputElement).checked; },
+      }), "以只读方式关联"]),
+      h("p", { class: "ws-hint" }, [
+        infoMark(),
+        h("span", "同一项目请选择互不重叠的目录，避开受保护的位置。Agent 读写权限在关联后单独授予。"),
+      ]),
+    ]);
+  }
+  return { form, focus: () => nameInput.value?.focus() };
+}
+
 export const WorkspacePanel = defineComponent({
   props: {
     api: { type: Object as PropType<ManagementApi>, required: true },
@@ -36,12 +90,9 @@ export const WorkspacePanel = defineComponent({
     archived: { type: Boolean, required: true },
   },
   setup(props) {
-    const name = ref("");
-    const path = ref("");
-    const readOnly = ref(false);
-    const nameInput = ref<HTMLInputElement | null>(null);
     const list = usePage((cursor, signal) => props.api.workspaces(props.projectId, cursor, signal));
     const command = useCommands(props.api, () => list.read());
+    const attach = useWorkspaceAttach(command);
     onMounted(() => { void list.read(); });
 
     return () => {
@@ -63,48 +114,7 @@ export const WorkspacePanel = defineComponent({
           items.length > 0 && h("span", { class: "ws-page-count" }, [h("b", count), " 个 Workspace"]),
         ]),
         notice(list.error.value || command.error.value),
-        writable && h("form", {
-          class: "ws-attach",
-          onSubmit: (event: Event) => submit(event, (data) =>
-            command.run("workspace-attach", {
-              ...key, name: fieldValue(data, "name"), path: fieldValue(data, "path"), read_only: readOnly.value,
-            }, () => { name.value = ""; path.value = ""; readOnly.value = false; }, true)),
-        }, [
-          h("header", { class: "ws-card-head" }, [
-            h("span", { class: "ws-card-icon" }, attachMark()),
-            h("div", [
-              h("h3", "关联新的目录"),
-              h("p", "填写名称，并指定服务端上已有目录的绝对路径。"),
-            ]),
-          ]),
-          h("div", { class: "ws-attach-grid" }, [
-            h("label", { class: "ws-field" }, [
-              "新 Workspace 名称",
-              h("input", {
-                ref: nameInput, name: "name", value: name.value, required: true,
-                autocomplete: "off", placeholder: "例如：项目主目录", disabled: command.busy.value,
-                onInput: (event: Event) => { name.value = (event.currentTarget as HTMLInputElement).value; },
-              }),
-            ]),
-            h("label", { class: "ws-field" }, [
-              "本地目录的绝对路径",
-              h("input", {
-                name: "path", value: path.value, required: true, autocomplete: "off", spellcheck: "false",
-                placeholder: "例如：D:\\codeWorkSpace\\ghrah-project", disabled: command.busy.value,
-                onInput: (event: Event) => { path.value = (event.currentTarget as HTMLInputElement).value; },
-              }),
-            ]),
-            h("button", { class: "ws-btn ws-btn-primary", type: "submit", disabled: command.busy.value }, "关联目录"),
-          ]),
-          h("label", { class: "ws-option" }, [h("input", {
-            type: "checkbox", checked: readOnly.value, disabled: command.busy.value,
-            onChange: (event: Event) => { readOnly.value = (event.currentTarget as HTMLInputElement).checked; },
-          }), "以只读方式关联"]),
-          h("p", { class: "ws-hint" }, [
-            infoMark(),
-            h("span", "同一项目请选择互不重叠的目录，避开受保护的位置。Agent 读写权限在关联后单独授予。"),
-          ]),
-        ]),
+        writable && attach.form(key, command.busy.value),
         items.length > 0 && h("section", { class: "ws-list-section", "aria-label": "已关联目录" }, [
           h("header", { class: "ws-list-head" }, [
             h("h3", "已关联目录"),
@@ -192,7 +202,7 @@ export const WorkspacePanel = defineComponent({
             : "这个项目还没有关联 Workspace。"),
           writable && h("button", {
             class: "ws-btn ws-btn-sm", type: "button",
-            onClick: () => nameInput.value?.focus(),
+            onClick: attach.focus,
           }, "去填写名称"),
         ]),
         next !== null && h("div", { class: "ws-more" }, [

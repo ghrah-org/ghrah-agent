@@ -209,6 +209,7 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 queries=queries,
                 uploads=uploads,
                 shell_timeout=config.get("workspace_shell_timeout_seconds", DEFAULT_TIMEOUT),
+                can_attach="workspace_attach" in observer_actions and workspace_access == "write",
                 data_dir=subject_config.database.parent,
                 project_data_root=subject_config.project_data_root,
                 human_input_enabled=rooms.human_input,

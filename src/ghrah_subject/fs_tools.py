@@ -7,7 +7,6 @@ import os
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
-from itertools import islice
 from pathlib import Path
 from time import monotonic
 
@@ -37,14 +36,34 @@ class WorkspaceFileScope:
     workspace: tuple[str, ...] = ()
     read_only: bool = False
     direct_create: bool = False
+    excluded: tuple[Path, ...] = ()
+    blocked_writes: tuple[Path, ...] = ()
 
     def select(
         self, arguments: Arguments, keys: tuple[str, ...], *, write: bool
     ) -> tuple[Path, tuple[str, ...]]:
         """按启动 cwd 解析，选取可涵盖所有入参的授权根。"""
-        if any(not arguments[key] for key in keys):
+        if not isinstance(arguments, dict) or not keys:
             raise CoreError("INVALID_ARGUMENT", "文件路径无效")
-        targets = tuple(self.cwd / arguments[key] for key in keys)
+        targets = []
+        for key in keys:
+            value = arguments.get(key)
+            if not isinstance(value, str) or not value or "\x00" in value:
+                raise CoreError("INVALID_ARGUMENT", "文件路径无效")
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise CoreError("INVALID_ARGUMENT", "文件路径编码无效") from exc
+            target = self.cwd / value
+            if (
+                target.anchor == "//"
+                or ".." in target.parts
+                or any(target.is_relative_to(path) for path in self.excluded)
+            ):
+                raise CoreError("ACCESS_DENIED", "文件路径不在可访问范围内")
+            if write and any(target.is_relative_to(path) for path in self.blocked_writes):
+                raise CoreError("ACCESS_DENIED", "目标所在路径只读")
+            targets.append(target)
         if write and self.read_only:
             raise CoreError("ACCESS_DENIED", "当前 Workspace 挂载为只读")
         roots = self.write if write else self.read
@@ -58,10 +77,11 @@ class WorkspaceFileScope:
         raise CoreError("ACCESS_DENIED", "路径超出当前 Workspace 文件授权")
 
 
-def _read_file(root: Path, args: Arguments) -> JsonValue:
+def _read_file(root: Path, args: Arguments, *, excluded: tuple[Path, ...] = ()) -> JsonValue:
     path = fs_paths.parts(root, args["file_path"], file=True)
     with fs_paths.directory(root, path[:-1]) as fd:
-        content = fs_paths.read(fd, path[-1]).decode(args.get("encoding", "utf-8"))
+        data = fs_paths.read(fd, path[-1], reject_aliases=bool(excluded))
+        content = data.decode(args.get("encoding", "utf-8"))
     offset, limit = args.get("offset", 0), args.get("limit", 0)
     lines = content.splitlines()
     result = {"file_path": str(root.joinpath(*path)), "total_lines": len(lines)}
@@ -73,10 +93,16 @@ def _read_file(root: Path, args: Arguments) -> JsonValue:
 
 
 def _entries(
-    root: Path, parent: tuple[str, ...], recursive: bool, base: tuple[str, ...] = ()
+    root: Path,
+    parent: tuple[str, ...],
+    recursive: bool,
+    excluded: tuple[Path, ...],
+    base: tuple[str, ...] = (),
 ) -> Iterator[dict]:
-    with fs_paths.directory(root, parent + base) as fd, os.scandir(fd) as listing:
-        ordered = sorted(islice(listing, MAX_ENTRIES + 1), key=lambda entry: entry.name)
+    with fs_paths.directory(root, parent + base) as fd:
+        ordered = fs_paths.visible_entries(
+            fd, root.joinpath(*parent, *base), excluded, MAX_ENTRIES + 1
+        )
         if len(ordered) > MAX_ENTRIES:
             raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "目录包含过多条目")
         for item in ordered:
@@ -92,17 +118,17 @@ def _entries(
                 "size": info.st_size if is_file else -1,
             }
             if is_dir and recursive:
-                yield from _entries(root, parent, recursive, path)
+                yield from _entries(root, parent, recursive, excluded, path)
 
 
-def _list_directory(root: Path, args: Arguments) -> JsonValue:
+def _list_directory(root: Path, args: Arguments, *, excluded: tuple[Path, ...] = ()) -> JsonValue:
     path = fs_paths.parts(root, args["dir_path"])
     offset = args.get("offset", 0)
     limit = min(args.get("limit", 0) or PAGE_LIMIT, PAGE_LIMIT)
     result = []
     remaining = RESULT_BYTES
     total = 0
-    for index, entry in enumerate(_entries(root, path, args.get("recursive", False))):
+    for index, entry in enumerate(_entries(root, path, args.get("recursive", False), excluded)):
         if index >= MAX_ENTRIES:
             raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "目录包含过多条目")
         if offset <= index < offset + limit:
@@ -122,7 +148,7 @@ def _list_directory(root: Path, args: Arguments) -> JsonValue:
     }
 
 
-def _search_files(root: Path, args: Arguments) -> JsonValue:
+def _search_files(root: Path, args: Arguments, *, excluded: tuple[Path, ...] = ()) -> JsonValue:
     path = fs_paths.parts(root, args["path"])
     expression = regex.compile(args["pattern"], regex.IGNORECASE if args.get("ignore_case") else 0)
     include = args.get("include")
@@ -133,15 +159,18 @@ def _search_files(root: Path, args: Arguments) -> JsonValue:
     byte_budget = 8 * fs_paths.MAX_FILE_BYTES
     remaining_output = RESULT_BYTES
     deadline = monotonic() + 2
-    if root.joinpath(*path).is_dir():
-        files = _search_paths(root, path, deadline)
+    with fs_paths.directory(root, path[:-1]) as fd:
+        info = os.stat(path[-1], dir_fd=fd, follow_symlinks=False) if path else os.fstat(fd)
+    if stat.S_ISDIR(info.st_mode):
+        files = _search_paths(root, path, deadline, excluded)
     else:
+        fs_paths.check_regular(info, reject_aliases=bool(excluded))
         files = iter((path,))
     for file in files:
         if include and not fnmatch.fnmatchcase(file[-1], include):
             continue
         with fs_paths.directory(root, file[:-1]) as fd:
-            data = fs_paths.read(fd, file[-1])
+            data = fs_paths.read(fd, file[-1], reject_aliases=bool(excluded))
         byte_budget -= len(data) + 1
         if byte_budget <= 0:
             raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "搜索范围超过读取预算")
@@ -178,8 +207,10 @@ def _size(value: dict) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()) + 1
 
 
-def _search_paths(root: Path, path: tuple[str, ...], deadline: float) -> Iterator[tuple[str, ...]]:
-    for count, item in enumerate(_entries(root, path, True)):
+def _search_paths(
+    root: Path, path: tuple[str, ...], deadline: float, excluded: tuple[Path, ...]
+) -> Iterator[tuple[str, ...]]:
+    for count, item in enumerate(_entries(root, path, True, excluded)):
         if count >= MAX_ENTRIES or monotonic() >= deadline:
             raise TimeoutError
         if item["type"] == "file":
@@ -259,12 +290,13 @@ def read(
     try:
         root, paths = scope.select(arguments, keys, write=False)
         resolved = arguments | dict(zip(keys, paths, strict=True))
-        if paged:
+        if paged and member != "list_directory":
             options = {key: value for key, value in resolved.items() if key != "cursor"}
             query = (scope, member, json.dumps(options, sort_keys=True))
-            fn = {"read_file": read_page, "search_files": search_page}[member]
-            return fn(root, resolved, query)
-        return operation(root, resolved)
+            if member == "search_files":
+                return search_page(root, resolved, query, excluded=scope.excluded)
+            return read_page(root, resolved, query, reject_aliases=bool(scope.excluded))
+        return operation(root, resolved, excluded=scope.excluded)
     except CoreError:
         raise
     except (KeyError, LookupError, ValueError, regex.error) as exc:
@@ -276,4 +308,8 @@ def read(
             raise CoreError("WORKSPACE_CURSOR_STALE", "续查路径已改变") from exc
         if exc.errno in {errno.ELOOP, errno.ENOTDIR}:
             raise CoreError("ACCESS_DENIED", "文件路径包含链接或非目录") from exc
+        if exc.errno in {errno.EACCES, errno.EPERM}:
+            raise CoreError("ACCESS_DENIED", "执行账号无权读取该路径") from exc
+        if exc.errno == errno.ENOENT:
+            raise CoreError("TOOL_FAILED", "文件或目录不存在") from exc
         raise CoreError("TOOL_FAILED", "文件不可访问或操作失败") from exc

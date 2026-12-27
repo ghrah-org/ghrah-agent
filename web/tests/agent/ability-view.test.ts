@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentAbility } from "../../src/agent-manager-client.ts";
 import {
-  abilityCounts, abilityKindLabel, abilityLeaf, abilityMatches, abilityMonogram,
+  abilityCounts, abilityKindLabel, abilityLeaf, abilityMatches, abilityMonogram, abilityProblem, memberEditState,
 } from "../../src/agent-ability-view.ts";
 
 function ability(member: string, changes: Partial<AgentAbility> = {}): AgentAbility {
@@ -42,4 +42,28 @@ test("成员标题、包标识和类型标签保持稳定", () => {
   assert.equal(abilityKindLabel("operation"), "工具");
   assert.equal(abilityKindLabel("skill"), "技能");
   assert.equal(abilityKindLabel("mcp"), "MCP");
+});
+
+test("服务明确拒绝授予时可搜索原因，保留原有授权和具体错误", () => {
+  const blocked = ability("write_file", { grantable: false, bind: true });
+  const legacy = ability("read_file", { available: false });
+  const detail = ability("search_files", { grantable: false, problem: "版本已卸载" });
+  assert.equal(abilityProblem(detail), "版本已卸载");
+  assert.equal(abilityMatches(blocked, "attention", "暂不可授予"), true);
+  assert.equal(abilityMatches(blocked, "bound", ""), true);
+  assert.equal(abilityMatches(legacy, "attention", ""), false);
+  assert.equal(abilityCounts([blocked, legacy, detail]).attention, 2);
+});
+
+test("旧列表在读取失败时禁止写入，未读完时不能整表替换", () => {
+  for (const cursor of [null, "下一页"]) {
+    const failed = memberEditState("读取失败", cursor);
+    assert.equal(failed.edit, false);
+    assert.equal(failed.replace, false);
+    assert.match(failed.hint, /刷新能力/);
+  }
+  const partial = memberEditState("", "下一页");
+  assert.equal(partial.edit, true);
+  assert.equal(partial.replace, false);
+  assert.deepEqual(memberEditState("", null), { edit: true, replace: true, hint: "" });
 });

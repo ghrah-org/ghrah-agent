@@ -309,6 +309,9 @@ class Workspaces:
             ):
                 raise SubjectError("INVALID_ARGUMENT", "请为被解除的默认项选择其他挂载")
             self._forget_roots(db, Path(old["path"]))
+            # 区外访问不能使已失效的目录重新可用。显式选择重新挂载的身份后才恢复。
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 4:
+                db.execute("INSERT OR IGNORE INTO detached_roots VALUES (?)", (old["path"],))
             db.execute("DELETE FROM mounts WHERE workspace_id = ?", (workspace_id,))
             if replacement_id is not None:
                 self._choose_default(db, replacement_id)

@@ -193,6 +193,7 @@ class ProjectProtocol:
         protected: list[str] | None = None,
         *,
         shell_timeout: float = DEFAULT_TIMEOUT,
+        can_attach: bool = False,
         data_dir: Path,
         project_data_root: Path | None = None,
         human_input_enabled: bool = False,
@@ -213,7 +214,7 @@ class ProjectProtocol:
         self.attachments = uploads or attachment_commands(db, data_dir)
         self.appearance = appearance.Appearance(db)
         self.workspaces = Workspaces(db, protected, project_data_root=project_data_root)
-        runs = WorkspaceRuns(self.workspaces)
+        runs = WorkspaceRuns(self.workspaces, can_attach=can_attach)
         effects = WorkspaceEffects(runs, shell_timeout)
         self.workspace_effects = effects
         self._agents = AgentStore(db)

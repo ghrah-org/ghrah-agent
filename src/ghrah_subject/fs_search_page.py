@@ -1,6 +1,7 @@
 """在当前授权目录内逐页搜索，保留已经得到的匹配和扫描位置。"""
 
 import fnmatch
+import hashlib
 import os
 import stat
 from collections import deque
@@ -43,6 +44,7 @@ class Directory:
     path: tuple[str, ...]
     version: Stamp
     index: int = 0
+    visible: bytes | None = None
 
 
 @dataclass(slots=True)
@@ -66,8 +68,9 @@ class Search:
 
 
 class _Page:
-    def __init__(self, root: Path, args: dict, state: Search) -> None:
+    def __init__(self, root: Path, args: dict, state: Search, excluded: tuple[Path, ...]) -> None:
         self.root, self.args, self.state = root, args, state
+        self.excluded = excluded
         self.result = {
             "matches": [],
             "total": None,
@@ -96,10 +99,19 @@ class _Page:
             if directory.path not in self.listings:
                 with fs_paths.directory(self.root, directory.path) as fd:
                     require_version(directory.version, stamp(os.fstat(fd)))
-                    with os.scandir(fd) as items:
-                        names = sorted(item.name for item in islice(items, MAX_ENTRIES + 1))
+                    parent = self.root.joinpath(*directory.path)
+                    try:
+                        items = fs_paths.visible_entries(fd, parent, self.excluded, MAX_ENTRIES + 1)
+                    except TimeoutError:
+                        raise _PageStopError("time_budget", terminal=True) from None
+                    names = [item.name for item in items]
                     if len(names) > MAX_ENTRIES:
                         raise _PageStopError("directory_entry_limit", terminal=True)
+                    # 子项的权限或硬链接数变化可能不改变父目录时间戳。
+                    visible = hashlib.sha256("\0".join(names).encode()).digest()
+                    if directory.visible is not None and directory.visible != visible:
+                        raise CoreError("WORKSPACE_CURSOR_STALE", "目录可见内容已改变")
+                    directory.visible = visible
                     self.listings[directory.path] = names
             names = self.listings[directory.path]
             if directory.index == len(names):
@@ -146,7 +158,7 @@ class _Page:
     def scan(self, file: File) -> None:
         with (
             fs_paths.directory(self.root, file.path[:-1]) as fd,
-            fs_paths.open_regular(fd, file.path[-1]) as source,
+            fs_paths.open_regular(fd, file.path[-1], reject_aliases=bool(self.excluded)) as source,
         ):
             require_version(file.version, stamp(os.fstat(source.fileno())))
             try:
@@ -216,12 +228,12 @@ class _Page:
         self.drain(file)
 
 
-def search_page(root: Path, args: dict, query: tuple) -> dict:
+def search_page(root: Path, args: dict, query: tuple, *, excluded: tuple[Path, ...] = ()) -> dict:
     """按稳定遍历顺序扫描，完整结束时报告总匹配数。"""
     path = fs_paths.parts(root, args["path"])
     resume = "cursor" in args
     state = PAGES.load(args["cursor"], query) if resume else Search()
-    page = _Page(root, args, state)
+    page = _Page(root, args, state, excluded)
     try:
         if resume:
             for directory in state.directories:
@@ -232,10 +244,10 @@ def search_page(root: Path, args: dict, query: tuple) -> dict:
                 info = os.stat(path[-1], dir_fd=fd, follow_symlinks=False) if path else os.fstat(fd)
             if stat.S_ISDIR(info.st_mode):
                 state.directories.append(Directory(path, stamp(info)))
-            elif not stat.S_ISREG(info.st_mode):
-                raise CoreError("ACCESS_DENIED", "搜索只接受普通文件或目录")
-            elif page.included(path[-1]):
-                state.file = File(path, stamp(info))
+            else:
+                fs_paths.check_regular(info, reject_aliases=bool(excluded))
+                if page.included(path[-1]):
+                    state.file = File(path, stamp(info))
         while state.file or state.directories:
             if state.file is None:
                 page.next_file()

@@ -17,7 +17,23 @@ export interface AbilityCounts {
   attention: number;
 }
 
-/** 统计实例成员池的授权、可见性与实现异常数量。 */
+/** 旧服务未返回授予资格时，保留原有的服务端裁决。 */
+export function abilityProblem(item: AgentAbility): string | null {
+  return item.problem || (item.grantable === false ? "当前版本暂不可授予，请核对成员版本和安装状态。" : null);
+}
+
+/** 回读失败时暂停所有编辑，列表不完整时只暂停整表替换。 */
+export function memberEditState(error: string, next: string | null) {
+  if (error) return {
+    edit: false, replace: false, hint: "成员列表未能更新，已暂停编辑。请点击「刷新能力」重新读取。",
+  };
+  if (next !== null) return {
+    edit: true, replace: false, hint: "请先加载全部成员，再添加、移除或切换版本。",
+  };
+  return { edit: true, replace: true, hint: "" };
+}
+
+/** 统计实例成员池的授权、可见性与不可用成员数量。 */
 export function abilityCounts(items: AgentAbility[]): AbilityCounts {
   const bound = items.filter((item) => item.bind).length;
   return {
@@ -25,7 +41,7 @@ export function abilityCounts(items: AgentAbility[]): AbilityCounts {
     bound,
     unbound: items.length - bound,
     visible: items.filter((item) => item.visible).length,
-    attention: items.filter((item) => item.problem !== null).length,
+    attention: items.filter((item) => abilityProblem(item) !== null).length,
   };
 }
 
@@ -34,12 +50,12 @@ export function abilityMatches(item: AgentAbility, filter: AbilityFilter, rawQue
   const matchesFilter = filter === "all"
     || (filter === "bound" && item.bind)
     || (filter === "unbound" && !item.bind)
-    || (filter === "attention" && item.problem !== null);
+    || (filter === "attention" && abilityProblem(item) !== null);
   if (!matchesFilter) return false;
   const query = rawQuery.trim().toLocaleLowerCase();
   if (!query) return true;
   return [
-    item.ref.package, item.ref.member, item.ref.version, item.description, item.problem ?? "",
+    item.ref.package, item.ref.member, item.ref.version, item.description, abilityProblem(item) ?? "",
     ...item.bindings,
   ].some((value) => value.toLocaleLowerCase().includes(query));
 }

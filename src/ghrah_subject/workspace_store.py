@@ -54,7 +54,7 @@ def open_workspace(
                 raise SubjectError("STORAGE_UNAVAILABLE", "拒绝初始化未知的非空 Workspace 数据库")
             _migrate(db, workspace, project_id)
             version = 1
-        elif owner != APPLICATION_ID or version not in (1, 2, 3):
+        elif owner != APPLICATION_ID or version not in (1, 2, 3, 4):
             raise SubjectError("STORAGE_UNAVAILABLE", "项目 Workspace 数据版本不兼容")
         if version == 1:
             with transaction(workspace):
@@ -77,6 +77,15 @@ def open_workspace(
                 )
                 workspace.execute("PRAGMA user_version = 3")
         yield workspace
+
+
+def enable_file_policies(db: sqlite3.Connection) -> None:
+    """仅在首次保存新策略的事务中升级。旧配置只读及原流程写入仍支持回退。"""
+    if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+        db.execute("ALTER TABLE agents ADD COLUMN file_policy TEXT")
+        db.execute("ALTER TABLE agents ADD COLUMN file_revision INTEGER NOT NULL DEFAULT 0")
+        db.execute("CREATE TABLE detached_roots (path TEXT PRIMARY KEY)")
+        db.execute("PRAGMA user_version = 4")
 
 
 def directory_id(path: Path) -> str | None:

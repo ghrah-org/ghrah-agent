@@ -312,6 +312,7 @@ function ability(value: unknown): AgentAbility {
   if (kind !== "operation" && kind !== "skill" && kind !== "mcp") throw new TypeError("实例成员类型无效");
   return {
     ref: abilityRef(data.ref), description: text(data.description), kind,
+    ...(typeof data.grantable === "boolean" ? { grantable: data.grantable } : {}),
     visible: data.visible, bind: data.bind, bindable: data.bindable === true, available: data.available, problem: nullable(data.problem),
     versions: rows(data.versions, text), bindings: rows(data.bindings, text),
   };

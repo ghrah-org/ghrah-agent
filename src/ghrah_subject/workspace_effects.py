@@ -194,12 +194,13 @@ class WorkspaceEffects:
         member: str,
         arguments: dict,
         paged: bool,
+        version: str | None = None,
     ) -> dict:
         """在工作线程执行读取，交付前重新核对运行绑定和有效授权。"""
         identity = owner, project_id, agent_id, instance_id
-        scope = self._file_scope(*identity)
+        scope = self._file_scope(*identity, version=version)
         value = await asyncio.to_thread(read, scope, member, arguments, paged=paged)
-        if self._file_scope(*identity) != scope:
+        if self._file_scope(*identity, version=version) != scope:
             raise SubjectError("ACCESS_DENIED", "执行期间 Workspace 文件授权已改变")
         return value
 
@@ -220,16 +221,31 @@ class WorkspaceEffects:
         ).view
 
     def file_write_plan(
-        self, owner: str, *, project_id: str, agent_id: str, instance_id: str, arguments: dict
+        self,
+        owner: str,
+        *,
+        project_id: str,
+        agent_id: str,
+        instance_id: str,
+        arguments: dict,
+        version: str | None = None,
     ) -> ProviderResult:
         """生成 Room 审批所用的写入计划。"""
-        return file_write(self._file_scope(owner, project_id, agent_id, instance_id), arguments)
+        scope = self._file_scope(owner, project_id, agent_id, instance_id, version, arguments)
+        return file_write(scope, arguments)
 
     def file_write_ruling(
-        self, owner: str, *, project_id: str, agent_id: str, instance_id: str, arguments: dict
+        self,
+        owner: str,
+        *,
+        project_id: str,
+        agent_id: str,
+        instance_id: str,
+        arguments: dict,
+        version: str | None = None,
     ) -> dict:
         """在同一份运行范围内核对写入并返回无效果裁定。"""
-        scope = self._file_scope(owner, project_id, agent_id, instance_id)
+        scope = self._file_scope(owner, project_id, agent_id, instance_id, version, arguments)
         return file_write(scope, arguments, ruling=True).value
 
     def file_create_direct(
@@ -241,10 +257,13 @@ class WorkspaceEffects:
         instance_id: str,
         arguments: dict,
         plan: DirectPlan,
+        version: str | None = None,
     ) -> ProviderResult:
         """只在当前写根已允许新建且目标仍未出现时发布。"""
         return file_write(
-            self._file_scope(owner, project_id, agent_id, instance_id), arguments, approval=plan
+            self._file_scope(owner, project_id, agent_id, instance_id, version, arguments),
+            arguments,
+            approval=plan,
         )
 
     def file_write_execute(
@@ -257,28 +276,43 @@ class WorkspaceEffects:
         arguments: dict,
         plan_id: str,
         expires_at: int,
+        version: str | None = None,
     ) -> ProviderResult:
         """按批准计划写入，同步复核当前 Subject 授权。"""
         if not isinstance(plan_id, str) or len(plan_id) != 64 or type(expires_at) is not int:
             raise SubjectError("INVALID_ARGUMENT", "写入审批凭据无效")
         return file_write(
-            self._file_scope(owner, project_id, agent_id, instance_id),
+            self._file_scope(owner, project_id, agent_id, instance_id, version, arguments),
             arguments,
             approval=(plan_id, expires_at),
         )
 
     def _file_scope(
-        self, owner: str, project: str, agent: str, instance: str
+        self,
+        owner: str,
+        project: str,
+        agent: str,
+        instance: str,
+        version: str | None = None,
+        write: dict | None = None,
     ) -> WorkspaceFileScope:
-        scope = self._runs.scope(owner, project, agent, instance)
+        target = write.get("file_path") if isinstance(write, dict) else None
+        scope = self._runs.scope(owner, project, agent, instance, files=True, write_target=target)
+        binding = (project, scope.workspace_id, agent)
+        if version is not None:
+            binding += (version,)
+        if scope.policy_revision is not None:
+            binding += (str(scope.policy_revision),)
         return WorkspaceFileScope(
             scope.cwd,
             scope.read,
             scope.write,
             (owner, project, agent, instance),
-            (project, scope.workspace_id, agent),
+            binding,
             scope.read_only,
             scope.direct_create,
+            excluded=scope.excluded if scope.policy_revision is not None else (),
+            blocked_writes=scope.blocked_writes,
         )
 
     async def stop(

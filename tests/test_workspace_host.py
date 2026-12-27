@@ -17,10 +17,17 @@ from ghrah.project_runtime.workspace_publication import workspace_definitions
 from ghrah_kernel.context import ProviderContext
 from ghrah_kernel.integration.identity import Subject
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject import __file__ as subject_file
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
-from ghrah_subject.workspace_ability import CONTRACT, READS, REQUEST_WRITE, SHELL, WRITE
+from ghrah_subject.workspace_ability import (
+    CONTRACT,
+    READS,
+    REQUEST_WRITES,
+    SHELL,
+    WRITE,
+)
 from ghrah_subject.workspace_effects import WorkspaceEffects
 from ghrah_subject.workspace_host import WorkspaceHost
 from ghrah_subject.workspace_runs import WorkspaceRuns
@@ -230,7 +237,7 @@ async def test_workspace_publication_replaces_only_changed_refs(tmp_path):
         adapter = ExecutorRegistry(kernel, registry, definitions)
         assert adapter.lifecycle("admit_executor", instance)
         offer = WorkspaceHost(None, None).describe()
-        assert set(offer.refs) == {*READS, WRITE, REQUEST_WRITE}
+        assert set(offer.refs) == {*READS, WRITE, *REQUEST_WRITES}
         refs = [asdict(ref) for ref in (*offer.refs, SHELL)]
         initial = {"contract": offer.contract, "refs": refs, "expected_revision": 0}
         with pytest.raises(CoreError, match="未获接纳"):

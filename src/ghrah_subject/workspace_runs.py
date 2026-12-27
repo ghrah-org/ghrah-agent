@@ -7,7 +7,9 @@ from pathlib import Path, PureWindowsPath
 
 from .storage import SubjectError, Write, transaction
 from .validation import request_key, resource_id, revision
-from .workspace_store import bump_revision, current_revision
+from .workspace_ability import FILE_REFS
+from .workspace_policy import Scope, file_scope, normalize_policy, stored_policy
+from .workspace_store import bump_revision, current_revision, enable_file_policies
 from .workspaces import Workspaces
 
 
@@ -29,28 +31,21 @@ class Running:
     cwd: str
 
 
-@dataclass(frozen=True, slots=True)
-class Scope:
-    """本次调用绑定的挂载、工作目录和有效权限。"""
-
-    cwd: Path
-    read: tuple[Path, ...]
-    write: tuple[Path, ...]
-    excluded: tuple[Path, ...]
-    workspace_id: str
-    read_only: bool
-    direct_create: bool
-
-
 def _covered(path: Path, roots: set[Path]) -> bool:
     return path in roots or not roots.isdisjoint(path.parents)
+
+
+def _policy(row: sqlite3.Row | None) -> dict | None:
+    value = dict(row).get("file_policy") if row is not None else None
+    return stored_policy(value) if value is not None else None
 
 
 class WorkspaceRuns:
     """管理每个 Agent 的配置意图及当前有效运行目录。"""
 
-    def __init__(self, workspaces: Workspaces) -> None:
+    def __init__(self, workspaces: Workspaces, *, can_attach: bool = False) -> None:
         self._workspaces = workspaces
+        self._can_attach = can_attach
         self._runs: dict[tuple[str, str], Running] = {}
 
     def _resolve(self, mounts: dict[str, Path], location: Location) -> str:
@@ -118,6 +113,9 @@ class WorkspaceRuns:
             "instance_id": running.instance_id if running else None,
             "read_roots": json.loads(row["read_roots"]) if row else [],
             "write_roots": json.loads(row["write_roots"]) if row else [],
+            "file_policy": _policy(row),
+            "file_members": [asdict(ref) for ref in FILE_REFS],
+            "can_attach": self._can_attach,
         }
 
     def configure(
@@ -127,10 +125,11 @@ class WorkspaceRuns:
         agent_id: str,
         expected_revision: int,
         override: dict | None,
-        read_roots: list[str],
-        write_roots: list[str],
+        read_roots: list[str] | None = None,
+        write_roots: list[str] | None = None,
+        file_policy: dict | None = None,
     ) -> Write:
-        """按项目修订设置工作目录和显式读写根。"""
+        """在一次修订检查内保存工作目录、文件策略及可选的显式根。"""
         request_key(agent_id)
         with self._workspaces.open(project_id, writable=True) as db, transaction(db):
             number = current_revision(db)
@@ -159,20 +158,43 @@ class WorkspaceRuns:
                 }
                 if override != previous["override"]:
                     self._resolve(mounts, Location(**override))
+            prior_policy = previous["file_policy"]
+            if file_policy is not None:
+                default = db.execute(
+                    "SELECT workspace_id FROM mounts WHERE is_default = 1"
+                ).fetchone()
+                file_policy, override = normalize_policy(
+                    file_policy,
+                    mounts,
+                    prior_policy,
+                    default[0] if default else None,
+                    override,
+                )
+                if read_roots is None and write_roots is None:
+                    read_roots = previous["read_roots"]
+                    write_roots = previous["write_roots"]
+            elif prior_policy is not None:
+                raise SubjectError("REVISION_CONFLICT", "已有新版文件权限设置，请使用新版客户端")
+            if read_roots is None or write_roots is None:
+                raise SubjectError("INVALID_ARGUMENT", "请同时提供显式读根和写根")
             reads = self._roots(read_roots, mounts, previous["read_roots"])
             writes = self._roots(write_roots, mounts, previous["write_roots"])
             readable = set(reads)
             if any(not _covered(write, readable) for write in writes):
                 raise SubjectError("ACCESS_DENIED", "写根必须位于同一 Agent 已获授的读根之内")
             read, write = list(map(str, reads)), list(map(str, writes))
-            if (override, read, write) == (
+            policy_changed = (override, file_policy) != (
                 previous["override"],
+                prior_policy,
+            )
+            if not policy_changed and (read, write) == (
                 previous["read_roots"],
                 previous["write_roots"],
             ):
                 return Write({"revision": number, **previous}, False)
             db.execute(
-                """INSERT INTO agents VALUES (?, ?, ?, ?, ?) ON CONFLICT(agent_id) DO UPDATE
+                """INSERT INTO agents (agent_id, workspace_id, subpath, read_roots, write_roots)
+                   VALUES (?, ?, ?, ?, ?) ON CONFLICT(agent_id) DO UPDATE
                 SET workspace_id = excluded.workspace_id, subpath = excluded.subpath,
                     read_roots = excluded.read_roots, write_roots = excluded.write_roots""",
                 (
@@ -184,6 +206,12 @@ class WorkspaceRuns:
                 ),
             )
             number = bump_revision(db)
+            if file_policy is not None and policy_changed:
+                enable_file_policies(db)
+                db.execute(
+                    "UPDATE agents SET file_policy = ?, file_revision = ? WHERE agent_id = ?",
+                    (json.dumps(file_policy), number, agent_id),
+                )
             return Write({"revision": number, **self._view(db, project_id, agent_id)}, True)
 
     def prepare(self, owner: str, *, project_id: str, agent_id: str, instance_id: str) -> None:
@@ -231,6 +259,9 @@ class WorkspaceRuns:
         agent_id: str,
         instance_id: str,
         working_dir: str | None = None,
+        *,
+        files: bool = False,
+        write_target: str | None = None,
     ) -> Scope:
         """在固定 cwd 下重新核对挂载与当前授予范围。"""
         running = self.require(owner, project_id, agent_id, instance_id)
@@ -249,6 +280,18 @@ class WorkspaceRuns:
             cwd = self._workspaces.location(str(Path(running.cwd) / (working_dir or ".")))
             selected = running.location.workspace_id
             root = mounts[selected]
+            agent = db.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
+            if files and (policy := _policy(agent)) is not None:
+                return file_scope(
+                    db,
+                    policy=policy,
+                    policy_revision=agent["file_revision"],
+                    cwd=cwd,
+                    current=selected,
+                    mounts=mounts,
+                    protected=self._workspaces.protected,
+                    write_target=write_target,
+                )
             # 旧库可能存在重叠挂载。绝对路径授权不能区分来源，禁止自动合并。
             for row in db.execute("SELECT path FROM mounts WHERE workspace_id != ?", (selected,)):
                 other = Path(row["path"])
@@ -257,7 +300,6 @@ class WorkspaceRuns:
             read_only, direct_create = db.execute(
                 "SELECT read_only, direct_create FROM mounts WHERE workspace_id = ?", (selected,)
             ).fetchone()
-            agent = db.execute("SELECT * FROM agents WHERE agent_id = ?", (agent_id,)).fetchone()
             read = self._effective(root, agent["read_roots"] if agent else "[]")
             readable = set(read)
             write = tuple(
