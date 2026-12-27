@@ -13,7 +13,7 @@ mei recipe build web --out dist/web
 
 [服务配方](ghrah/recipe.toml)可单独运行，无需 Node。[Web 配方](web/ghrah/recipe.toml)可单独运行，无需安装服务。构建时用独立的宿主类型归档，共享运行中的 Observer 提供的 Vue。依赖目录和项目之间保留两级路径，避免 esbuild 写入的模块注释改变已有归档。
 
-正式交付使用 [deliver.py](tools/deliver.py)。前四个参数是上游制品目录，内容和摘要见[输入清单](tools/inputs.json)。`WHEELS` 是[运行依赖锁](tools/runtime-linux-x86_64.txt)对应的本地 wheel 目录。Observer 参数指向发布客户端 0.1.0 和宿主类型 0.2.0 的联合交付目录。
+正式交付使用 [deliver.py](tools/deliver.py)。前四个参数是上游制品目录，内容和摘要见[输入清单](tools/inputs.json)。`KERNEL` 指向 Kernel 修订 5 的交付目录。脚本按摘要区分同名 wheel。`WHEELS` 是[运行依赖锁](tools/runtime-linux-x86_64.txt)对应的本地 wheel 目录。Observer 参数指向发布客户端 0.1.0 和宿主类型 0.2.0 的联合交付目录。
 
 ```sh
 python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
@@ -27,8 +27,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 5，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 5、Kernel 0.1.0-alpha.0 最低修订 4。运行组合使用管理器修订 6 |
-| subject-project-web | 0.3.0-alpha.0 修订 4，导出 `subject` | 七个 Web 文件继续使用既有归档。桌面组合配套使用 Observer 后端修订 7 和壳修订 5 |
+| ghrah-subject | 0.3.0-alpha.0 修订 5，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 5、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 4，导出 `subject` | 七个 Web 文件继续使用既有归档。联验组合使用 Observer 后端修订 8 和壳修订 6 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
