@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 chenxya <chenxya@ghrah.org>
 # SPDX-License-Identifier: Apache-2.0
 
-"""无需服务管理器的 Linux 对照。每个合成调用独占一个 PID 命名空间。"""
+"""Linux 合成对照。每次调用独占 PID 命名空间，可显式追加用户级临时单元。"""
 
 import asyncio
 import ctypes
@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
+from dataclasses import dataclass
 from pathlib import Path
 
 if sys.flags.isolated:
@@ -20,6 +21,7 @@ if sys.flags.isolated:
 
 import chain
 import compare
+import systemd_unit
 from chain import _require
 
 UNSHARE = "/usr/bin/unshare"
@@ -31,7 +33,14 @@ def _launch(case: str) -> None:
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
     signal.alarm(3 if case == "stalled" else 12)
-    os.execv(
+    # 两种启动方式只把同一组已知字段传给私有 PID 1。
+    env = {
+        name: os.environ[name]
+        for name in ("PATH", "LANG", "CARGO_TARGET_DIR", "OUTER_UID", "OUTER_NS", "TRIAL_ID")
+    }
+    if "INVOCATION_ID" in os.environ:
+        env["INVOCATION_ID"] = os.environ["INVOCATION_ID"]
+    os.execve(
         UNSHARE,
         [
             UNSHARE,
@@ -48,6 +57,7 @@ def _launch(case: str) -> None:
             "--init",
             case,
         ],
+        env,
     )
 
 
@@ -68,7 +78,13 @@ def _init(case: str) -> None:
     _check_init()
     signal.signal(signal.SIGCHLD, lambda *_: None)
     token = os.environ["TRIAL_ID"]
-    chain._publish(Path("init-ready"), {"invocation": token})
+    chain._publish(
+        Path("init-ready"),
+        {
+            "invocation": token,
+            "unit": os.environ.get("INVOCATION_ID"),
+        },
+    )
     asyncio.run(chain._worker(case, token))
 
 
@@ -109,23 +125,60 @@ def _await_file(process: subprocess.Popen, path: Path) -> dict:
     return json.loads(path.read_text())
 
 
-def _start(stack: ExitStack, root: Path, case: str) -> tuple[subprocess.Popen, str, int]:
+@dataclass
+class _Invocation:
+    process: subprocess.Popen
+    token: str
+    launcher: int
+    driver: int
+    launcher_fd: int
+    driver_fd: int
+    group: Path | None
+
+    def members(self) -> set[int]:
+        """增强模式同时要求命名空间进程归属本次独占控制组。"""
+        tree = _tree(self.launcher)
+        if self.group is not None:
+            _require(systemd_unit._members(self.group) == tree, "控制组与本次进程树不一致")
+        return tree
+
+    def released(self) -> bool:
+        """所有模式都核对启动器与 PID 1 回收，额外的控制组必须同时消失。"""
+        return (
+            self.process.poll() is not None
+            and chain._reaped(self.launcher_fd)
+            and chain._reaped(self.driver_fd)
+            and (self.group is None or systemd_unit._removed(self.group))
+        )
+
+
+def _pin(stack: ExitStack, pid: int) -> int:
+    fd = os.pidfd_open(pid)
+    stack.callback(os.close, fd)
+    return fd
+
+
+def _start(stack: ExitStack, root: Path, case: str, *, enhanced: bool = False) -> _Invocation:
+    _require(os.getuid() != 0, "需要普通用户")
     token = uuid.uuid4().hex
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "CARGO_TARGET_DIR": str(compare.TARGET),
+        "OUTER_UID": str(os.getuid()),
+        "OUTER_NS": os.readlink("/proc/self/ns/pid"),
+        "TRIAL_ID": token,
+    }
+    command = [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--launch", case]
+    unit = None
+    if enhanced:
+        unit = systemd_unit.Unit(f"ghrah-mxc-{token}.service", 3 if case == "all-stalled" else 15)
+        command = unit.command(root, env, command)
+    # 启动后不切换方式，不重放。增强模式的 Popen 是等待单元结果的客户端。
     process = subprocess.Popen(
-        [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--launch", case],
-        cwd=root,
-        env={
-            "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8",
-            "CARGO_TARGET_DIR": str(compare.TARGET),
-            "OUTER_UID": str(os.getuid()),
-            "OUTER_NS": os.readlink("/proc/self/ns/pid"),
-            "TRIAL_ID": token,
-        },
-        stdin=subprocess.DEVNULL,
+        command, cwd=root, env=None if unit else env, stdin=subprocess.DEVNULL
     )
 
-    # 仅在试验失败或超时时清掉自己的启动器。正常验证必须先独立取得回收证据。
     def close() -> None:
         if process.poll() is None:
             process.kill()
@@ -133,89 +186,108 @@ def _start(stack: ExitStack, root: Path, case: str) -> tuple[subprocess.Popen, s
 
     stack.callback(close)
     ready = _await_file(process, root / "init-ready")
-    _require(ready == {"invocation": token}, "命名空间调用身份不符")
-    direct = _children(process.pid)
+    _require(ready.get("invocation") == token, "命名空间调用身份不符")
+    launcher, group = unit.verify(ready.get("unit")) if unit else (process.pid, None)
+    launcher_fd = _pin(stack, launcher)
+    direct = _children(launcher)
     _require(len(direct) == 1, "无法确定唯一的命名空间初始进程")
     driver = direct.pop()
+    driver_fd = _pin(stack, driver)
     _require(driver > 1 and _ids(driver)[1:] == [1], "无法确认独立 PID 1")
+    run = _Invocation(process, token, launcher, driver, launcher_fd, driver_fd, group)
+    _require(run.members() == {launcher, driver}, "放行前存在额外进程")
     _require(process.poll() is None, "启动器在许可前退出")
+    if unit:
+        # 异常中断时只终止已核实的启动器。关闭等待客户端无法终止单元。
+        def stop_launcher() -> None:
+            if not chain._reaped(launcher_fd):
+                with suppress(ProcessLookupError):
+                    signal.pidfd_send_signal(launcher_fd, signal.SIGKILL)
+
+        stack.callback(stop_launcher)
     (root / "permit.tmp").write_text(token, encoding="ascii")
     (root / "permit.tmp").replace(root / "permit")
-    return process, token, driver
+    return run
 
 
-def _observe(root: Path, case: str) -> bool:
+def _observe(root: Path, case: str, enhanced: bool) -> bool:
     with ExitStack() as stack:
-        process, token, _ = _start(stack, root, case)
-        _require(process.wait(timeout=14) == 0, f"{case} 驱动异常退出，效果未知")
-        return chain._read_observation(root, case, token)
+        run = _start(stack, root, case, enhanced=enhanced)
+        _require(run.process.wait(timeout=16) == 0, f"{case} 驱动异常退出，效果未知")
+        deadline = time.monotonic() + 1
+        while not run.released():
+            _require(time.monotonic() < deadline, f"{case} 未确认清理，效果未知")
+            time.sleep(0.01)
+        return chain._read_observation(root, case, run.token)
 
 
-async def _managed(root: Path, case: str) -> bool:
-    return await asyncio.to_thread(_observe, root, case)
+async def _managed(root: Path, case: str, *, enhanced: bool = False) -> bool:
+    return await asyncio.to_thread(_observe, root, case, enhanced)
 
 
-async def _matrix() -> None:
+async def _matrix(enhanced: bool) -> None:
+    label = "pidns+systemd" if enhanced else "pidns"
     for case in compare.LINUX_MXC:
-        await compare._check("mxc", case, _managed)
-        print(f"PASS pidns/{case}", flush=True)
+        await compare._check("mxc", case, enhanced=enhanced)
+        print(f"PASS {label}/{case}", flush=True)
 
 
-def _trial(stack: ExitStack, case: str) -> tuple[chain._Trial, subprocess.Popen]:
+def _trial(stack: ExitStack, case: str, enhanced: bool) -> tuple[chain._Trial, _Invocation]:
     root = stack.enter_context(compare._fixture("detached-cancel"))
-    process, token, driver = _start(stack, root, case)
-    point = _await_file(process, root / "checkpoint")
-    _require(point["invocation"] == token and point["driver"] == 1, "初始进程身份不符")
+    run = _start(stack, root, case, enhanced=enhanced)
+    point = _await_file(run.process, root / "checkpoint")
+    _require(point["invocation"] == run.token and point["driver"] == 1, "初始进程身份不符")
     _require(point["stage"] == ("bound" if case == "bound-crash" else "running"), "时点不符")
     # 子命名空间中的 PID 不能直接在宿主上使用。仅从私有 PID 1 的直接子进程中匹配。
-    direct = {_ids(pid)[1]: pid for pid in _children(driver)}
+    direct = {_ids(pid)[1]: pid for pid in _children(run.driver)}
     _require(point.get("helper") in direct, "无法确认辅助进程身份")
     helper = direct[point["helper"]]
     if case != "normal":
         _require(point.get("witness") in direct, "无法确认见证进程身份")
         witness = direct[point["witness"]]
         _require(os.getsid(witness) == witness, "缺少独立等待进程")
-    handles = {}
-    for pid in _tree(driver):
-        handles[pid] = os.pidfd_open(pid)
-        stack.callback(os.close, handles[pid])
+    handles = {run.launcher: run.launcher_fd, run.driver: run.driver_fd}
+    for pid in run.members() - handles.keys():
+        handles[pid] = _pin(stack, pid)
     trial = chain._Trial(
         root,
-        token,
-        driver,
+        run.token,
+        run.driver,
         helper,
         handles,
-        lambda: _tree(driver),
-        lambda: process.poll() is not None,
+        run.members,
+        run.released,
     )
     trial._live()
-    return trial, process
+    return trial, run
 
 
-def _faults() -> None:
-    for case in CASES[1:]:
+def _faults(enhanced: bool = False) -> None:
+    cases = CASES[1:] + (("all-stalled",) if enhanced else ())
+    for case in cases:
         with ExitStack() as stack:
-            neighbor = _trial(stack, "normal")[0] if case == "running-crash" else None
-            trial, process = _trial(stack, case)
-            trial.crash(case)
+            neighbor = _trial(stack, "normal", enhanced)[0] if case == "running-crash" else None
+            trial, run = _trial(stack, case, enhanced)
+            trial.crash(case, run.launcher)
             if case == "launcher-crash":
-                process.kill()
+                signal.pidfd_send_signal(run.launcher_fd, signal.SIGKILL)
             trial.verify(case)
-            if case == "stalled":
-                _require(process.returncode == -signal.SIGALRM, "未验证启动器时限")
+            if case == "stalled" and not enhanced:
+                _require(run.process.returncode == -signal.SIGALRM, "未验证启动器时限")
             if neighbor:
                 _require(neighbor.handles.keys().isdisjoint(trial.handles), "并行调用存在相同进程")
                 neighbor.complete()
 
 
 def _main() -> None:
-    if len(sys.argv) == 1:
+    if sys.argv[1:] in ([], ["--systemd"]):
         _require(sys.platform == "linux" and compare.HELPER.is_file(), "需要已构建原型的 Linux")
         _require(os.getuid() != 0, "需要普通用户")
-        asyncio.run(_matrix())
-        _faults()
+        enhanced = bool(sys.argv[1:])
+        asyncio.run(_matrix(enhanced))
+        _faults(enhanced)
         return
-    if len(sys.argv) == 3 and sys.argv[2] in CASES + compare.LINUX_MXC:
+    if len(sys.argv) == 3 and sys.argv[2] in CASES + compare.LINUX_MXC + ("all-stalled",):
         if sys.argv[1] == "--launch":
             _launch(sys.argv[2])
             return

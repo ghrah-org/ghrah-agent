@@ -198,6 +198,8 @@ async def _mxc(
     case: str,
     checkpoint: Callable[[str, int], Awaitable[None]] | None = None,
 ) -> bool:
+    if sys.platform == "linux":
+        _require(os.getpid() == 1, "禁止绕过 Linux 私有 PID 1 启动 MXC")
     scenario = {
         "replace": "access",
         "refuse": "access",
@@ -365,14 +367,19 @@ async def _mxc(
             )
 
 
-async def _check(
-    backend: str, case: str, mxc: Callable[[Path, str], Awaitable[bool]] = _mxc
-) -> None:
+async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
     with _fixture(case) as root:
         if case == "missing-filter":
             (root / "filter.bpf").unlink()
         async with asyncio.timeout(18):
-            visible = await (mxc if backend == "mxc" else _baseline)(root, case)
+            if backend == "baseline":
+                visible = await _baseline(root, case)
+            elif WINDOWS:
+                visible = await _mxc(root, case)
+            else:
+                from pidns import _managed
+
+                visible = await _managed(root, case, enhanced=enhanced)
         work = root / "work"
         _require(not (work / "forbidden").exists(), "父目录可写")
         if case == "access":
@@ -432,8 +439,6 @@ async def _main() -> int:
         }
     )
     for backend, scenarios in cases.items():
-        if backend == "mxc" and not WINDOWS:
-            _supervise_helpers()
         for case in scenarios:
             try:
                 await _check(backend, case)

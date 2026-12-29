@@ -8,12 +8,9 @@ import json
 import os
 import select
 import signal
-import subprocess
 import sys
 import time
-import uuid
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,22 +20,7 @@ if sys.flags.isolated:
 
 import compare
 
-CGROUPS = Path("/sys/fs/cgroup")
-CONTROL = "/usr/bin/systemctl"
-RUN = "/usr/bin/systemd-run"
 CASES = ("normal", "bound-crash", "running-crash", "driver-crash", "stalled")
-POLICY = {
-    "Type": "exec",
-    "ExitType": "main",
-    "KillMode": "control-group",
-    "KillSignal": "9",
-    "SendSIGKILL": "yes",
-    "Restart": "no",
-    "RemainAfterExit": "no",
-    "Delegate": "no",
-    "TimeoutStopUSec": "2s",
-    "CollectMode": "inactive-or-failed",
-}
 
 
 def _require(ok: bool, reason: str) -> None:
@@ -54,6 +36,7 @@ def _publish(path: Path, data: dict) -> None:
 
 async def _worker(case: str, invocation: str) -> None:
     """每个隔离实例只有一个主驱动，控制文件均在合成 Workspace 外。"""
+    _require(os.getpid() == 1, "Linux 驱动必须运行在私有 PID 命名空间内")
     root = Path.cwd()
     async with asyncio.timeout(3):
         while not (root / "permit").is_file():
@@ -99,48 +82,6 @@ async def _worker(case: str, invocation: str) -> None:
     _publish(root / "result", {"invocation": invocation, "state": "cancelled", "cleanup": "reaped"})
 
 
-def _call(*args: str) -> str:
-    completed = subprocess.run(
-        args,
-        check=False,
-        timeout=4,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-    )
-    _require(
-        completed.returncode == 0, f"{Path(args[0]).name} 未能创建或核验用户临时单元，拒绝启动负载"
-    )
-    return completed.stdout
-
-
-def _validate(name: str, runtime: int, info: dict[str, str]) -> Path:
-    expected = {**POLICY, "Id": name, "RuntimeMaxUSec": f"{runtime}s", "ActiveState": "active"}
-    for key, value in expected.items():
-        _require(info.get(key) == value, f"无法确认单元属性 {key}")
-    group = Path(info.get("ControlGroup", ""))
-    _require(group.is_absolute() and ".." not in group.parts and group.name == name, "控制组不符")
-    _require(
-        int(info.get("MainPID", "0")) > 1 and len(info.get("InvocationID", "")) == 32,
-        "单元缺少调用身份",
-    )
-    return CGROUPS / group.relative_to("/")
-
-
-def _members(group: Path) -> set[int]:
-    return {int(pid) for pid in (group / "cgroup.procs").read_text().split()}
-
-
-def _removed(group: Path) -> bool:
-    # 不将权限错误、读取失败或 cgroup 文件系统丢失视为已清理。
-    try:
-        group.stat()
-    except FileNotFoundError:
-        (CGROUPS / "cgroup.controllers").stat()
-        return True
-    return False
-
-
 def _reaped(fd: int) -> bool:
     poll = select.poll()
     poll.register(fd, select.POLLIN)
@@ -166,10 +107,12 @@ class _Trial:
             poll.register(fd, select.POLLIN)
         _require(not poll.poll(0), "试验进程提前退出")
 
-    def crash(self, case: str) -> None:
+    def crash(self, case: str, launcher: int) -> None:
         """先冻结指定监督进程，排除一方先行清理的影响。绝不向负载或见证进程发信号。"""
         self._live()
         targets = [self.driver] if case == "driver-crash" else [self.driver, self.helper]
+        if case == "all-stalled":
+            targets.append(launcher)
         for pid in targets:
             signal.pidfd_send_signal(self.handles[pid], signal.SIGSTOP)
         deadline = time.monotonic() + 0.5
@@ -178,7 +121,7 @@ class _Trial:
                 _require(time.monotonic() < deadline, "监督进程未按时暂停")
                 time.sleep(0.005)
         self._live()
-        if case not in ("stalled", "launcher-crash"):
+        if case not in ("stalled", "all-stalled", "launcher-crash"):
             for pid in reversed(targets):
                 signal.pidfd_send_signal(self.handles[pid], signal.SIGKILL)
 
@@ -190,7 +133,7 @@ class _Trial:
 
     def verify(self, case: str) -> None:
         start = time.monotonic()
-        deadline = start + (4.5 if case == "stalled" else 2)
+        deadline = start + (4.5 if case in ("stalled", "all-stalled") else 2)
         while not self.released() or not all(map(_reaped, self.handles.values())):
             _require(time.monotonic() < deadline, "隔离实例未释放或进程回收未确认，清理状态未知")
             time.sleep(0.01)
@@ -217,68 +160,6 @@ class _Trial:
         )
 
 
-def _launch(root: Path, case: str) -> tuple[Path, str, int]:
-    """按调用创建并复核生命周期边界，核验前只允许驱动等候许可。"""
-    name = f"ghrah-mxc-{uuid.uuid4().hex}.service"
-    runtime = 3 if case == "stalled" else 12
-    _call(
-        RUN,
-        "--user",
-        "--quiet",
-        "--collect",
-        "--service-type=exec",
-        f"--unit={name}",
-        f"--working-directory={root}",
-        f"--setenv=CARGO_TARGET_DIR={compare.TARGET}",
-        "--property=ExitType=main",
-        "--property=KillMode=control-group",
-        "--property=KillSignal=SIGKILL",
-        "--property=SendSIGKILL=yes",
-        "--property=TimeoutStopSec=2s",
-        f"--property=RuntimeMaxSec={runtime}s",
-        "--property=Restart=no",
-        "--property=Delegate=no",
-        "--property=RemainAfterExit=no",
-        "--property=StandardOutput=null",
-        "--property=StandardError=null",
-        "--",
-        sys.executable,
-        "-I",
-        "-B",
-        str(Path(__file__).resolve()),
-        "--worker",
-        case,
-    )
-    keys = [
-        *POLICY,
-        "Id",
-        "MainPID",
-        "ControlGroup",
-        "InvocationID",
-        "RuntimeMaxUSec",
-        "ActiveState",
-    ]
-    raw = _call(CONTROL, "--user", "show", name, "--property=" + ",".join(keys))
-    info = dict(line.split("=", 1) for line in raw.splitlines())
-    group = _validate(name, runtime, info)
-    driver = int(info["MainPID"])
-    _require(_members(group) == {driver}, "主进程未进入独占控制组")
-    _require("populated 1" in (group / "cgroup.events").read_text(), "控制组未生效")
-    invocation = info["InvocationID"]
-    (root / "permit.tmp").write_text(invocation, encoding="ascii")
-    (root / "permit.tmp").replace(root / "permit")
-    return group, invocation, driver
-
-
-def _observe(root: Path, case: str) -> bool:
-    group, invocation, _ = _launch(root, case)
-    deadline = time.monotonic() + 15
-    while not _removed(group):
-        _require(time.monotonic() < deadline, f"{case} 无法确认控制组清理")
-        time.sleep(0.01)
-    return _read_observation(root, case, invocation)
-
-
 def _read_observation(root: Path, case: str, invocation: str) -> bool:
     path = root / "observation"
     _require(path.is_file(), f"{case} 缺少原始观测，执行效果未知")
@@ -292,77 +173,17 @@ def _read_observation(root: Path, case: str, invocation: str) -> bool:
     return observation["visible"]
 
 
-async def _managed(root: Path, case: str) -> bool:
-    return await asyncio.to_thread(_observe, root, case)
-
-
-async def _matrix() -> None:
-    for case in compare.LINUX_MXC:
-        await compare._check("mxc", case, _managed)
-        print(f"PASS managed/{case}", flush=True)
-
-
-def _start(stack: ExitStack, case: str) -> _Trial:
-    root = stack.enter_context(compare._fixture("detached-cancel"))
-    group, invocation, driver = _launch(root, case)
-    deadline = time.monotonic() + 2
-    while not (root / "checkpoint").exists():
-        _require(group.is_dir() and time.monotonic() < deadline, "未达到指定的故障注入时点")
-        time.sleep(0.01)
-    point = json.loads((root / "checkpoint").read_text())
-    _require(point["invocation"] == invocation and point["driver"] == driver, "调用身份改变")
-    _require(point["stage"] == ("bound" if case == "bound-crash" else "running"), "时点错误")
-    helper = point["helper"]
-    members = _members(group)
-    _require(helper != driver and {driver, helper} <= members, "监督进程不在同一控制组")
-    if case != "normal":
-        witness = point["witness"]
-        _require(witness in members and os.getsid(witness) == witness, "独立见证进程未就绪")
-    handles = {}
-    for pid in members:
-        handles[pid] = os.pidfd_open(pid)
-        stack.callback(os.close, handles[pid])
-    trial = _Trial(
-        root, invocation, driver, helper, handles, lambda: _members(group), lambda: _removed(group)
-    )
-    trial._live()
-    return trial
-
-
-def _check() -> None:
-    _require(
-        sys.platform == "linux" and (CGROUPS / "cgroup.controllers").is_file(),
-        "需要 Linux cgroup v2",
-    )
-    _require(compare.HELPER.is_file(), "请先在原型目录构建锁定的辅助程序")
-    asyncio.run(_matrix())
-    _faults()
-
-
-def _faults() -> None:
-    for case in CASES[1:]:
-        with ExitStack() as stack:
-            # 同时保留另一棵真实进程树，验证故障清理没有波及相邻调用。
-            neighbor = _start(stack, "normal") if case == "running-crash" else None
-            trial = _start(stack, case)
-            trial.crash(case)
-            trial.verify(case)
-            if neighbor:
-                _require(neighbor.handles.keys().isdisjoint(trial.handles), "两个调用存在相同进程")
-                neighbor.complete()
-
-
 if __name__ == "__main__":
-    if (
-        len(sys.argv) == 3
-        and sys.argv[1] == "--worker"
-        and sys.argv[2] in CASES + compare.LINUX_MXC
-    ):
-        asyncio.run(_worker(sys.argv[2], os.environ["INVOCATION_ID"]))
-    elif len(sys.argv) == 1:
-        try:
-            _check()
-        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
-            raise SystemExit(f"FAIL {error}") from None
-    else:
+    # 保留原命令作为显式启用临时单元的兼容入口。
+    if len(sys.argv) != 1:
         raise SystemExit("仅支持内置 Linux 整链退出测试")
+    os.execv(
+        sys.executable,
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            str(Path(__file__).resolve().with_name("pidns.py")),
+            "--systemd",
+        ],
+    )

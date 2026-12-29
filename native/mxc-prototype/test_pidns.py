@@ -3,6 +3,7 @@
 
 """在创建真实命名空间前可离线运行的准入测试。"""
 
+import asyncio
 import os
 import tempfile
 import unittest
@@ -20,12 +21,24 @@ class NamespaceTests(unittest.TestCase):
         """无法建立私有空间时不调用其他管理器。"""
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             root = Path(tmp)
+            stack.enter_context(patch.object(os, "getuid", return_value=1000))
+            unit = stack.enter_context(patch.object(pidns.systemd_unit, "Unit"))
             process = stack.enter_context(patch.object(pidns.subprocess, "Popen"))
             process.return_value.poll.return_value = 1
             with self.assertRaises(RuntimeError):
                 pidns._start(stack, root, "access")
             process.assert_called_once()
+            unit.assert_not_called()
+            self.assertEqual(process.call_args.args[0][-3:], [pidns.__file__, "--launch", "access"])
             self.assertFalse((root / "permit").exists())
+
+    def test_no_direct_dispatch(self) -> None:
+        """旧的 Linux 直调入口不能在普通进程中派发。"""
+        with (
+            patch.object(os, "getpid", return_value=123),
+            self.assertRaisesRegex(ValueError, "PID 1"),
+        ):
+            asyncio.run(pidns.compare._mxc(Path.cwd(), "access"))
 
     def test_refuse_host_identity(self) -> None:
         """拒绝复用外层命名空间，即使当前进程号看起来是 1。"""
