@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from ghrah.legacy.chat.actor import Message, ModelError
+
 from ghrah_subject.agent_runtime.endpoint_options import RESPONSES
 from ghrah_subject.agent_runtime.model_stream import Draft, current_draft
 from ghrah_subject.agent_runtime.models import EndpointModel

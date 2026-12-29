@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from ghrah.legacy.agents.service.model_tool_wire import read_chat_calls
 from ghrah.legacy.chat.actor import ModelError
+
 from ghrah_subject.agent_runtime.chat_stream import read_chat_stream
 from ghrah_subject.agent_runtime.model_stream import (
     Draft,
