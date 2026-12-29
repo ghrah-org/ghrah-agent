@@ -17,7 +17,7 @@ from ghrah.legacy.agents.entity.tool_approval import DirectPlan
 from ghrah.legacy.errors import CoreError
 from ghrah_kernel.provider import ProviderFault
 
-from . import fs_paths
+from . import fs_paths, personal_attachments
 from .entity.common import CallContext, SubjectError
 from .entity.identifiers import resource_id
 from .entity.personal_chat import (
@@ -29,6 +29,7 @@ from .entity.personal_chat import (
     PersonalChatSwitchInputDTO,
     PersonalChatWorkspacesOutputDTO,
 )
+from .entity.room_attachments import Attachment
 from .fs_tools import WorkspaceFileScope, read
 from .personal_abilities import FILES, add_members
 from .personal_directories import (
@@ -228,6 +229,41 @@ class PersonalWorkspace:
             db.execute("INSERT OR IGNORE INTO file_requests VALUES(?,?,?,?,?,?)", values)
             if shell_ready and not previous:
                 db.execute("INSERT INTO shell_requests VALUES(?)", (request.client_request_id,))
+
+    def stage_attachments(self, address: dict, request: PersonalChatSendInputDTO) -> None:
+        """在模型与收件人就绪后按本次投递授权复制选中的成品。"""
+        project = address["project_id"]
+        with self.spaces.open(project, writable=True) as db, transaction(db):
+            scope = personal_attachments.attachment_scope(
+                self.spaces, db, address["branch_id"], request.client_request_id
+            )
+            if scope:
+                personal_attachments.stage(
+                    self.db, scope, project, address["room_id"], request.attachment_ids
+                )
+
+    def attachment_path(
+        self, project: str, room: str, delivery: str, item: Attachment
+    ) -> str | None:
+        """仅为本私聊已登记的模型投递提供相对路径。"""
+        origin = self.db.execute(
+            """SELECT t.branch_id,t.client_request_id FROM room_turns t
+              JOIN personal_chats c ON c.room_id=t.room_id AND c.branch_id=t.branch_id
+              JOIN rooms r ON r.room_id=t.room_id JOIN personal_assistant a ON a.project_id=r.project_id
+              JOIN personal_sends s ON s.chat_id=c.chat_id AND s.request_id=t.client_request_id
+              WHERE r.project_id=? AND r.archived=0 AND c.bound=1 AND a.agent_id=t.agent_id
+                AND t.room_id=? AND t.delivery_id=?""",
+            (project, room, delivery),
+        ).fetchone()
+        if origin:
+            try:
+                with self.spaces.open(project) as db:
+                    scope = personal_attachments.attachment_scope(self.spaces, db, *origin)
+                    if scope:
+                        return personal_attachments.existing_path(scope, item)
+            except SubjectError, CoreError, OSError, sqlite3.Error:
+                return None
+        return None
 
     def workspaces(
         self, project: str | None, branch: str | None, path: str | None

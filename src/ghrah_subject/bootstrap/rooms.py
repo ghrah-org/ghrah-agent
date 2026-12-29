@@ -94,7 +94,9 @@ def room_bindings(
         )
         if agent_channel
         else None,
-        RoomAttachmentFacade: RoomAttachmentFacade(reads.attachments, uploads) if uploads else None,
+        RoomAttachmentFacade: RoomAttachmentFacade(reads.attachments, uploads, personal)
+        if uploads
+        else None,
         RoomDirectoryFacade: RoomDirectoryFacade(reads.directory, room_commands(db)),
         RoomMemberFacade: RoomMemberFacade(
             reads.members, member_commands(db, KernelAgentManagement(*agent_channel))

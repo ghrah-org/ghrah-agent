@@ -53,6 +53,10 @@ class Documents(Protocol):
     async def prepare(
         self, ctx: CallContext, address: dict, request: PersonalChatSendInputDTO
     ) -> None: ...
+    def stage_attachments(self, address: dict, request: PersonalChatSendInputDTO) -> None: ...
+    def attachment_path(
+        self, project: str, room: str, delivery: str, item: Attachment
+    ) -> str | None: ...
     def workspaces(
         self, project: str | None, branch: str | None, path: str | None
     ) -> PersonalChatWorkspacesOutputDTO: ...
@@ -471,6 +475,8 @@ class PersonalChat:
                         await self._model(ctx, address, req, sequence)
                         if chat.endpoint != req.endpoint:
                             self.store.save_chat(replace(chat, endpoint=req.endpoint))
+                    if req.attachment_ids and self.documents is not None:
+                        self.documents.stage_attachments(address, req)
                     await self.call(
                         ctx,
                         "room_chat_send",

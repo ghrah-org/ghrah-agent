@@ -4,11 +4,17 @@
 
 from pathlib import Path
 
+import pytest
 from aiohttp import FormData, web
 from test_personal_chat import LIST, SEND
-from test_personal_directories import setup_directories
+from test_personal_directories import WORKSPACES, setup_directories
 from test_project_execution import _edition, _wait_delivery
 from test_project_managed_tools import _reply
+
+from ghrah_subject.entity.common import SubjectError
+from ghrah_subject.entity.room_attachments import Attachment
+from ghrah_subject.personal_attachments import _copy
+from ghrah_subject.workspace_policy import Scope
 
 DRAFT = "project/personal-chat-draft"
 
@@ -34,7 +40,7 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
             next(
                 m["content"]
                 for m in reversed(body["messages"])
-                if m["role"] == "user" and isinstance(m["content"], list)
+                if m["role"] == "user" and not str(m["content"]).startswith("<system-reminder>")
             )
         )
         return _reply(text="已读")
@@ -56,7 +62,7 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
 
             async def upload(name, content):
                 token = await call("/api/project-room/attachment-reserve", scope)
-                form = FormData()
+                form = FormData(quote_fields=False)
                 form.add_field("file", content, filename=name)
                 stored = await call(
                     "/api/project-room/attachment-upload?upload_token=" + token["upload_token"],
@@ -65,7 +71,8 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
                 return stored["attachment_id"]
 
             first = await upload("notes.txt", b"Monday")
-            second = await upload("more.txt", b"Tuesday")
+            second = await upload("notes.txt", b"Tuesday")
+            assert not list(tmp_path.rglob("notes.txt"))
             request = {
                 "chat_id": draft["chat_id"],
                 "client_request_id": "first",
@@ -95,19 +102,13 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
             )
             database = tmp_path / "core/core.sqlite3"
             await _wait_delivery(database, ack["delivery_id"], "completed")
-            assert prompts == [
-                [
-                    {"type": "text", "text": "总结"},
-                    {
-                        "type": "text",
-                        "text": "附件 notes.txt（正文已随消息提供，无需到工作目录查找）\nMonday",
-                    },
-                    {
-                        "type": "text",
-                        "text": "附件 more.txt（正文已随消息提供，无需到工作目录查找）\nTuesday",
-                    },
-                ]
-            ]
+            assert len(prompts) == 1 and isinstance(prompts[0], str)
+            assert "总结" in prompts[0] and "read_file" in prompts[0]
+            (folder,) = (tmp_path / "workspace").glob("assistant-*")
+            for key, data in ((first, b"Monday"), (second, b"Tuesday")):
+                path = f"attachments/{key}/notes.txt"
+                assert path in prompts[0] and data.decode() not in prompts[0]
+                assert (folder / path).read_bytes() == data
             ack = await call(
                 SEND,
                 {
@@ -119,15 +120,24 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
                 },
             )
             await _wait_delivery(database, ack["delivery_id"], "completed")
-            assert prompts[-1] == [
-                {
-                    "type": "text",
-                    "text": "附件 more.txt（正文已随消息提供，无需到工作目录查找）\nTuesday",
-                }
-            ]
+            assert f"attachments/{second}/notes.txt" in prompts[-1]
             page = await call("/api/project-room/transcript", scope)
             assert len(page["turns"]) == 2
             assert page["turns"][-1]["blocks"] == [{"type": "file", "attachment_id": second}]
+            binary = bytes(range(256)) * 300
+            key = await upload("大文件.bin", binary)
+            ack = await call(
+                SEND,
+                {
+                    **request,
+                    "mode": "existing",
+                    "client_request_id": "binary",
+                    "attachment_ids": [key],
+                },
+            )
+            await _wait_delivery(database, ack["delivery_id"], "completed")
+            path = f"attachments/{key}/大文件.bin"
+            assert path in prompts[-1] and (folder / path).read_bytes() == binary
             await call(DRAFT, draft, expected_error="CONFLICT")
             await call(
                 SEND,
@@ -143,5 +153,50 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
                 },
                 expected_error="INVALID_ARGUMENT",
             )
+            # 只读目录沿用 Room 文本正文，禁止写入选定目录或回退到共享目录。
+            scope = {k: other[k] for k in ("project_id", "room_id")}
+            left = tmp_path / "资料甲"
+            candidate = (await call(WORKSPACES, {"path": str(left)}))["candidate"]
+            key = await upload("只读.txt", b"ReadOnly")
+            ack = await call(
+                SEND,
+                {
+                    **request,
+                    "chat_id": other["chat_id"],
+                    "client_request_id": "readonly",
+                    "attachment_ids": [key],
+                    "directory": {**candidate, "write": False},
+                },
+            )
+            await _wait_delivery(database, ack["delivery_id"], "completed")
+            assert not list(tmp_path.rglob("只读.txt"))
+            assert isinstance(prompts[-1], list) and "ReadOnly" in prompts[-1][-1]["text"]
     finally:
         await runner.cleanup()
+
+
+def test_keep_edited_copy_and_reject_links(tmp_path: Path) -> None:
+    """同名重传、符号链接和受保护目录均不可借上传覆盖其他文件。"""
+    root = tmp_path / "source"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    scope = Scope(root, (root,), (root,), (), "workspace", False, True)
+    item = Attachment("a" * 32, "notes.txt", "text/plain", 3)
+    _copy(scope, item, b"abc")
+    target = root / "attachments" / item.attachment_id / item.filename
+    target.write_bytes(b"xyz")
+    with pytest.raises(SubjectError, match="已改变"):
+        _copy(scope, item, b"abc")
+    assert target.read_bytes() == b"xyz"
+    forbidden = Scope(root, (root,), (root,), (root / "attachments",), "workspace", False, True)
+    with pytest.raises(SubjectError, match="受保护"):
+        _copy(forbidden, item, b"abc")
+    link = root / "attachments" / ("b" * 32)
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("当前系统不支持目录符号链接")
+    with pytest.raises(OSError):
+        _copy(scope, Attachment(link.name, "notes.txt", "text/plain", 3), b"abc")
+    assert not list(outside.iterdir())

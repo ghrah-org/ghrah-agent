@@ -7,19 +7,32 @@ from ...entity.common import CallContext
 from ...service.room_attachments.commands import RoomAttachmentCommands
 from ...service.room_attachments.queries import RoomAttachmentQueries
 from ..actions import Action, implements
+from .personal_chat import PersonalChatFacade
 
 
 @dataclass(frozen=True, slots=True)
 class RoomAttachmentFacade:
     queries: RoomAttachmentQueries
     commands: RoomAttachmentCommands
+    personal: PersonalChatFacade | None = None
 
     @implements(Action.ROOM_ATTACHMENT_READ)
     async def read(
         self, ctx: CallContext, request: dto.RoomAttachmentReadInputDTO
     ) -> dto.RoomAttachmentReadOutputDTO:
         """按原项目、Room 与附件编号读取元数据或成品分块。"""
-        return dto.RoomAttachmentReadOutputDTO(self.queries.read(request))
+        item = self.queries.read(request)
+        if request.metadata_only and request.model_delivery_id and self.personal:
+            documents = self.personal.service.documents
+            if documents and (
+                path := documents.attachment_path(
+                    request.project_id, request.room_id, request.model_delivery_id, item
+                )
+            ):
+                item = dto.WorkspaceAttachment(
+                    item.attachment_id, item.filename, item.mime, item.size, path
+                )
+        return dto.RoomAttachmentReadOutputDTO(item)
 
     @implements(Action.ROOM_ATTACHMENT_RESERVE)
     async def reserve(
