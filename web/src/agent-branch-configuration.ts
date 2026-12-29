@@ -104,9 +104,9 @@ export const BranchConfigurationEditor = defineComponent({
       const unavailable = snapshot?.tools.filter((tool) =>
         enabled(tool) && !keys.has(toolKey(tool.ref, tool.name))) ?? [];
       const editable = props.editable && !!snapshot?.tool_selection_editable;
-      return h("section", { class: "project-agent-stack", "aria-label": "分支配置", "aria-busy": reading.value }, [
-        h("div", { class: "project-agent-actions" }, [
-          snapshot && h("p", { id: headId, class: "project-agent-identity" }, ["Branch Head ", h("code", snapshot.head_node_id)]),
+      return h("section", { class: "project-agent-stack ac-branch-config", "aria-label": "分支配置", "aria-busy": reading.value }, [
+        h("div", { class: "project-agent-actions ac-branch-config-head" }, [
+          h("p", { id: headId, class: "ac-muted" }, "当前分支的模型、提示词与工具策略。"),
           h("button", {
             type: "button", disabled: reading.value || commands.busy.value,
             onClick: () => {
@@ -121,7 +121,12 @@ export const BranchConfigurationEditor = defineComponent({
         snapshot && h("form", {
           key: revision.value,
           onInput: () => { dirty.value = true; },
-          class: "project-agent-config-form",
+          onInvalidCapture: (event: Event) => {
+            const target = event.target;
+            const section = target instanceof HTMLElement ? target.closest("details") : null;
+            if (section) section.open = true;
+          },
+          class: "project-agent-config-form ac-branch-config-form",
           "aria-describedby": headId,
           onSubmit: (event: Event) => submit(event, async (data) => {
             if (!props.editable || reading.value || error.value) return;
@@ -148,23 +153,17 @@ export const BranchConfigurationEditor = defineComponent({
             }, () => { dirty.value = false; }, true);
           }),
         }, [
-          h("label", ["分支模型端点", h("input", {
-            name: "endpoint", readonly: !props.editable, maxlength: 256, list: listId,
-            defaultValue: snapshot.configuration.model_endpoint ?? "",
-          })]),
+          h("div", { class: "ac-config-primary" }, [
+            h("label", ["分支模型端点", h("input", {
+              name: "endpoint", readonly: !props.editable, maxlength: 256, list: listId,
+              defaultValue: snapshot.configuration.model_endpoint ?? "",
+            })]),
+            h("label", ["模型步骤超时（秒，-1 为不限时）", h("input", {
+              name: "communication_timeout", type: "number", min: -1, step: "any", required: true,
+              readonly: !props.editable, defaultValue: snapshot.configuration.communication_timeout,
+            })]),
+          ]),
           h("datalist", { id: listId }, (props.modelNames ?? []).map((name) => h("option", { value: name }))),
-          h("label", ["模型步骤超时（秒，-1 为不限时）", h("input", {
-            name: "communication_timeout", type: "number", min: -1, step: "any", required: true,
-            readonly: !props.editable, defaultValue: snapshot.configuration.communication_timeout,
-          })]),
-          h(ModelOptionFields, {
-            endpointList: listId,
-            options: snapshot.configuration.model_options, profile: snapshot.endpointProfile,
-            editable: props.editable, source: snapshot.source,
-          }),
-          h("label", ["分支系统提示词", h("textarea", {
-            name: "prompt", rows: 8, readonly: !props.editable, defaultValue: snapshot.configuration.system_prompt,
-          })]),
           h("div", { class: "agent-branch-policy" }, [
             h("label", ["分支工具策略", h("select", {
               value: mode.value, disabled: !editable || reading.value || commands.busy.value,
@@ -185,10 +184,43 @@ export const BranchConfigurationEditor = defineComponent({
                 ? "纯文本分支不向模型声明任何工具，也不会调整 Agent 的成员授权。"
                 : "默认从 Agent 成员池读取已授权工具及其调用名，无需在这里重复配置；可返回「能力管理」调整授权。"),
           ]),
-          snapshot.endpointLimited && h("p", "最近一次领取时，模型端点不支持工具调用。"),
-          snapshot.lastClaim && h("p", [
-            snapshot.lastClaim.exclusive ? "上次领取为独占轮次，声明工具 " : "上次领取为共享轮次，声明工具 ",
-            snapshot.lastClaim.declarations.join("、") || "无",
+          h("details", { class: "ac-config-section" }, [
+            h("summary", [
+              h("strong", "模型参数与上下文压缩"),
+              h("span", { class: "ac-disclosure-note" }, "窗口、推理与摘要策略"),
+            ]),
+            h("div", { class: "ac-config-section-body" }, [
+              h(ModelOptionFields, {
+                endpointList: listId,
+                options: snapshot.configuration.model_options, profile: snapshot.endpointProfile,
+                editable: props.editable, source: snapshot.source,
+              }),
+            ]),
+          ]),
+          h("details", { class: "ac-config-section" }, [
+            h("summary", [
+              h("strong", "分支系统提示词"),
+              h("span", { class: "ac-disclosure-note" }, "仅当前分支生效"),
+            ]),
+            h("div", { class: "ac-config-section-body ac-config-prompt" }, [
+              h("label", ["系统提示词", h("textarea", {
+                name: "prompt", rows: 8, readonly: !props.editable, defaultValue: snapshot.configuration.system_prompt,
+              })]),
+            ]),
+          ]),
+          h("details", { class: "ac-config-section ac-config-diagnostics" }, [
+            h("summary", [
+              h("strong", "诊断信息"),
+              h("span", { class: "ac-disclosure-note" }, "Branch Head 与最近工具声明"),
+            ]),
+            h("div", { class: "ac-config-section-body" }, [
+              h("p", { class: "project-agent-identity" }, ["Branch Head ", h("code", snapshot.head_node_id)]),
+              snapshot.endpointLimited && h("p", "最近一次领取时，模型端点不支持工具调用。"),
+              snapshot.lastClaim && h("p", [
+                snapshot.lastClaim.exclusive ? "上次领取为独占轮次，声明工具 " : "上次领取为共享轮次，声明工具 ",
+                snapshot.lastClaim.declarations.join("、") || "无",
+              ]),
+            ]),
           ]),
           mode.value === "override" && h("fieldset", {
             class: "project-agent-branch-tools",
@@ -222,9 +254,12 @@ export const BranchConfigurationEditor = defineComponent({
                 h("small", toolStatus(tool, tool.executor_registered)),
               ]))),
           ]),
-          props.editable && h("button", {
-            type: "submit", disabled: reading.value || commands.busy.value || !!error.value,
-          }, "保存分支配置"),
+          props.editable && h("div", { class: "ac-config-actions" }, [
+            h("button", {
+              type: "submit", disabled: reading.value || commands.busy.value || !!error.value,
+            }, "保存分支配置"),
+            dirty.value && h("span", { class: "ac-muted", role: "status" }, "有未保存的修改"),
+          ]),
         ]),
       ]);
     };

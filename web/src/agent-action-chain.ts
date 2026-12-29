@@ -267,32 +267,37 @@ export const BranchHistory = defineComponent({
           }
         },
       }),
-      h("section", { class: "ac-timeline", "aria-label": "分支时间概览" }, [
-        h("h5", "分支时间概览"),
-        notice(transcript.error.value),
-        transcript.error.value && h("button", { type: "button", onClick: () => transcript.read() }, "重试读取时间概览"),
-        h("ol", { class: "project-agent-session-history", "aria-label": "分支轮次" },
-          visibleTurns.value.map(({ id, node, turn, at }) => {
-            const isTurn = !!turn || !!node?.turn_id;
-            const duration = turn ? elapsed(turn.started_at, turn.finished_at, now.value) : null;
-            const active = turn && (turn.state === "processing" || turn.state === "pausing");
-            const state = turn ? deliveryLabel(turn) : node ? chainNodeLabel(node) : "";
-            return h("li", { key: id }, h("button", {
-              type: "button", disabled: !node && !turn?.turn_id, "aria-pressed": isTurn ? selectedTurn.value === (turn?.turn_id ?? id) : selected.value === id,
-              onClick: () => isTurn ? selectTurn(turn?.turn_id ?? id) : select(id),
-            }, [
-              h("strong", state),
-              h("span", { class: "ac-muted" }, timeLabel(at)),
-              turn?.finished_at && h("span", { class: "ac-muted" }, "完成 " + timeLabel(turn.finished_at)),
-              duration && h("span", { class: "ac-muted" }, (active ? "已耗时 " : "耗时 ") + duration),
-            ]));
-          })),
-        page.data.value.next !== null && h("button", {
-          type: "button", disabled: page.loading.value, onClick: () => page.read(true),
-        }, "加载更早节点"),
-        transcript.data.value.next !== null && h("button", {
-          type: "button", disabled: transcript.loading.value, onClick: () => transcript.read(true),
-        }, "加载更早轮次"),
+      h("details", { class: "ac-timeline", "aria-label": "分支时间概览" }, [
+        h("summary", [
+          h("strong", "分支时间概览"),
+          h("span", { class: "ac-disclosure-note" }, `${visibleTurns.value.length} 条记录`),
+        ]),
+        h("div", { class: "ac-timeline-body" }, [
+          notice(transcript.error.value),
+          transcript.error.value && h("button", { type: "button", onClick: () => transcript.read() }, "重试读取时间概览"),
+          h("ol", { class: "project-agent-session-history", "aria-label": "分支轮次" },
+            visibleTurns.value.map(({ id, node, turn, at }) => {
+              const isTurn = !!turn || !!node?.turn_id;
+              const duration = turn ? elapsed(turn.started_at, turn.finished_at, now.value) : null;
+              const active = turn && (turn.state === "processing" || turn.state === "pausing");
+              const state = turn ? deliveryLabel(turn) : node ? chainNodeLabel(node) : "";
+              return h("li", { key: id }, h("button", {
+                type: "button", disabled: !node && !turn?.turn_id, "aria-pressed": isTurn ? selectedTurn.value === (turn?.turn_id ?? id) : selected.value === id,
+                onClick: () => isTurn ? selectTurn(turn?.turn_id ?? id) : select(id),
+              }, [
+                h("strong", state),
+                h("span", { class: "ac-muted" }, timeLabel(at)),
+                turn?.finished_at && h("span", { class: "ac-muted" }, "完成 " + timeLabel(turn.finished_at)),
+                duration && h("span", { class: "ac-muted" }, (active ? "已耗时 " : "耗时 ") + duration),
+              ]));
+            })),
+          page.data.value.next !== null && h("button", {
+            type: "button", disabled: page.loading.value, onClick: () => page.read(true),
+          }, "加载更早节点"),
+          transcript.data.value.next !== null && h("button", {
+            type: "button", disabled: transcript.loading.value, onClick: () => transcript.read(true),
+          }, "加载更早轮次"),
+        ]),
       ]),
       selectedTurn.value && h(ChainTurnDetail, {
         key: selectedTurn.value, api: props.api, host: props.host, scope: address(),

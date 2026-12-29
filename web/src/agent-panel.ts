@@ -1,110 +1,27 @@
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import type { PropType } from "vue";
+import type { PropType, VNode } from "vue";
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, useId } from "vue";
-import { AgentCreation } from "./agent-creation.ts";
 import { AgentAbilities } from "./agent-abilities.ts";
-import type { AgentAbility } from "./agent-manager-client.ts";
-import { agentCard, agentFilters, agentPhaseLabel } from "./agent-directory.ts";
 import { AgentBranches } from "./agent-branches.ts";
 import type { AgentBranchSections } from "./agent-branches.ts";
+import { AgentCreation } from "./agent-creation.ts";
+import type { AgentDetail } from "./agent-detail.ts";
+import { agentCard, agentFilters, agentPhaseLabel } from "./agent-directory.ts";
+import type { AgentAbility } from "./agent-manager-client.ts";
+import { AgentOverview } from "./agent-overview.ts";
+import {
+  AGENT_PANEL_TABS, agentPanelPaneId, agentPanelTabForKey, agentPanelTabId,
+} from "./agent-panel-tabs.ts";
+import type { AgentPanelTab } from "./agent-panel-tabs.ts";
 import { AgentUsage } from "./agent-usage.ts";
 import { AgentWorkspace } from "./agent-workspace.ts";
-import { ModelOptionFields, readModelOptions } from "./agent-model-options.ts";
 import { createdAgent } from "./api.ts";
-import type { AgentFilters, AgentRuntimeSummary, AgentWorkspaceStatus, ManagementApi, ProjectAgent } from "./api.ts";
-import { fieldValue, more, notice, submit, useCommands, usePage } from "./controls.ts";
-import { TurnControls, turnControlErrors } from "./room/turn-controls.ts";
-import { isTurnControlTarget, turnStateLabels } from "./room/turn-data.ts";
+import type { AgentFilters, ManagementApi, ProjectAgent } from "./api.ts";
+import { more, notice, useCommands, usePage } from "./controls.ts";
+import { isTurnControlTarget } from "./room/turn-data.ts";
 import { templatesApi } from "./template-client.ts";
 
-interface ExecutionPolicy {
-  configured_slots: number | null;
-  effective_slots: number;
-  default_slots: number;
-  max_slots: number;
-  revision: number;
-}
-
-interface Detail extends ProjectAgent {
-  core: {
-    config_revision: number;
-    model_endpoint: string | null;
-    model_options?: Record<string, unknown>;
-    endpoint_profile?: Record<string, unknown> | null;
-    system_prompt: string;
-    execution_policy?: ExecutionPolicy;
-  } | null;
-  runtime: AgentRuntimeSummary & {
-    instance_id?: string | null;
-    error?: string | null;
-    busy: boolean | null;
-    executing_branch_id?: string | null;
-    occupied_slots?: number | null;
-    turn_slots?: number | null;
-    wait_reason?: string | null;
-    active_turns?: unknown[];
-    suspended_turns?: unknown[];
-    details?: { config_revision?: number };
-  };
-  workspace: AgentWorkspaceStatus;
-}
-
 const STATUS_INTERVAL = 2000;
-const WAIT_REASONS: Readonly<Record<string, string>> = {
-  agent_offline: "Agent 尚未运行",
-  branch_head: "等待分支队首",
-  slot_limit: "已达执行槽位上限",
-  exclusive_running: "等待独占轮次结束",
-  exclusive_wait: "独占轮次正在等待其他槽收尾",
-  compaction: "正在独占压缩上下文",
-};
-
-const AgentDefaultConfiguration = defineComponent({
-  props: {
-    item: { type: Object as PropType<Detail>, required: true },
-    busy: { type: Boolean, required: true },
-    editable: Boolean,
-    modelNames: { type: Array as PropType<string[] | null>, default: null },
-    run: { type: Function as PropType<ReturnType<typeof useCommands>["run"]>, required: true },
-  },
-  setup(props) {
-    const listId = "agent-model-options-" + useId();
-    return () => {
-      const { item, busy, modelNames } = props;
-      const scope = { project_id: item.project_id, agent_id: item.agent_id };
-      const core = item.core;
-      return core && h("form", {
-          class: "project-agent-config-form",
-          key: "core:" + core.config_revision, onSubmit: (event: Event) => submit(event, async (data) => {
-            if (!props.editable) return;
-            await props.run("project-agent-configure", {
-              ...scope, expected_revision: core.config_revision,
-              model_endpoint: fieldValue(data, "modelEndpoint") || null,
-              model_options: readModelOptions(data),
-              system_prompt: fieldValue(data, "prompt"),
-            });
-          }),
-        }, [
-          h("label", ["模型端点", h("input", {
-            name: "modelEndpoint", defaultValue: core.model_endpoint ?? "", list: listId, readonly: !props.editable,
-          })]),
-          h("datalist", { id: listId }, (modelNames ?? []).map((name) => h("option", { value: name }))),
-          core.model_endpoint && modelNames && !modelNames.includes(core.model_endpoint) &&
-            h("p", "当前端点不在可选目录中。请核对端点名称与接口格式。"),
-          h(ModelOptionFields, {
-            endpointList: listId,
-            options: core.model_options, profile: core.endpoint_profile, editable: props.editable,
-            source: "新建空白分支时采用这些默认值。",
-          }),
-          h("label", ["系统提示词", h("textarea", {
-            "aria-label": "系统提示词",
-            name: "prompt", rows: 8, defaultValue: core.system_prompt, readonly: !props.editable,
-          })]),
-          props.editable && h("button", { type: "submit", disabled: busy }, "保存新分支默认配置"),
-      ]);
-    };
-  },
-});
 
 export const AgentPanel = defineComponent({
   props: {
@@ -134,10 +51,13 @@ export const AgentPanel = defineComponent({
     const detailId = `${panelId}-agent-detail`;
     const searchId = `${panelId}-agent-search`;
     const cardId = (agentId: string) => `${panelId}-agent-card-${agentId}`;
-    const filters = shallowRef<AgentFilters>({ query: "", phase: null, archive_state: "active" });
+    const tabElementId = (tab: AgentPanelTab) => agentPanelTabId(panelId, tab);
+    const paneElementId = (tab: AgentPanelTab) => agentPanelPaneId(panelId, tab);
+    const activeTab = ref<AgentPanelTab>("overview");
+    const filters = shallowRef<AgentFilters>({ query: "", phase: null, archive_state: "all" });
     const list = usePage((cursor, signal) => props.api.agents(props.projectId, cursor, signal, filters.value));
-    const detail = shallowRef<Detail | null>(null);
-    const live = shallowRef<Detail | null>(null);
+    const detail = shallowRef<AgentDetail | null>(null);
+    const live = shallowRef<AgentDetail | null>(null);
     const selected = ref<string | null>(null);
     const workspace = shallowRef<{ agentId: string; hasFiles: boolean; focusFiles: () => void } | null>(null);
     const members = shallowRef<{ agentId: string; items: AgentAbility[] | null } | null>(null);
@@ -181,7 +101,7 @@ export const AgentPanel = defineComponent({
           project_id: props.projectId, agent_id: selected.value,
         }, load.signal);
         if (load.signal.aborted) return;
-        const next = value as Detail;
+        const next = value as AgentDetail;
         if (next.agent_id !== selected.value || next.project_id !== props.projectId) {
           throw new TypeError("详情与选中身份不符");
         }
@@ -205,7 +125,7 @@ export const AgentPanel = defineComponent({
           list.data.value = {
             ...page,
             items: page.items.map((item) => item === row
-              ? { ...item, runtime: { phase: next.runtime.phase } }
+              ? { ...item, runtime: { ...item.runtime, phase: next.runtime.phase } }
               : item),
           };
         }
@@ -244,6 +164,7 @@ export const AgentPanel = defineComponent({
       live.value = null;
       error.value = "";
       creating.value = false;
+      activeTab.value = "overview";
       if (load) void readDetail();
       readEndpoints();
       void nextTick(() => {
@@ -259,10 +180,19 @@ export const AgentPanel = defineComponent({
       detail.value = null;
       live.value = null;
       error.value = "";
+      activeTab.value = "overview";
       void nextTick(() => {
         if (selected.value !== null || !previous) return;
         (document.getElementById(cardId(previous)) ?? document.getElementById(searchId))?.focus();
       });
+    }
+
+    function chooseAgent(agentId: string) {
+      if (selected.value === agentId) {
+        document.getElementById(detailId)?.focus();
+        return;
+      }
+      select(agentId);
     }
 
     async function changeLifecycle(action: "start" | "stop", item: ProjectAgent) {
@@ -277,153 +207,104 @@ export const AgentPanel = defineComponent({
       void readDetail();
     }
 
-    function detailView(item: Detail, current: Detail) {
+    function switchTab(next: AgentPanelTab, focus = false) {
+      const changed = activeTab.value !== next;
+      activeTab.value = next;
+      void nextTick(() => {
+        if (selected.value === null) return;
+        if (focus) document.getElementById(tabElementId(next))?.focus();
+        if (!changed) return;
+        const pane = document.getElementById(paneElementId(next));
+        if (pane && !pane.hidden) pane.scrollIntoView({ block: "nearest" });
+      });
+    }
+
+    function tabKeydown(tab: AgentPanelTab, event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const next = agentPanelTabForKey(tab, event.key);
+      if (next === null) return;
+      event.preventDefault();
+      switchTab(next, true);
+    }
+
+    function openWorkspace() {
+      switchTab("permissions");
+      void nextTick(() => {
+        const target = workspace.value;
+        if (target && target.agentId === selected.value && target.hasFiles) {
+          target.focusFiles();
+          return;
+        }
+        document.getElementById(tabElementId("permissions"))?.focus();
+      });
+    }
+
+    function unavailable(tab: AgentPanelTab, title: string, message: string) {
+      return h("section", {
+        key: "unavailable:" + tab, class: "project-agent-block project-agent-unavailable",
+        "aria-label": title,
+      }, [h("h4", title), h("p", { class: "ac-muted" }, message)]);
+    }
+
+    function heroView(item: AgentDetail, current: AgentDetail, editable: boolean) {
+      const state = current.runtime;
+      const busy = command.busy.value;
+      return h("header", { class: "project-agent-hero" }, [
+        h("button", { class: "project-agent-back", type: "button", onClick: closeDetail }, "← 返回 Agent 目录"),
+        h("div", { class: "project-agent-hero-main" }, [
+          h("span", { class: "project-agent-hero-tile", "aria-hidden": "true" },
+            Array.from(current.name).slice(0, 2).join("").toUpperCase()),
+          h("div", { class: "project-agent-hero-copy" }, [
+            h("div", { class: "project-agent-hero-title" }, [
+              h("h4", current.name),
+              h("span", { role: "status", class: "project-status-chip" }, agentPhaseLabel(state.phase)),
+              current.archived && h("span", { class: "project-status-chip" }, "已归档"),
+            ]),
+            current.description && h("p", { class: "project-agent-hero-description" }, current.description),
+          ]),
+        ]),
+        h("div", { class: "project-agent-hero-actions" }, [
+          h("button", { type: "button", disabled: busy, onClick: refreshDetail }, "刷新详情"),
+          editable && (state.phase === "disabled" || state.phase === "failed") && h("button", {
+            type: "button", disabled: busy || !!error.value,
+            onClick: () => void changeLifecycle("start", item),
+          }, "启动 Agent"),
+          (state.desired_state === "running" || state.phase === "ready" || state.instance_id) && h("button", {
+            type: "button", disabled: busy || !!error.value,
+            onClick: () => void changeLifecycle("stop", item),
+          }, "停止 Agent"),
+        ]),
+      ]);
+    }
+
+    function tabsView() {
+      return h("div", {
+        class: "project-agent-tabs", role: "tablist", "aria-label": "Agent 详情页签",
+      }, AGENT_PANEL_TABS.map((tab) => h("button", {
+        key: tab.id, id: tabElementId(tab.id), type: "button", role: "tab",
+        "aria-selected": activeTab.value === tab.id,
+        "aria-controls": paneElementId(tab.id),
+        tabindex: activeTab.value === tab.id ? 0 : -1,
+        onClick: () => switchTab(tab.id),
+        onKeydown: (event: KeyboardEvent) => tabKeydown(tab.id, event),
+      }, tab.label)));
+    }
+
+    function detailView(item: AgentDetail, current: AgentDetail) {
       const scope = { project_id: item.project_id, agent_id: item.agent_id };
       const editable = !props.archived && !current.archived && !current.deletion_state;
       const state = current.runtime;
-      const policy = current.core?.execution_policy;
-      const formPolicy = item.core?.execution_policy;
       const busy = command.busy.value;
-      const configRevision = state.phase === "ready" ? state.details?.config_revision : undefined;
       const turns = [...(state.active_turns ?? []), ...(state.suspended_turns ?? [])].filter(isTurnControlTarget);
-      function sections({ configuration, chain, create, usesBranch }: Partial<AgentBranchSections> = {}) {
-        return [
-          h("section", { class: "project-agent-block", "aria-label": "Agent 概览" }, [
-            h("h4", current.name),
-            h("code", { class: "project-agent-identity" }, current.agent_id),
-            h("p", { class: "ac-muted" }, [
-              props.projectName && "项目 " + props.projectName + " · ",
-              item.template_id && "模板 " + item.template_id + " · ",
-              "模板修订 v" + item.template_revision,
-            ]),
-            !editable && current.description && h("p", current.description),
-            h("div", { class: "project-agent-status" }, [
-              h("span", { role: "status", class: "project-status-chip" }, agentPhaseLabel(state.phase)),
-              h("span", { class: "project-status-chip" }, "期望状态 · " + (
-                state.desired_state === "running" ? "保持运行" :
-                state.desired_state === "stopped" ? "保持停止" : "暂不可用"
-              )),
-              state.phase === "ready" && h("span", { role: "status", class: "project-status-chip" },
-                state.busy === true ? "处理中" : state.busy === false ? "空闲" : "忙碌状态暂不可用"),
-              state.phase === "ready" && state.occupied_slots != null && state.turn_slots != null &&
-                h("span", { class: "project-status-chip" }, "执行槽 " + state.occupied_slots + " / " + state.turn_slots),
-              current.archived && h("span", { class: "project-status-chip" }, "已归档"),
-            ]),
-            state.error && notice(state.error),
-            state.recovery === "pause" && h("p", "本次重启已暂停恢复，等待手动启动。"),
-            state.recovery === "drop" && h("p", "按项目设置跳过了本次重启恢复。"),
-            current.core === null && h("p", "Core 配置暂不可用。"),
-            current.core && configRevision !== undefined && configRevision !== current.core.config_revision &&
-              h("p", "已保存的新配置用于之后创建的分支。"),
-            h("div", { class: "project-agent-actions" }, [
-              editable && (state.phase === "disabled" || state.phase === "failed") && h("button", {
-                type: "button", disabled: busy || !!error.value, onClick: () => changeLifecycle("start", item),
-              }, "启动 Agent"),
-              (state.desired_state === "running" || state.phase === "ready" || state.instance_id) && h("button", {
-                type: "button", disabled: busy || !!error.value, onClick: () => changeLifecycle("stop", item),
-              }, "停止 Agent"),
-              create,
-              h("button", { type: "button", onClick: refreshDetail }, "刷新详情"),
-              !props.archived && !current.deletion_state && h("button", {
-                type: "button", disabled: busy,
-                onClick: () => command.run("project-agent-archive", {
-                  ...scope, expected_revision: current.revision, archived: !current.archived,
-                }),
-              }, current.archived ? "恢复 Agent" : "归档 Agent"),
-              props.deleteEnabled && !props.archived && h("button", {
-                type: "button", disabled: busy || state.busy === true,
-                onClick: () => {
-                  if (current.deletion_state !== "deleting" &&
-                      !window.confirm(`永久删除「${item.name}」？会停止 Agent 并移除其授权及 Room 成员关系。历史消息会保留。`)) return;
-                  void command.run("project-agent-delete", {
-                    ...scope, expected_revision: current.revision, confirm: true,
-                  }, closeDetail);
-                },
-              }, current.deletion_state === "deleting" ? "继续删除 Agent" : "永久删除 Agent"),
-            ]),
-            props.actionChainEnabled && chain,
-            editable && h("form", {
-              key: item.revision, onSubmit: (event: Event) => submit(event, (data) =>
-                command.run("project-agent-update", {
-                  ...scope, expected_revision: item.revision, name: fieldValue(data, "displayName"),
-                  description: fieldValue(data, "description"),
-                })),
-            }, [
-              h("label", ["展示名称", h("input", { name: "displayName", required: true, defaultValue: item.name })]),
-              h("label", ["说明", h("input", { name: "description", defaultValue: item.description })]),
-              h("button", { type: "submit", disabled: busy }, "保存展示"),
-            ]),
-            h("div", { class: "project-agent-subsection" }, [
-              h("h5", "模型与系统提示词"),
-              h("details", { open: !usesBranch, class: "project-agent-stack" }, [
-                h("summary", "Agent 模型默认值"),
-                h(AgentDefaultConfiguration, { item, busy, editable, modelNames: names.value, run: command.run }),
-              ]),
-              configuration,
-            ]),
-            policy && h("section", { class: "project-agent-subsection", "aria-label": "Agent 并发配置" }, [
-              h("h5", "并发配置"),
-              h("p", [
-                policy.configured_slots === null ? "继承发行版" : "Agent 已配置 " + policy.configured_slots,
-                " · 有效上限 " + policy.effective_slots + " · 发行版默认 " + policy.default_slots +
-                  " · 发行版上限 " + policy.max_slots,
-              ]),
-              policy.configured_slots !== null && policy.configured_slots > policy.max_slots &&
-                h("p", "当前发行版限制了已保存的并发上限。"),
-              state.wait_reason && WAIT_REASONS[state.wait_reason] &&
-                h("p", { role: "status" }, WAIT_REASONS[state.wait_reason]),
-              editable && props.executionWriteEnabled && formPolicy && h("form", {
-                key: formPolicy.revision,
-                onSubmit: (event: Event) => submit(event, (data) => {
-                  const value = fieldValue(data, "configuredSlots");
-                  return command.run("project-agent-execution-configure", {
-                    ...scope, configured_slots: value === "" ? null : Number(value),
-                    expected_revision: formPolicy.revision,
-                  });
-                }),
-              }, [
-                h("label", ["并发槽位上限", h("input", {
-                  name: "configuredSlots", type: "number", min: 1, max: policy.max_slots, step: 1,
-                  defaultValue: formPolicy.configured_slots ?? "", placeholder: "留空继承发行版",
-                })]),
-                h("button", { type: "submit", disabled: busy || !!error.value }, "保存并发配置"),
-              ]),
-            ]),
-            !props.actionChainEnabled && turns.length > 0 && h("ul", { "aria-label": "活动与挂起轮次" }, turns.map((turn) => h("li", {
-              key: turn.turn_id,
-            }, [
-              h("p", [
-                turnStateLabels[turn.state], " · 分支 ", h("code", turn.branch_id),
-                turn.error && " · " + (turnControlErrors[turn.error] ?? turn.error),
-              ]),
-              props.turnControlEnabled && !error.value && h(TurnControls, {
-                api: props.api, projectId: props.projectId, target: turn, surface: "management",
-                abortOnly: !editable,
-                refresh: () => readDetail(true),
-              }),
-            ]))),
-          ]),
-          props.abilityAccess && h(AgentAbilities, {
-            key: item.agent_id, api: props.api, scope,
-            editable: editable && props.abilityAccess === "write",
-            onMembers: (items) => { members.value = { agentId: item.agent_id, items }; },
-            openWorkspace: props.workspaceAccess && workspace.value?.agentId === item.agent_id && workspace.value.hasFiles
-              ? workspace.value.focusFiles : undefined,
-          }),
-          !props.actionChainEnabled && chain,
-          props.usageEnabled && h(AgentUsage, {
-            key: item.agent_id, api: props.api, projectId: item.project_id, agentId: item.agent_id,
-          }),
-          props.workspaceAccess ? h(AgentWorkspace, {
-            key: item.agent_id, ref: workspace, api: props.api, projectId: item.project_id, agentId: item.agent_id,
-            abilities: props.abilityAccess && members.value?.agentId === item.agent_id ? members.value.items : null,
-            runtime: current.workspace, editable: editable && props.workspaceAccess === "write",
-            refreshAgent: () => readDetail(true),
-          }) : null,
-        ];
-      }
-      if (!props.branchReadEnabled) return sections();
-      return h(AgentBranches, {
+      const branchSettingsVisible = !!props.branchReadEnabled && props.branchConfigurationEnabled;
+      const overview = h(AgentOverview, {
+        key: "overview:" + item.agent_id, item, current, projectId: item.project_id, api: props.api,
+        projectName: props.projectName, editable, busy, modelNames: names.value, run: command.run,
+        executionWriteEnabled: props.executionWriteEnabled, turnControlEnabled: props.turnControlEnabled,
+        actionChainEnabled: !!props.actionChainEnabled, branchSettingsVisible,
+        controlBlocked: !!error.value, turns, refreshStatus: () => readDetail(true),
+      });
+      const branches = props.branchReadEnabled ? h(AgentBranches, {
         key: item.agent_id, host: props.host, api: props.api, projectId: item.project_id, agentId: item.agent_id,
         executingBranchId: state.executing_branch_id,
         executionKnown: !error.value && (state.busy === false || !!state.executing_branch_id),
@@ -440,8 +321,96 @@ export const AgentPanel = defineComponent({
         refreshVersion: detailVersion.value,
         turns, controlEnabled: props.turnControlEnabled && !error.value,
         abortOnly: !editable, refreshAgent: () => readDetail(true),
+      }, {
+        default: ({ configuration, chain }: Partial<AgentBranchSections> = {}) => h("div", {
+          class: "project-agent-tab-stack project-agent-branch-tab",
+        }, [
+          chain,
+          configuration && h("section", {
+            class: "project-agent-block project-agent-branch-settings", "aria-label": "分支配置",
+          }, [h("details", { class: "project-agent-branch-config" }, [
+            h("summary", [
+              h("strong", "分支配置"),
+              h("span", { class: "project-agent-branch-config-hint" }, "模型、提示词与工具策略"),
+            ]),
+            h("div", { class: "project-agent-branch-config-body" }, [configuration]),
+          ])]),
+        ]),
+      }) : unavailable("branches", "分支", "当前身份无权读取分支与 ActionChain。");
+      const abilities = props.abilityAccess ? h(AgentAbilities, {
+        key: item.agent_id, api: props.api, scope,
+        editable: editable && props.abilityAccess === "write",
+        onMembers: (items: AgentAbility[] | null) => { members.value = { agentId: item.agent_id, items }; },
+        openWorkspace: props.workspaceAccess ? openWorkspace : undefined,
+      }) : unavailable("abilities", "能力", "当前身份无权查看能力与权限。");
+      const permissions = props.workspaceAccess ? h(AgentWorkspace, {
+        key: item.agent_id, ref: workspace, api: props.api, projectId: item.project_id, agentId: item.agent_id,
+        abilities: props.abilityAccess && members.value?.agentId === item.agent_id ? members.value.items : null,
+        runtime: current.workspace, editable: editable && props.workspaceAccess === "write",
+        refreshAgent: () => readDetail(true),
+      }) : unavailable("permissions", "权限", "当前身份无权查看工作区与路径权限。");
 
-      }, { default: sections });
+      const archiveDisabled = busy || props.archived || !!current.deletion_state;
+      const deleteDisabled = busy || state.busy === true || !props.deleteEnabled || props.archived;
+      const archiveHint = props.archived ? "项目已归档，请先恢复项目后再管理 Agent。"
+        : current.deletion_state ? "Agent 正在删除，不能再变更归档状态。"
+        : current.archived ? "恢复后该 Agent 会重新出现在项目目录中，已保存的历史不会丢失。"
+        : "归档后该 Agent 会从默认目录中移除，历史记录仍会保留。";
+      const deleteHint = !props.deleteEnabled ? "当前身份无权永久删除 Agent。"
+        : props.archived ? "项目已归档，请先恢复项目后再删除 Agent。"
+        : current.deletion_state === "deleting" ? "Agent 正在删除，可以继续完成删除流程。"
+        : "永久删除会停止 Agent 并移除其授权及 Room 成员关系；历史消息会保留。";
+      const settings = h("section", {
+        class: "project-danger-zone", "aria-label": "归档与删除 Agent",
+      }, [
+        h("h3", "归档与删除"),
+        h("div", { class: "project-danger-row" }, [
+          h("div", { class: "project-danger-copy" }, [
+            h("strong", current.archived ? "恢复 Agent" : "归档 Agent"), h("p", archiveHint),
+          ]),
+          h("button", {
+            type: "button", class: "project-danger-action", disabled: archiveDisabled,
+            onClick: () => void command.run("project-agent-archive", {
+              ...scope, expected_revision: current.revision, archived: !current.archived,
+            }),
+          }, current.archived ? "恢复 Agent" : "归档 Agent"),
+        ]),
+        h("div", { class: "project-danger-row" }, [
+          h("div", { class: "project-danger-copy" }, [
+            h("strong", "永久删除 Agent"), h("p", deleteHint),
+          ]),
+          h("button", {
+            type: "button", class: "project-danger-action", disabled: deleteDisabled,
+            onClick: () => {
+              if (current.deletion_state !== "deleting" &&
+                  !window.confirm(`永久删除「${item.name}」？会停止 Agent 并移除其授权及 Room 成员关系。历史消息会保留。`)) return;
+              void command.run("project-agent-delete", {
+                ...scope, expected_revision: current.revision, confirm: true,
+              }, closeDetail);
+            },
+          }, current.deletion_state === "deleting" ? "继续删除 Agent" : "永久删除 Agent"),
+        ]),
+      ]);
+
+      const panes: Record<AgentPanelTab, VNode | VNode[]> = {
+        overview: props.usageEnabled ? [overview, h(AgentUsage, {
+          key: "usage:" + item.agent_id, api: props.api, projectId: item.project_id, agentId: item.agent_id,
+        })] : overview,
+        branches,
+        abilities,
+        permissions,
+        settings,
+      };
+      return [
+        heroView(item, current, editable),
+        notice(error.value),
+        tabsView(),
+        h("div", { class: "project-agent-tab-panels" }, AGENT_PANEL_TABS.map((tab) => h("div", {
+          key: tab.id, id: paneElementId(tab.id), role: "tabpanel",
+          "aria-labelledby": tabElementId(tab.id), class: "project-agent-tab-panel",
+          hidden: activeTab.value !== tab.id,
+        }, panes[tab.id]))),
+      ];
     }
 
     return () => h("section", { class: "project-panel project-agent-panel", "aria-label": "Agent 管理" }, [
@@ -478,7 +447,7 @@ export const AgentPanel = defineComponent({
         },
         cancel: () => { creating.value = false; },
       }),
-      h("div", { class: ["project-agent-layout", { "is-detail-open": selected.value !== null }] }, [
+      h("div", { class: "project-agent-layout" }, [
         h("div", { class: "project-agent-directory" }, [
           agentFilters(searchId, filters.value, updateFilters),
           notice(list.error.value),
@@ -486,23 +455,24 @@ export const AgentPanel = defineComponent({
           h("ul", { class: "project-agent-cards", "aria-label": "项目 Agent", "aria-busy": list.loading.value },
             list.data.value.items.map((item) => agentCard(
               item, cardId(item.agent_id), detailId, selected.value === item.agent_id,
-              () => selected.value === item.agent_id ? closeDetail() : select(item.agent_id),
+              () => chooseAgent(item.agent_id),
             ))),
           !list.loading.value && !list.error.value && !list.data.value.items.length && h("p", {
             class: "project-agent-empty",
           }, list.data.value.next !== null ? "当前批次没有匹配结果，可继续加载。" : "暂无符合条件的 Agent"),
           more(list.data.value.next !== null, list.loading.value, () => list.read(true)),
         ]),
-        selected.value && h("section", {
+        selected.value ? h("section", {
           id: detailId, class: "project-agent-detail", "aria-label": "Agent 详情", tabindex: -1,
         }, [
-          h("div", { class: "project-agent-detail-head" }, [
-            h("button", { type: "button", onClick: closeDetail }, "返回 Agent 目录"),
-          ]),
-          notice(error.value),
           detail.value && live.value ? detailView(detail.value, live.value) : error.value
-            ? h("button", { type: "button", onClick: () => readDetail() }, "重新读取详情")
-            : h("p", { role: "status" }, "正在读取 Agent 详情…"),
+            ? [notice(error.value), h("button", { type: "button", onClick: () => readDetail() }, "重新读取详情")]
+            : h("p", { role: "status", class: "project-agent-loading" }, "正在读取 Agent 详情…"),
+        ]) : h("section", {
+          class: "project-agent-detail project-agent-placeholder", "aria-label": "Agent 详情",
+        }, [
+          h("h4", "选择一个 Agent 开始管理"),
+          h("p", { class: "ac-muted" }, "从左侧目录选择 Agent，查看概览、分支、能力、权限与设置。"),
         ]),
       ]),
     ]);
