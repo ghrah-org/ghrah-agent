@@ -13,6 +13,7 @@ from test_project_managed_tools import _function, _reply
 from ghrah_subject.linux_sandbox import backend_available
 
 REF = {"package": "jiuxia.office", "version": "0.1.0", "member": "meeting-notes"}
+SHELL = {"package": "ghrah.shell", "version": "0.1.0", "member": "ghrah.shell.execute_command"}
 MEMBERS = "project/project-agent-ability-list"
 
 
@@ -84,8 +85,8 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
             [skill] = [r for r in page["items"] if r["kind"] == "skill"]
             assert skill["allowed"] and not skill["bind"]
             if backend_available():
-                [shell] = [r for r in page["items"] if r["ref"]["member"] == "execute_command"]
-                assert shell["bind"]
+                [shell] = [r for r in page["items"] if r["ref"] == SHELL]
+                assert shell["bind"] and "execute_command" in names[-1]
             await change_member(call, "revoke", {**agent, "ref": REF})
             assert not (await call(FILES, chat))["skill"]
             page = await call(MEMBERS, agent)
@@ -107,12 +108,14 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
                     "members": [
                         {k: r[k] for k in ("ref", "bind", "visible")}
                         for r in page["items"]
-                        if r["kind"] != "skill"
+                        if r["kind"] != "skill" and r["ref"] != SHELL
                     ],
                 },
             )
             await send(call, "removed")
-            assert not any(r["kind"] == "skill" for r in (await call(MEMBERS, agent))["items"])
+            items = (await call(MEMBERS, agent))["items"]
+            assert not any(r["kind"] == "skill" or r["ref"] == SHELL for r in items)
+            assert "execute_command" not in names[-1]
     finally:
         await runner.cleanup()
 
