@@ -47,9 +47,9 @@ REF = {"template_id": "a" * 32}
 
 def test_index_is_exhaustive_unique_and_read_only():
     index = index_routes(ROUTES)
-    assert set(index) == set(Action) and len(index) == 36
-    assert len({route.handler for route in ROUTES}) == 36
-    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 72
+    assert set(index) == set(Action) and len(index) == 38
+    assert len({route.handler for route in ROUTES}) == 38
+    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 76
     with pytest.raises(TypeError):
         index["template_get"] = ROUTES[0]
     first, other = ROUTES[:2]
@@ -328,11 +328,13 @@ def test_project_payload_cannot_override_template_result(tmp_path):
 
 
 def test_agent_management_must_have_explicit_creation_binding(tmp_path):
-    with open_database(tmp_path / "subject.db") as db:
-        with pytest.raises(ValueError, match="project_agent_create"):
-            ProjectProtocol(
-                db, data_dir=tmp_path, agent_management=(None, "core", {"path": "", "token": ""})
-            )
+    with (
+        open_database(tmp_path / "subject.db") as db,
+        pytest.raises(ValueError, match="project_agent_create"),
+    ):
+        ProjectProtocol(
+            db, data_dir=tmp_path, agent_management=(None, "core", {"path": "", "token": ""})
+        )
 
 
 @pytest.mark.parametrize("scheme", ["project", "agent-templates"])
@@ -427,14 +429,16 @@ def test_missing_or_explicitly_disabled_creation_cannot_enable_agent_management(
             PersonalChatFacade: None,
         }
     )
-    with open_database(tmp_path / "subject.db") as db:
-        with pytest.raises(ValueError, match="project_agent_create"):
-            ProjectProtocol(
-                db,
-                data_dir=tmp_path,
-                dispatcher=dispatcher,
-                agent_management=(None, "core", {"path": "", "token": ""}),
-            )
+    with (
+        open_database(tmp_path / "subject.db") as db,
+        pytest.raises(ValueError, match="project_agent_create"),
+    ):
+        ProjectProtocol(
+            db,
+            data_dir=tmp_path,
+            dispatcher=dispatcher,
+            agent_management=(None, "core", {"path": "", "token": ""}),
+        )
 
 
 def test_only_template_configuration_writes_use_compatibility_decoder():

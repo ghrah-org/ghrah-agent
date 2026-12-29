@@ -382,7 +382,7 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
             "list get revisions members endpoints member_options create update archive",
         ),
         ("project_agent", "ProjectAgentFacade", "create"),
-        ("personal_chat", "PersonalChatFacade", "list workspaces draft switch files send"),
+        ("personal_chat", "PersonalChatFacade", "list workspaces draft switch files send skills"),
         ("room", "RoomDirectoryFacade", "list get create update archive restore"),
         ("room_member", "RoomMemberFacade", "list add remove set_default_branch"),
         ("room_attachment", "RoomAttachmentFacade", "read reserve begin append finish abort"),
@@ -395,7 +395,13 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
             dto = "".join(part.title() for part in name.removesuffix("_history").split("_"))
             expected[name] = (facade, method, dto + "InputDTO", dto + "OutputDTO")
     index = dispatch.index_routes(routes.ROUTES)
-    assert len(expected) == 36
+    expected["personal_chat_skill_set"] = (
+        "PersonalChatFacade",
+        "set_skill",
+        "PersonalChatSkillSetInputDTO",
+        "PersonalChatSkillSetOutputDTO",
+    )
+    assert len(expected) == 38
     assert {
         name: (r.facade.__name__, r.handler.__name__, r.input.__name__, r.output.__name__)
         for name, r in index.items()
@@ -418,7 +424,7 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
     declared = {name for spec in schemes.values() for name in spec["actions"]}
     # 受管清单把传统生命周期入口 publish 发布为 publish_ui。
     assert "publish_ui" in declared and "publish" not in declared
-    assert len(declared) == 104
+    assert len(declared) == 106
     assert declared - set(expected) == (set(legacy) - {"publish"}) | {"publish_ui"}
     for action in (*expected, *legacy):
         with pytest.raises(ValueError, match=action):

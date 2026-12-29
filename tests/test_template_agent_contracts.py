@@ -193,13 +193,13 @@ async def test_managed_recovery_after_rollback_revocation_and_restart(tmp_path: 
                 },
             },
         )
-        request = dict(
-            project_id=project["project_id"],
-            template_id=template["template_id"],
-            template_revision=1,
-            request_id="client",
-            name="writer",
-        )
+        request = {
+            "project_id": project["project_id"],
+            "template_id": template["template_id"],
+            "template_revision": 1,
+            "request_id": "client",
+            "name": "writer",
+        }
         with closing(sqlite3.connect(project_db)) as db:
             db.execute("""CREATE TRIGGER interrupt BEFORE UPDATE OF agent_id ON agent_creations
                 BEGIN SELECT RAISE(ABORT,'interrupted'); END""")
@@ -222,9 +222,12 @@ async def test_managed_recovery_after_rollback_revocation_and_restart(tmp_path: 
         await subject.close(invocation)
         assert result.effect_evidence == "PROVIDER_REPORTED_NO_EFFECT"
         agent = result.value["agent_id"]
-        assert result.value == dict(
-            request_id=key, state="committed", agent_id=agent, retirement_state="live"
-        )
+        assert result.value == {
+            "request_id": key,
+            "state": "committed",
+            "agent_id": agent,
+            "retirement_state": "live",
+        }
 
     with closing(sqlite3.connect(project_db)) as db:
         db.execute("DROP TRIGGER interrupt")
@@ -240,7 +243,9 @@ async def test_managed_recovery_after_rollback_revocation_and_restart(tmp_path: 
         await _reject(client, browser, CREATE, request, "CREATION_PENDING")
         assert counts() == (1, 1, 0)
         await client.call(
-            browser, "project_archive", dict(project_id=project["project_id"], expected_revision=0)
+            browser,
+            "project_archive",
+            {"project_id": project["project_id"], "expected_revision": 0},
         )
 
     # 暂停受理和派发，保留原查证许可。新版载荷必须仍能按原键完成登记。
@@ -301,9 +306,13 @@ async def test_legacy_core_manual_retry_preserves_id_and_respects_archive(tmp_pa
                 },
             )
         )["template_id"]
-        request = dict(
-            project_id=pid, template_id=tid, template_revision=1, request_id="retry", name="助手"
-        )
+        request = {
+            "project_id": pid,
+            "template_id": tid,
+            "template_revision": 1,
+            "request_id": "retry",
+            "name": "助手",
+        }
         with (
             closing(sqlite3.connect(tmp_path / "subject/project.sqlite3")) as db,
             closing(sqlite3.connect(tmp_path / "core/core.sqlite3")) as core,
@@ -320,7 +329,9 @@ async def test_legacy_core_manual_retry_preserves_id_and_respects_archive(tmp_pa
             assert len(receipts) == len(frozen) == 2
             result = await client.call(browser, CREATE, request)
             assert result["agent_id"] == receipts[frozen["retry"]]
-            await client.call(browser, "project_archive", dict(project_id=pid, expected_revision=0))
+            await client.call(
+                browser, "project_archive", {"project_id": pid, "expected_revision": 0}
+            )
             await _reject(
                 client, browser, CREATE, {**request, "request_id": "blocked"}, "CREATION_PENDING"
             )

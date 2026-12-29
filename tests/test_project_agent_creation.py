@@ -13,10 +13,11 @@ from ghrah.legacy.core import open_core
 from ghrah.legacy.errors import CoreError
 from ghrah.project_runtime.contracts import SUBJECT_PRINCIPAL
 from ghrah.project_runtime.project_agents import ProjectAgents
+from template_fixture import TemplateFixture
+
 from ghrah_subject.entity.common import StorageError
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
-from template_fixture import TemplateFixture
 
 
 def test_template_snapshot_keeps_all_members_and_binds_only_selected(tmp_path):

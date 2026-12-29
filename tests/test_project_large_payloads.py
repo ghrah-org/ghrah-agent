@@ -13,12 +13,13 @@ from ghrah.legacy.ability.records import encode_payload_json
 from ghrah.legacy.persistence.payload_files import saved_limit
 from ghrah_kernel.provider import ProviderFault
 from ghrah_kernel.rpc_requests import RequestError
-from ghrah_subject.project_agents import ProjectAgents
 from project_execution_fixture import change_member, model_edition
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_input_limits import _AGENT, _READ, _SEND, _project, _reply
 from test_project_managed_tools import _function
 from test_project_workspace_write import _REF, _RESPOND, _WORKSPACE
+
+from ghrah_subject.project_agents import ProjectAgents
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux memfd")
 
@@ -166,7 +167,7 @@ async def test_large_template_summary_and_members(
             for i in range(300)
         ]
         tags = [str(i).zfill(2) + chr(1) * 126 for i in range(48)]
-        metadata = dict(namespace="a" * 100, name="b" * 100, title=chr(1) * 160, tags=tags)
+        metadata = {"namespace": "a" * 100, "name": "b" * 100, "title": chr(1) * 160, "tags": tags}
         first = await call(
             path + "create",
             {
@@ -239,12 +240,12 @@ async def _configure(call, agent, room, branch, refs, percent=10):
         await change_member(call, "grant", {**agent, "ref": ref})
         await call(_AGENT + "ability-bind", {**agent, "ref": ref, "name": ref["member"]})
     initial = await call(_AGENT + "branch-configuration", scope)
-    options = dict(
-        context_window_tokens=20000,
-        max_output_tokens=2000,
-        compaction_threshold=70,
-        payload_fold_percent=percent,
-    )
+    options = {
+        "context_window_tokens": 20000,
+        "max_output_tokens": 2000,
+        "compaction_threshold": 70,
+        "payload_fold_percent": percent,
+    }
     await call(
         _AGENT + "branch-configure",
         {

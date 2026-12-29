@@ -3,6 +3,7 @@ import base64
 from pathlib import Path
 
 import pytest
+
 from ghrah_subject import appearance
 from ghrah_subject.appearance import Appearance, browser_routes
 from ghrah_subject.storage import SubjectError, open_database

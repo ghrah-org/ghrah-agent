@@ -16,11 +16,12 @@ from ghrah_kernel.context import ProviderContext
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.protocol import ErrorRecord
 from ghrah_kernel.provider import ProviderFault
+from template_fixture import TemplateFixture
+
 from ghrah_subject.agent_messages import CORE_PRINCIPAL, MANAGED_SEND
 from ghrah_subject.projects import Projects
 from ghrah_subject.protocol import ProjectProtocol
 from ghrah_subject.storage import SubjectError, open_database
-from template_fixture import TemplateFixture
 
 
 class LocalCoreCaller:

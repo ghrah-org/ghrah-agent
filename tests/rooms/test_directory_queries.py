@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.room_queries import room_queries
 from ghrah_subject.entity.common import StorageError, SubjectError
 from ghrah_subject.entity.room_directory import (
@@ -20,7 +22,6 @@ from ghrah_subject.entity.room_directory import (
 from ghrah_subject.serialization import encode
 from ghrah_subject.service.room_directory.queries import RoomDirectoryQueries
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
 
 from . import host as harness
 

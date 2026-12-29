@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 import pytest
+from template_fixture import TemplateFixture
+
 from ghrah_subject.bootstrap.composition import creation_registry
 from ghrah_subject.entity.common import SubjectError
 from ghrah_subject.entity.creation import CoreReceipt, CreationState, StoredIntent
@@ -12,7 +14,6 @@ from ghrah_subject.entity.template_config import CreateConfig, Metadata
 from ghrah_subject.projects import Projects
 from ghrah_subject.service.project_agents.registry import CreationRegistry
 from ghrah_subject.service.templates.rules import initial
-from template_fixture import TemplateFixture
 
 
 class MemoryStore:

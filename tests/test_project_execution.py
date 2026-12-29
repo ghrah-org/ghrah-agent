@@ -274,7 +274,7 @@ async def test_managed_project_agent_calls_http_model_and_settles_room_deliverie
                 r"^(?:agentconf_db_path|ability_install_root) = .*\n",
                 "",
                 manifest.read_text(),
-                flags=re.M,
+                flags=re.MULTILINE,
             )
             source = source.replace(f"data_dir = {json.dumps(str(tmp_path / 'subject'))}\n", "")
             source = source.replace(

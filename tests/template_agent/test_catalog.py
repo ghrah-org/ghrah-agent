@@ -8,12 +8,13 @@ from unittest.mock import AsyncMock, call
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.adapters.agentconf import LocalEndpoints
 from ghrah_subject.adapters.kernel import ability_catalog
 from ghrah_subject.bootstrap.composition import compose_templates
 from ghrah_subject.entity.common import CallContext, SubjectError
 from ghrah_subject.serialization import encode
-from jsonschema import Draft202012Validator
 
 CTX = CallContext("observer", "/browser", "call", None)
 

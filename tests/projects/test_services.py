@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 import pytest
+
 from ghrah_subject.projects.commands import ProjectCommands
 from ghrah_subject.projects.models import Project
 from ghrah_subject.projects.ports import Decision

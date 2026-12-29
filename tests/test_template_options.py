@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from ghrah_kernel.kernel_client import CallResult
+
 from ghrah_subject.bootstrap.composition import compose_templates
 from ghrah_subject.bootstrap.provider_host import invoke_template
 from ghrah_subject.entity.common import CallContext, SubjectError

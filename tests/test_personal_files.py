@@ -102,13 +102,13 @@ async def test_personal_documents(tmp_path):
         await web.TCPSite(runner, "127.0.0.1", 0).start()
         manifest = edition(tmp_path, runner.addresses[0][1])
         database = tmp_path / "core/core.sqlite3"
-        req = dict(
-            chat_id="a" * 32,
-            client_request_id="initial",
-            mode="new",
-            endpoint="fixture-model",
-            text=PROMPT,
-        )
+        req = {
+            "chat_id": "a" * 32,
+            "client_request_id": "initial",
+            "mode": "new",
+            "endpoint": "fixture-model",
+            "text": PROMPT,
+        }
         chat = {"chat_id": req["chat_id"]}
         async with _edition(manifest, {}) as call:
             assert not (await call(LIST, {}))["items"]
@@ -140,7 +140,7 @@ async def test_personal_documents(tmp_path):
             )
             await _wait_delivery(database, change["delivery_id"], "paused")
             assert path.read_text() == DOC
-            scope = dict(project_id=ack["project_id"], room_id=ack["room_id"])
+            scope = {"project_id": ack["project_id"], "room_id": ack["room_id"]}
             turn = (await call("/api/project-room/transcript", scope))["turns"][-1]
             approval = turn["human_input"]
             await call(
@@ -156,7 +156,7 @@ async def test_personal_documents(tmp_path):
             await _wait_delivery(database, change["delivery_id"], "completed")
             assert "小王" in path.read_text()
             await call(FILES, original, expected_error="WORKSPACE_PLAN_CHANGED")
-            agent = dict(project_id=ack["project_id"], agent_id=turn["agent_id"])
+            agent = {"project_id": ack["project_id"], "agent_id": turn["agent_id"]}
             config = await call("project/workspace-agent-get", agent)
             assert not config["write_roots"] and not config["read_roots"]
             await call(
@@ -192,13 +192,13 @@ async def test_existing_chat_gets_files_without_recreating_assistant(tmp_path):
         enabled = manifest.read_text().replace(f'workspace_root = "{tmp_path}/workspace"\n', "")
         manifest.write_text(enabled.replace('"personal_chat_files",', ""))
         database = tmp_path / "core/core.sqlite3"
-        req = dict(
-            chat_id="c" * 32,
-            client_request_id="before",
-            mode="new",
-            endpoint="fixture-model",
-            text="你好",
-        )
+        req = {
+            "chat_id": "c" * 32,
+            "client_request_id": "before",
+            "mode": "new",
+            "endpoint": "fixture-model",
+            "text": "你好",
+        }
         async with _edition(manifest, {}) as call:
             first = await call(SEND, req)
             await _wait_delivery(database, first["delivery_id"], "completed")
@@ -211,7 +211,7 @@ async def test_existing_chat_gets_files_without_recreating_assistant(tmp_path):
             assert first["room_id"] == second["room_id"]
             await _wait_delivery(database, second["delivery_id"], "completed")
             assert observed.get("read", {}).get("content") == DOC, observed
-            scope = dict(project_id=second["project_id"], room_id=second["room_id"])
+            scope = {"project_id": second["project_id"], "room_id": second["room_id"]}
             one, two = (await call("/api/project-room/transcript", scope))["turns"]
             assert one["agent_id"] == two["agent_id"] and one["branch_id"] == two["branch_id"]
     finally:
@@ -279,7 +279,7 @@ async def test_files_without_import_and_rejected_overwrite(tmp_path):
                 ),
             )
             await _wait_delivery(database, change["delivery_id"], "paused")
-            scope = dict(project_id=ack["project_id"], room_id=ack["room_id"])
+            scope = {"project_id": ack["project_id"], "room_id": ack["room_id"]}
             turn = (await call("/api/project-room/transcript", scope))["turns"][-1]
             request = turn["human_input"]
             await call(

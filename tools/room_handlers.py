@@ -2,6 +2,9 @@
 
 from typing import Literal, get_type_hints
 
+from pydantic import TypeAdapter
+from room_chat_handlers import chat_handler
+
 from ghrah_subject.bootstrap.declarations import ROOM_ACTIONS
 from ghrah_subject.entity.common import CommandResult, QueryResult
 from ghrah_subject.entity.paging import PAGE_BYTES, PAGE_SIZE
@@ -17,8 +20,6 @@ from ghrah_subject.entity.room_dispatch import ChatResult
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import index_routes
 from ghrah_subject.routing.routes import ROUTES
-from pydantic import TypeAdapter
-from room_chat_handlers import chat_handler
 
 _ID = {"pattern": "^[0-9a-f]{32}$", "maxLength": 32}
 _SEMANTICS = {
@@ -54,9 +55,11 @@ def _schema(model: type, mode: Literal["validation", "serialization"]) -> dict:
             raise ValueError(f"Room 协议含内部字段 {sorted(internal)}")
         obj["additionalProperties"] = False
         for name, field in fields.items():
-            if name in {"project_id", "room_id", "agent_id", "default_branch_id"}:
-                field.update(_ID)
-            elif name in {"attachment_id", "upload_id", "upload_token"}:
+            if name in {"project_id", "room_id", "agent_id", "default_branch_id"} or name in {
+                "attachment_id",
+                "upload_id",
+                "upload_token",
+            }:
                 field.update(_ID)
             elif name == "offset":
                 field.update(minimum=0, maximum=MAX_BYTES - 1)
@@ -215,8 +218,10 @@ def handlers() -> dict[str, dict]:
                 "output": _history_schema(get_type_hints(route.output)["value"], "serialization"),
                 "constraints": [
                     "单室句柄可省略路径标识。游标和归档边界为十进制字符串，保留原页顺序。",
-                    "详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，"
-                    "非首块沿用原版本和字节偏移。",
+                    (
+                        "详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，"
+                        "非首块沿用原版本和字节偏移。"
+                    ),
                     "活动读取单独使用。after 传上次 revision，未变化时 text 为空，空版本要求撤回草稿。",
                     "草稿仅保留最近 8192 字节的可见正文，最终结果以历史为准。",
                     "查询不建立新的投递或轮次关联。",

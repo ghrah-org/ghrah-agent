@@ -35,7 +35,7 @@ def _record(
 
 
 def _delivery(sample: Sample) -> dict:
-    return dict(agent_id=sample.agent, branch_id=sample.branch, delivery_id="d" * 32)
+    return {"agent_id": sample.agent, "branch_id": sample.branch, "delivery_id": "d" * 32}
 
 
 def test_first_turn_lookup_on_read_only_connection(sample: Sample) -> None:

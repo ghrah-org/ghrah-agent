@@ -142,6 +142,7 @@ def test_project_agent_and_message_contracts_match_components_and_distributions(
     import tomllib
 
     from ghrah.project_runtime.core_management import SCHEMES as CORE_SCHEMES
+
     from ghrah_subject.__main__ import SCHEMES as SUBJECT_SCHEMES
 
     def load(path):
@@ -264,8 +265,10 @@ def test_template_member_options_contract_routes_and_grants_stay_aligned():
     for action in ("personal_chat_list", "personal_chat_send"):
         slug = action.replace("_", "-")
         assert routes[slug] == {
-            "method": "POST", "path": f"/api/subject/project/{slug}",
-            "action": action, "timeout_ms": 12000,
+            "method": "POST",
+            "path": f"/api/subject/project/{slug}",
+            "action": action,
+            "timeout_ms": 12000,
         }
         assert slug not in service["observer"]["project"]["routes"]
     assert routes["project-agent-create"] == {

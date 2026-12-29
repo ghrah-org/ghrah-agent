@@ -3,7 +3,11 @@
 import logging
 from dataclasses import asdict
 
-from ghrah.legacy.agents.service.model_tool_wire import call_wire, read_inputs, read_tools
+from ghrah.legacy.agents.service.model_tool_wire import (
+    call_wire,
+    read_inputs,
+    read_tools,
+)
 from ghrah.legacy.chat.actor import MAX_REPLY_BYTES, Message, ModelError, TextModel
 from ghrah.legacy.errors import CoreError
 from ghrah.legacy.validation import encoded_size

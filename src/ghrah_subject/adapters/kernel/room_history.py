@@ -22,7 +22,7 @@ from ...serialization import encode, project_fields
 
 def _page(request: RoomChatReadInputDTO, raw: dict) -> Transcript:
     if not isinstance(raw["turns"], list):
-        raise ValueError("轮次页无效")
+        raise TypeError("轮次页无效")
     turns = []
     for row in raw["turns"]:
         if (

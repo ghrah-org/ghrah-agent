@@ -2,10 +2,11 @@
 
 import pytest
 from creation_fixture import CreationFixture
+from template_fixture import TemplateFixture
+
 from ghrah_subject.agent_access import ProjectAgentAccess
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
-from template_fixture import TemplateFixture
 
 
 def test_active_agent_resolution_rechecks_membership_and_withdraws_exact_instance(tmp_path):

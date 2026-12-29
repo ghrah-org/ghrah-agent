@@ -5,7 +5,12 @@ import sqlite3
 from dataclasses import replace
 
 from ...entity.common import SubjectError
-from ...entity.template_config import TEMPLATE_FORMAT, CreateConfig, MemberSnapshot, TemplateDetail
+from ...entity.template_config import (
+    TEMPLATE_FORMAT,
+    CreateConfig,
+    MemberSnapshot,
+    TemplateDetail,
+)
 from ...serialization import encode, strict_decode, template_values
 from ...service.templates import rules
 

@@ -5,7 +5,13 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 from ...entity.common import CallContext
-from ...entity.creation import CommittedCreation, CoreReceipt, CreationState, Intent, StoredIntent
+from ...entity.creation import (
+    CommittedCreation,
+    CoreReceipt,
+    CreationState,
+    Intent,
+    StoredIntent,
+)
 from ...entity.project_agents import ProjectAgent
 from ...entity.template_config import TemplateDetail
 

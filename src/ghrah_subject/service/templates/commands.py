@@ -6,7 +6,12 @@ from dataclasses import dataclass, replace
 
 from ...entity.common import SubjectError
 from ...entity.persistence import CreationKey
-from ...entity.template_config import CreateConfig, TemplateDetail, TemplateWrite, UpdateConfig
+from ...entity.template_config import (
+    CreateConfig,
+    TemplateDetail,
+    TemplateWrite,
+    UpdateConfig,
+)
 from . import rules
 from .ports import TemplateWriter
 from .queries import check_ref

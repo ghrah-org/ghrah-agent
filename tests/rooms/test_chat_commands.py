@@ -7,8 +7,9 @@ import pytest
 import yaml
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.provider import ProviderFault
-from ghrah_subject.storage import open_database
 from jsonschema import Draft202012Validator
+
+from ghrah_subject.storage import open_database
 
 from .conftest import Sample
 from .host import BROWSER, SubjectHarness

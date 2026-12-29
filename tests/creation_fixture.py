@@ -28,15 +28,15 @@ class CreationFixture(AgentStore):
     ):
         request = decode(
             ProjectAgentCreateInputDTO,
-            dict(
-                request_id=request_id,
-                project_id=project_id,
-                template_id=template_id,
-                template_revision=template_revision,
-                name=name,
-                description=description,
-                abilities=abilities,
-            ),
+            {
+                "request_id": request_id,
+                "project_id": project_id,
+                "template_id": template_id,
+                "template_revision": template_revision,
+                "name": name,
+                "description": description,
+                "abilities": abilities,
+            },
         )
         accepted = self.creations.accept(principal, request)
         self.intents[accepted.intent.payload.request_id] = accepted.intent

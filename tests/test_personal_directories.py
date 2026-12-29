@@ -45,10 +45,10 @@ def model(observed):
             )
         if prompt.startswith("保存"):
             func = "write_file"
-            args = dict(file_path="清单.md", content=prompt, request_reason="保存清单")
+            args = {"file_path": "清单.md", "content": prompt, "request_reason": "保存清单"}
         else:
             func = "read_file"
-            args = dict(file_path=prompt if prompt.startswith("/") else "记录.md")
+            args = {"file_path": prompt if prompt.startswith("/") else "记录.md"}
         return _reply(calls=[_function("request", func, json.dumps(args))])
 
     return infer
@@ -64,7 +64,7 @@ async def test_separate_directories(tmp_path):
         await web.TCPSite(runner, "127.0.0.1", 0).start()
         manifest = setup_directories(tmp_path, runner.addresses[0][1])
         database = tmp_path / "core/core.sqlite3"
-        a, b = (dict(chat_id=letter * 32) for letter in "ab")
+        a, b = ({"chat_id": letter * 32} for letter in "ab")
         left, right = tmp_path / "资料甲", tmp_path / "资料乙"
 
         async def send(chat, prompt, revision=1, folder=None, state="completed"):
@@ -147,7 +147,7 @@ async def test_separate_directories(tmp_path):
             await call(SWITCH, dict(**b, expected_revision=2), expected_error="CHAT_BUSY")
             await call(SWITCH, dict(**b, revoke=True, expected_revision=2))
             assert (await call(WORKSPACES, b))["current"]["access"] == "off"
-            scope = dict(project_id=pending["project_id"], room_id=pending["room_id"])
+            scope = {"project_id": pending["project_id"], "room_id": pending["room_id"]}
             turn = (await call("/api/project-room/transcript", scope))["turns"][-1]
             approval = turn["human_input"]
             await call(
@@ -199,9 +199,7 @@ def test_v5_workspace_keeps_requests_and_independent_mount_revisions(tmp_path):
     with open_database(tmp_path / "project.sqlite3") as main:
         project = Projects(main).create("user", request_id="p", name="个人空间").value["project_id"]
         spaces = Workspaces(main)
-        docs = PersonalWorkspace(
-            main, spaces, tmp_path / "workspace", None, enabled=True
-        )
+        docs = PersonalWorkspace(main, spaces, tmp_path / "workspace", None, enabled=True)
         with spaces.open(project, writable=True) as db:
             docs._create(db, "a" * 32)
             db.execute("UPDATE mounts SET direct_create=0")

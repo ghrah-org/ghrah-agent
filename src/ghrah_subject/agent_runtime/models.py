@@ -23,10 +23,19 @@ from ghrah.legacy.agents.service.model_tool_wire import (
     tool_body,
 )
 from ghrah.legacy.chat.actor import Message, ModelError, TextModel
-from ghrah.project_runtime.endpoint_token_budget import FALLBACK_OUTPUT_TOKENS, EndpointTokenLimits
+from ghrah.project_runtime.endpoint_token_budget import (
+    FALLBACK_OUTPUT_TOKENS,
+    EndpointTokenLimits,
+)
 
 from .chat_stream import read_chat_stream
-from .endpoint_options import CHAT, MESSAGES, PREVIEW_FORMATS, RESPONSES, model_parameters
+from .endpoint_options import (
+    CHAT,
+    MESSAGES,
+    PREVIEW_FORMATS,
+    RESPONSES,
+    model_parameters,
+)
 from .model_assets import MAX_MODEL_ASSET_BYTES, ReadBlock, model_content
 from .model_receipts import EndpointReply, read_usage
 from .model_stream import Draft, current_draft

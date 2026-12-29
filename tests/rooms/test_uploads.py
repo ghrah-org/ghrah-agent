@@ -11,6 +11,8 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.adapters import temporary_uploads
 from ghrah_subject.adapters.temporary_uploads import TemporaryUpload
 from ghrah_subject.bootstrap.room_queries import room_queries
@@ -45,7 +47,6 @@ from ghrah_subject.entity.room_attachments import (
 from ghrah_subject.service.room_attachments.commands import RoomAttachmentCommands
 from ghrah_subject.service.room_attachments.queries import RoomAttachmentQueries
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
 
 from .conftest import Sample
 from .host import SubjectHarness
@@ -473,6 +474,7 @@ async def test_model_reads_scoped_blocks_with_independent_token(
     """模型步骤只把自己的租约交给读取端口。原室按附件号和偏移逐块读取。"""
     from ghrah.legacy.chat.actor import Message
     from ghrah.legacy.chat.content import ContentBlock
+
     from ghrah_subject.agent_runtime.model_assets import model_content
 
     from .test_contract_samples import ALL

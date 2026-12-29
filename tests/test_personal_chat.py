@@ -45,13 +45,13 @@ async def test_personal_chat_first_send(tmp_path):
             turn = await _wait_delivery(db, ack["delivery_id"])
             await _wait_state(db, turn, "completed")
 
-        first = dict(
-            chat_id="a" * 32,
-            client_request_id="first",
-            endpoint="fixture-model",
-            mode="new",
-            text="你好",
-        )
+        first = {
+            "chat_id": "a" * 32,
+            "client_request_id": "first",
+            "endpoint": "fixture-model",
+            "mode": "new",
+            "text": "你好",
+        }
         async with _edition(manifest, {}) as call:
             page = await call(LIST, {})
             assert not page["items"] and not page["attachments_enabled"]
@@ -76,7 +76,7 @@ async def test_personal_chat_first_send(tmp_path):
                 {**first, "text": "其他内容"},
                 expected_error="IDEMPOTENCY_CONFLICT",
             )
-            scope = dict(project_id=ack["project_id"], room_id=ack["room_id"])
+            scope = {"project_id": ack["project_id"], "room_id": ack["room_id"]}
             view = await call("/api/project-room/transcript", scope)
             assert view["turns"][0]["reply"]["text"] == "小九收到"
             (member,) = (await call("project/room-member-list", scope))["items"]
@@ -92,13 +92,13 @@ async def test_personal_chat_first_send(tmp_path):
             )
             second = await call(
                 SEND,
-                dict(
-                    chat_id="b" * 32,
-                    client_request_id="second",
-                    endpoint="future",
-                    mode="new",
-                    text="乙",
-                ),
+                {
+                    "chat_id": "b" * 32,
+                    "client_request_id": "second",
+                    "endpoint": "future",
+                    "mode": "new",
+                    "text": "乙",
+                },
             )
             await completed(second)
             assert second["project_id"] == ack["project_id"] and second["room_id"] != ack["room_id"]
@@ -123,7 +123,7 @@ async def test_personal_chat_first_send(tmp_path):
                 ("future", ["乙"]),
                 ("test-model", ["你好", "继续"]),
             ]
-            agent = dict(project_id=ack["project_id"], agent_id=member["agent_id"])
+            agent = {"project_id": ack["project_id"], "agent_id": member["agent_id"]}
             await call("project/project-agent-stop", agent)
             last = {**third, "client_request_id": "last"}
             await call(SEND, last, expected_error="START_REQUIRED")
@@ -184,13 +184,13 @@ async def test_personal_resume_after_each_creation_step(tmp_path):
         manifest = model_edition(tmp_path, runner.addresses[0][1])
         allow_personal(manifest)
         path = tmp_path / "subject/project.sqlite3"
-        first = dict(
-            chat_id="c" * 32,
-            client_request_id="resume",
-            mode="new",
-            endpoint="fixture-model",
-            text="请继续",
-        )
+        first = {
+            "chat_id": "c" * 32,
+            "client_request_id": "resume",
+            "mode": "new",
+            "endpoint": "fixture-model",
+            "text": "请继续",
+        }
         for table, field in [
             ("personal_assistant", "project_id"),
             ("personal_assistant", "template_id"),
@@ -254,16 +254,16 @@ async def test_personal_manage_and_switch(tmp_path):
         allow_personal(manifest)
         db = tmp_path / "core/core.sqlite3"
         async with _edition(manifest, {}) as call:
-            first = dict(
-                chat_id="d" * 32,
-                client_request_id="initial",
-                mode="new",
-                endpoint="fixture-model",
-                text="开始",
-            )
+            first = {
+                "chat_id": "d" * 32,
+                "client_request_id": "initial",
+                "mode": "new",
+                "endpoint": "fixture-model",
+                "text": "开始",
+            }
             ack = await call(SEND, first)
             await _wait_delivery(db, ack["delivery_id"], "completed")
-            scope = dict(project_id=ack["project_id"], room_id=ack["room_id"])
+            scope = {"project_id": ack["project_id"], "room_id": ack["room_id"]}
             (item,) = (await call(LIST, {}))["items"]
             revision = dict(**scope, expected_revision=item["revision"])
             renamed = await call("project/room-update", dict(**revision, name="新的名字"))

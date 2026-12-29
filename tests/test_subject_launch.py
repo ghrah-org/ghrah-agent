@@ -11,8 +11,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject.bootstrap.observer import publish_ui
-from ghrah_subject.config import DB_PATH, ENV_KEYS, INTENT_FILE, SubjectConfig, resolve_launch
+from ghrah_subject.config import (
+    DB_PATH,
+    ENV_KEYS,
+    INTENT_FILE,
+    SubjectConfig,
+    resolve_launch,
+)
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
 from ghrah_subject.workspace_store import FILE, open_workspace
@@ -138,9 +145,8 @@ def test_unknown_databases_and_invalid_roots(tmp_path):
 
 def test_second_writer_refused(tmp_path):
     path = tmp_path / "project.sqlite3"
-    with open_database(path):
-        with pytest.raises(ValueError, match="已有运行实例"), open_database(path):
-            pytest.fail("禁止第二个写者")
+    with open_database(path), pytest.raises(ValueError, match="已有运行实例"), open_database(path):
+        pytest.fail("禁止第二个写者")
 
 
 async def test_publisher_rejects_partial_receipt():

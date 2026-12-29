@@ -9,6 +9,9 @@ dependencies = [
 license = "Apache-2.0"
 license-files = ["LICENSES/*"]
 
+[tool.ruff]
+line-length = 100
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pytest
+
 from ghrah_subject.adapters.persistence.template_reader import SQLiteTemplateReader
 from ghrah_subject.entity import ProjectAgentCreateInputDTO
 from ghrah_subject.entity.common import SubjectError

@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 import yaml
 from ghrah_kernel.provider import ProviderFault
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.rooms import member_commands, room_commands
 from ghrah_subject.entity.common import CallContext, StorageError, SubjectError
 from ghrah_subject.entity.room_directory import RoomArchiveInputDTO
@@ -25,7 +27,6 @@ from ghrah_subject.entity.room_members import (
 )
 from ghrah_subject.service.room_members.commands import RoomMemberCommands
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
 
 from .conftest import Sample
 from .host import BROWSER, SubjectHarness
@@ -328,6 +329,7 @@ async def test_delivery_consumers_follow_branch_and_exit(sample: Sample) -> None
     from unittest.mock import Mock
 
     from ghrah.project_runtime.manager_contract import BRANCH_UPDATE
+
     from ghrah_subject.agent_manager import AgentManager
     from ghrah_subject.agent_manager_contract import TURN_RESUME
     from ghrah_subject.agent_messages import CORE_PRINCIPAL, AgentMessages

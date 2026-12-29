@@ -71,10 +71,10 @@ class KernelAbilities:
                 data = await session.read("catalog_list", query)
                 items, cursor = data["items"], data["next_cursor"]
                 if not isinstance(items, list):
-                    raise ValueError("成员列表无效")
+                    raise TypeError("成员列表无效")
                 for item in items:
                     if not isinstance(item, dict):
-                        raise ValueError("成员无效")
+                        raise TypeError("成员无效")
                     entries.append(
                         _CANDIDATE.validate_json(
                             json.dumps({"member_source": None, **item}, allow_nan=False),

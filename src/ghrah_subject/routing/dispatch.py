@@ -82,11 +82,10 @@ class Dispatcher:
             if route.facade not in facades:
                 raise ValueError(f"{action} 缺少门面装配")
             instance = facades[route.facade]
-            if instance is None:
-                continue
-            if not isinstance(instance, route.facade):
+            if isinstance(instance, route.facade):
+                handlers[action] = partial(route.handler, instance)
+            elif instance is not None:
                 raise ValueError(f"{action} 门面实例不匹配")
-            handlers[action] = partial(route.handler, instance)
         self._handlers = MappingProxyType(handlers)
 
     @property

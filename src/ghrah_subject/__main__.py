@@ -60,10 +60,10 @@ from .bootstrap.validation import (
 )
 from .config import resolve_launch
 from .entity.common import CallContext
-from .project_agents import BASE_BROWSER_ACTIONS, TURN_ADMISSION
-from .project_agents import USAGE as AGENT_USAGE
 from .personal_abilities import PersonalSkills
 from .personal_workspace import PersonalWorkspace
+from .project_agents import BASE_BROWSER_ACTIONS, TURN_ADMISSION
+from .project_agents import USAGE as AGENT_USAGE
 from .protocol import (
     ACTIONS,
     BROWSER,

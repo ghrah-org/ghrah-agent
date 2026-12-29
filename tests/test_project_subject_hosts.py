@@ -8,12 +8,13 @@ from dataclasses import asdict
 from pathlib import Path
 
 from aiohttp import web
-from ghrah_subject.linux_sandbox import backend_available
-from ghrah_subject.workspace_ability import READS, SHELL
 from project_execution_fixture import ROOT, change_member, model_edition
 from subject_notes_fixture import FIRST, SECOND
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _function, _reply
+
+from ghrah_subject.linux_sandbox import backend_available
+from ghrah_subject.workspace_ability import READS, SHELL
 
 _AGENT = "project/project-agent-"
 _READ = next(ref for ref in READS if ref.member == "read_file")

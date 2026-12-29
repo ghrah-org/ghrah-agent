@@ -51,7 +51,7 @@ def implements[F: Callable](action: Action) -> Callable[[F], F]:
     """标记门面所属动作以独立核对显式路由，不注册或发现处理器。"""
 
     def mark(method: F) -> F:
-        setattr(method, "__subject_action__", action)
+        method.__subject_action__ = action
         return method
 
     return mark

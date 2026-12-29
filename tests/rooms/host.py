@@ -31,6 +31,7 @@ from ghrah_kernel.integration.identity import (
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.protocol import ErrorRecord
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject import __main__ as entry
 from ghrah_subject.config import ENV_KEYS
 
@@ -168,14 +169,14 @@ class SubjectHarness:
             GrantLifetime("instance"),
             (rule,),
         )
-        config = dict(
-            service_id="subject",
-            administrator="admin",
-            identities=identities.to_dict(),
-            data_dir=str(self.sample.path.parent),
-            room_chat=chat and settings.get("room_chat", False),
-            template_management=settings.get("template_management", False),
-        )
+        config = {
+            "service_id": "subject",
+            "administrator": "admin",
+            "identities": identities.to_dict(),
+            "data_dir": str(self.sample.path.parent),
+            "room_chat": chat and settings.get("room_chat", False),
+            "template_management": settings.get("template_management", False),
+        }
         if not basic:
             config["agent_control"] = {"path": "unused", "token": "unused"}
         if managed:

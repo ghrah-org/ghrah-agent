@@ -9,14 +9,20 @@ import pytest
 from agentconf import AgentsConfig
 from aiohttp import web
 from ghrah.legacy.agents.entity.model_options import ModelOptions
-from ghrah_subject.agent_runtime.endpoint_options import CHAT, MESSAGES, RESPONSES, model_parameters
+from project_execution_fixture import model_edition
+from template_fixture import TemplateFixture
+from test_project_execution import _edition, _wait_delivery
+
+from ghrah_subject.agent_runtime.endpoint_options import (
+    CHAT,
+    MESSAGES,
+    RESPONSES,
+    model_parameters,
+)
 from ghrah_subject.agent_runtime.settings import ConfigurationError
 from ghrah_subject.bootstrap.composition import creation_registry
 from ghrah_subject.entity.common import SubjectError
 from ghrah_subject.serialization import encode
-from project_execution_fixture import model_edition
-from template_fixture import TemplateFixture
-from test_project_execution import _edition, _wait_delivery
 
 
 def _accept(creation, **patch):
@@ -219,12 +225,16 @@ async def test_selected_revision_reaches_managed_model(tmp_path, fmt, values, wi
             )
             old = await call("agent-templates/get", {"template_id": tid, "revision": 1})
             assert old["model"] == model and not old["is_latest"]
-            args = dict(
-                request_id="a", name="作者", template_id=tid, template_revision=1, project_id=pid
-            )
+            args = {
+                "request_id": "a",
+                "name": "作者",
+                "template_id": tid,
+                "template_revision": 1,
+                "project_id": pid,
+            }
             command = "project/project-agent-"
             agent = await call(command + "create", args)
-            scope = dict(project_id=pid, agent_id=agent["agent_id"])
+            scope = {"project_id": pid, "agent_id": agent["agent_id"]}
             expected = values.copy()
             if "max_tokens" in expected:
                 expected["max_output_tokens"] = expected.pop("max_tokens")
@@ -255,7 +265,7 @@ async def test_selected_revision_reaches_managed_model(tmp_path, fmt, values, wi
                 assert db.execute("SELECT payload FROM agent_creations").fetchall() == [(raw,)]
                 assert core.execute("SELECT count(*) FROM agent_creations").fetchone() == (1,)
             room = await call(
-                "project/room-create", dict(project_id=pid, name="室", request_id="r")
+                "project/room-create", {"project_id": pid, "name": "室", "request_id": "r"}
             )
             branch = await call(
                 command + "branch-create", dict(**scope, request_id="b", name="分支")

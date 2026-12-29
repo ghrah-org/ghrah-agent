@@ -8,6 +8,19 @@ path = [
     "uv-build-constraints.txt", "services/*.toml", "tools/**", "tests/**",
     "native/mxc-prototype/Cargo.toml", "native/mxc-prototype/Cargo.lock",
     "src/ghrah_subject/**", "protocol/subject/**", "web/prepare-package.mts",
+    # 管理页演示的设计说明与自产界面截图，沿用同目录演示页的许可和署名。
+    "web/demo/agent-management-demo-api-review.md",
+    "web/demo/agent-management-demo-design.md",
+    "web/demo/screenshots/01-overview.png",
+    "web/demo/screenshots/02-branches.png",
+    "web/demo/screenshots/03-abilities.png",
+    "web/demo/screenshots/04-permissions.png",
+    "web/demo/screenshots/05-settings.png",
+    "web/demo/screenshots/06-mobile-overview.png",
+    "web/demo/screenshots/07-mobile-drawer.png",
+    "web/demo/screenshots/08-mobile-blocked-overview.png",
+    "web/demo/screenshots/09-permissions-file-draft.png",
+    "web/demo/screenshots/10-permissions-workspace-attached.png",
     "web/*.json", "web/pnpm-lock.yaml", "web/ghrah/*.toml", "web/tests/**", "web/src/**.ts",
 ]
 precedence = "closest"

@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject.bootstrap import provider_host
 from ghrah_subject.bootstrap.rooms import dispatch_commands
 from ghrah_subject.entity.common import SubjectError

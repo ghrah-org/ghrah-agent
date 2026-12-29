@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.rooms import room_commands
 from ghrah_subject.entity.common import StorageError, SubjectError
 from ghrah_subject.entity.room_directory import (
@@ -20,7 +22,6 @@ from ghrah_subject.entity.room_directory import (
 from ghrah_subject.projects import Projects
 from ghrah_subject.service.room_directory.commands import RoomDirectoryCommands
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
 
 from .conftest import Sample
 from .host import SubjectHarness

@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 from ghrah_kernel.context import ProviderContext
-from ghrah_subject.projects import DEFAULT_ON_RESTART, RESTART_POLICIES, Projects, require_project
+
+from ghrah_subject.projects import (
+    DEFAULT_ON_RESTART,
+    RESTART_POLICIES,
+    Projects,
+    require_project,
+)
 from ghrah_subject.protocol import ProjectProtocol
 from ghrah_subject.storage import SubjectError, Write, open_database
 

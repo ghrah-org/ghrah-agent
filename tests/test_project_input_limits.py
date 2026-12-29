@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager, closing
 
 import pytest
 from aiohttp import web
-from ghrah_subject.storage import open_database
 from project_execution_fixture import change_member, model_edition
 from template_fixture import TemplateFixture
 from test_project_execution import _create_agent, _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _READ_REF, _function, _reply
+
+from ghrah_subject.storage import open_database
 
 _AGENT = "project/project-agent-"
 _SEND = "/api/project-room/messages"

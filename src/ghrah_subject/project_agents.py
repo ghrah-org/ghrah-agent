@@ -79,8 +79,8 @@ class AgentControl:
             async with asyncio.timeout(10):
                 reply = json.loads(await self._exchange(payload))
                 if not isinstance(reply, dict):
-                    raise ValueError("Init 管理回执须为对象")
-        except (ValueError, OSError, EOFError) as exc:
+                    raise TypeError("Init 管理回执须为对象")
+        except (TypeError, ValueError, OSError, EOFError) as exc:
             raise ProviderFault("AGENT_CONTROL_UNAVAILABLE", "Init 管理结果未确认") from exc
         if not reply.get("ok"):
             raise ProviderFault("AGENT_CONTROL_FAILED", reply["error"])
@@ -168,12 +168,12 @@ class ProjectAgents:
         page_args(cursor, limit, include_archived)
         if type(include_runtime) is not bool or (phase is not None and phase not in RUNTIME_PHASES):
             raise SubjectError("INVALID_ARGUMENT", "运行状态筛选参数无效")
-        filters = dict(
-            project_id=project_id,
-            query=query,
-            include_archived=include_archived,
-            archive_state=archive_state,
-        )
+        filters = {
+            "project_id": project_id,
+            "query": query,
+            "include_archived": include_archived,
+            "archive_state": archive_state,
+        }
         if phase is None:
             result = self._store.list(cursor=cursor, limit=limit, **filters)
             if include_runtime:

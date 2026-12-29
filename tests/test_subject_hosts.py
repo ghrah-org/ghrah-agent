@@ -14,12 +14,18 @@ from ghrah.legacy.errors import CoreError
 from ghrah.project_runtime.workspace_publication import TARGET, workspace_definitions
 from ghrah_kernel.context import ProviderContext
 from ghrah_kernel.integration.identity import Subject
-from ghrah_subject import __file__ as subject_file
-from ghrah_subject.ability_hosts import CONTRACT, REGISTRY, HostRegistration, SubjectHosts
-from ghrah_subject.workspace_ability import READS, SHELL
-from ghrah_subject.workspace_tools import workspace_hosts
 from subject_notes_fixture import FIRST, NotesHost
 from test_workspace_host import Kernel
+
+from ghrah_subject import __file__ as subject_file
+from ghrah_subject.ability_hosts import (
+    CONTRACT,
+    REGISTRY,
+    HostRegistration,
+    SubjectHosts,
+)
+from ghrah_subject.workspace_ability import READS, SHELL
+from ghrah_subject.workspace_tools import workspace_hosts
 
 _ROOT = Path(subject_file).parent / "ability_packages"
 _SOURCE = {

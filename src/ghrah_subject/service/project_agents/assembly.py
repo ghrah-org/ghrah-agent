@@ -4,11 +4,21 @@ import json
 import re
 from typing import Never
 
-from ...entity.agent_assembly import AbilityRef, CorePayload, CreationModelOptions, SelectedMember
+from ...entity.agent_assembly import (
+    AbilityRef,
+    CorePayload,
+    CreationModelOptions,
+    SelectedMember,
+)
 from ...entity.common import SubjectError
 from ...entity.creation import CreationInput
 from ...entity.project_agents import ProjectAgentCreateInputDTO
-from ...entity.template_config import Member, Persistence, TemplateDetail, ability_package
+from ...entity.template_config import (
+    Member,
+    Persistence,
+    TemplateDetail,
+    ability_package,
+)
 
 
 def exact(item: Member | SelectedMember | AbilityRef) -> AbilityRef:
