@@ -23,7 +23,10 @@ SPDX-FileCopyrightText = "2026 chenxya <chenxya@ghrah.org>"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["web/src/icons/manifest.json", "web/src/icons/project.svg"]
+path = [
+    "web/src/icons/manifest.json", "web/src/icons/project.svg",
+    "web/icon-archive/xiaojiu-indigo.svg", "web/icon-archive/xiaojiu-vermilion.svg",
+]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 chenxya <chenxya@ghrah.org>"
 SPDX-License-Identifier = "Apache-2.0"

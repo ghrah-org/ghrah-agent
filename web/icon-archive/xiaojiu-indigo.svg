@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="coat" x2=".45" y2="1">
+      <stop stop-color="#83d9ff"/>
+      <stop offset=".4" stop-color="#617eff"/>
+      <stop offset=".76" stop-color="#5043cb"/>
+      <stop offset="1" stop-color="#382a9b"/>
+    </linearGradient>
+    <linearGradient id="ear" x2=".1" y2="1">
+      <stop stop-color="#ffe1ca"/>
+      <stop offset="1" stop-color="#ff799b"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".2" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".75" stop-color="#fff6e9"/>
+      <stop offset="1" stop-color="#ffd9ca"/>
+    </linearGradient>
+    <linearGradient id="star" x2=".3" y2="1">
+      <stop stop-color="#fffed1"/>
+      <stop offset="1" stop-color="#ffc03c"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#coat)" d="M9 44C8 33 7 9 14 7Q20 5 37 19Q50 16 63 19Q80 5 86 7C93 9 92 33 91 44C107 78 77 93 50 93S-7 78 9 44"/>
+  <path fill="url(#ear)" d="M16 35Q14 14 19 16L30 23Q22 27 16 35M84 35Q86 14 81 16L70 23Q78 27 84 35"/>
+  <path fill="url(#face)" d="M10 61C21 57 20 43 33 43C41 43 44 52 50 52S59 43 67 43C80 43 79 57 90 61C89 79 66 88 50 88S11 79 10 61"/>
+  <path fill="url(#star)" d="M48 26Q50 21 52 26Q54 33 61 35Q65 37 61 39Q54 41 52 47Q50 52 48 47Q46 41 39 39Q35 37 39 35Q46 33 48 26"/>
+  <g fill="#26234f">
+    <rect x="28" y="54" width="9" height="14" rx="4.5"/>
+    <rect x="63" y="54" width="9" height="14" rx="4.5"/>
+    <path d="M45 69Q50 75 55 69" fill="none" stroke="#26234f" stroke-width="3.8" stroke-linecap="round"/>
+  </g>
+  <g fill="white">
+    <circle cx="31.5" cy="58" r="1.7"/>
+    <circle cx="66.5" cy="58" r="1.7"/>
+  </g>
+  <g fill="#ffa29a">
+    <ellipse cx="24" cy="70" rx="5" ry="3"/>
+    <ellipse cx="76" cy="70" rx="5" ry="3"/>
+  </g>
+</svg>
