@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from pathlib import Path
 
@@ -22,6 +22,24 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR", HERE / "target")).resolve()
 HELPER = TARGET / "debug" / ("ghrah-mxc-prototype.exe" if WINDOWS else "ghrah-mxc-prototype")
 COMMON = ("access", "streams", "tcp", "ipc", "replace", "tree", "timeout", "cancel")
 EXTRA = ("refuse", "pre-disconnect", "startup-stop", "disconnect", "helper-exit")
+LINUX_MXC = (
+    COMMON
+    + EXTRA
+    + (
+        "missing-filter",
+        "swap-work",
+        "swap-out",
+        "swap-bound",
+        "swap-back",
+        "bind-rename",
+        "bound-disconnect",
+        "bound-helper-exit",
+        "detached",
+        "detached-timeout",
+        "detached-cancel",
+        "detached-disconnect",
+    )
+)
 
 
 def _require(condition: bool, reason: str) -> None:
@@ -175,7 +193,11 @@ def _check_descendants(crash: bool) -> None:
         time.sleep(0.01)
 
 
-async def _mxc(root: Path, case: str) -> bool:
+async def _mxc(
+    root: Path,
+    case: str,
+    checkpoint: Callable[[str, int], Awaitable[None]] | None = None,
+) -> bool:
     scenario = {
         "replace": "access",
         "refuse": "access",
@@ -248,6 +270,8 @@ async def _mxc(root: Path, case: str) -> bool:
                 await proc.stdin.drain()
                 if case not in ("swap-work", "swap-out"):
                     _require(await event() == {"bound": True}, "未核对实际挂载")
+                    if checkpoint:
+                        await checkpoint("bound", proc.pid)
                     if case == "swap-back":
                         (root / "work/out").rename(root / "before")
                         (root / "before").rename(root / "work/out")
@@ -271,6 +295,8 @@ async def _mxc(root: Path, case: str) -> bool:
             "detached-disconnect",
         ):
             await _started(root)
+            if checkpoint:
+                await checkpoint("running", proc.pid)
         if case == "bind-rename":
             _replace(root)
         if case == "helper-exit":
@@ -339,12 +365,14 @@ async def _mxc(root: Path, case: str) -> bool:
             )
 
 
-async def _check(backend: str, case: str) -> None:
+async def _check(
+    backend: str, case: str, mxc: Callable[[Path, str], Awaitable[bool]] = _mxc
+) -> None:
     with _fixture(case) as root:
         if case == "missing-filter":
             (root / "filter.bpf").unlink()
         async with asyncio.timeout(18):
-            visible = await (_mxc if backend == "mxc" else _baseline)(root, case)
+            visible = await (mxc if backend == "mxc" else _baseline)(root, case)
         work = root / "work"
         _require(not (work / "forbidden").exists(), "父目录可写")
         if case == "access":
@@ -400,22 +428,7 @@ async def _main() -> int:
         if WINDOWS
         else {
             "baseline": COMMON,
-            "mxc": COMMON
-            + EXTRA
-            + (
-                "missing-filter",
-                "swap-work",
-                "swap-out",
-                "swap-bound",
-                "swap-back",
-                "bind-rename",
-                "bound-disconnect",
-                "bound-helper-exit",
-                "detached",
-                "detached-timeout",
-                "detached-cancel",
-                "detached-disconnect",
-            ),
+            "mxc": LINUX_MXC,
         }
     )
     for backend, scenarios in cases.items():
