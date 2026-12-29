@@ -246,6 +246,51 @@ export const styles = `
 }
 .subject-project .project-settings-details { display: grid; gap: var(--project-space-3); }
 .subject-project .project-settings-section { display: grid; gap: var(--project-space-4); justify-items: start; }
+.subject-project .project-settings-readonly {
+  margin: 0;
+  padding: var(--project-space-3);
+  border: var(--project-border-width) solid var(--project-border);
+  border-radius: var(--project-radius-md, 0.5rem);
+  background: var(--project-hover);
+  color: var(--project-muted);
+}
+.subject-project .project-members-section { justify-items: stretch; }
+.subject-project .project-members-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--project-space-2);
+}
+.subject-project .project-members-header h3 { margin: 0; font-size: var(--ghrah-ui-font-size-section-title, 1rem); }
+.subject-project .project-members-count,
+.subject-project .project-members-username,
+.subject-project .project-members-empty {
+  color: var(--project-muted);
+  font-size: var(--project-font-size-secondary);
+}
+.subject-project .project-members-list {
+  display: grid;
+  gap: var(--project-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.subject-project .project-members-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--project-space-2) var(--project-space-3);
+  padding: var(--project-space-2) var(--project-space-3);
+  border: var(--project-border-width) solid var(--project-border);
+  border-radius: var(--project-radius-md, 0.5rem);
+}
+.subject-project .project-members-identity,
+.subject-project .project-members-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--project-space-2);
+}
 .subject-project .project-danger-zone {
   display: grid;
   gap: var(--project-space-3);
@@ -1113,7 +1158,6 @@ export const styles = `
 .subject-project .project-panel[aria-label="Room 管理"] .room-editor:has(> p) > button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--project-highlight) 10%, transparent);
 }
-
 .subject-project[data-borrowed] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .subject-project[data-borrowed] > :is(.project-rail, .project-navigation, .project-profile),
 .subject-project[data-borrowed] .project-workspace-bar { display: none; }

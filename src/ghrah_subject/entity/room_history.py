@@ -136,6 +136,14 @@ class Reply:
 
 
 @dataclass(frozen=True, slots=True)
+class GenerationPreview:
+    seq: int
+    text: str
+    reasoning: str = ""
+    tool_names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class TurnStatus:
     turn_id: str | None
     delivery_id: str
@@ -186,6 +194,7 @@ class HistoryTurn(TurnData):
     human_input: Ask | WriteApproval | ShellApproval | OperationApproval | None = field(
         default=None, metadata={"omit_none": True}
     )
+    preview: GenerationPreview | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True, slots=True)

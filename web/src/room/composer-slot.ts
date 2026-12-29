@@ -22,10 +22,17 @@ export interface ProjectRoomScope extends ProjectRoomAddress {
   openDetails?(): void;
 }
 
+export interface DraftPrefill {
+  readonly token: number;
+  readonly text: string;
+  readonly agentId?: string;
+}
+
 export interface ProjectComposerScope extends ProjectRoomAddress {
   readonly attachmentsEnabled?: boolean;
   readonly memberRevision?: number;
   readonly readOnly: boolean;
   readonly seenRequestIds: ReadonlySet<string>;
+  readonly prefill?: DraftPrefill | null;
   refresh(): Promise<void>;
 }

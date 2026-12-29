@@ -26,6 +26,7 @@ actions = [
     "template_create", "template_update", "template_archive", "template_endpoints",
     "template_member_options",
     "workspace_agent_get", "workspace_agent_configure",
+    "workspace_browse", "workspace_file_preview",
     "project_agent_list", "project_agent_create", "project_agent_get", "project_agent_update",
     "project_agent_archive", "project_agent_configure", "project_agent_start", "project_agent_stop",
     "project_agent_delete",
@@ -50,6 +51,7 @@ actions = [
     "instance_storage_read",
     "appearance_read", "appearance_save", "appearance_image_read", "appearance_upload_begin",
     "appearance_upload_append", "appearance_upload_finish", "appearance_upload_abort",
+    "project_member_list", "project_member_add", "project_member_remove",
 ]
 
 [providers.subject.schemes.lifecycle]

@@ -6,6 +6,7 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from uuid import uuid4
 
+from .projects import project_queries
 from .storage import SubjectError, Write, once, transaction
 from .validation import (
     PAGE_SIZE,
@@ -18,6 +19,7 @@ from .validation import (
     text,
 )
 from .workspace_store import (
+    FILE,
     bump_revision,
     current_revision,
     directory_id,
@@ -48,6 +50,7 @@ class Workspaces:
         if not isinstance(protected, list) or any(not isinstance(root, str) for root in protected):
             raise ValueError("workspace_protected_roots 必须是目录列表")
         self._db = db
+        self._projects = project_queries(db)
         self._project_data_root = project_data_root or project_data_base(db)
         database = Path(db.execute("PRAGMA database_list").fetchone()["file"])
         self.protected = (
@@ -155,6 +158,42 @@ class Workspaces:
         """读取一条项目挂载和用于条件写的项目挂载修订。"""
         with self.open(project_id) as db:
             return self._view(project_id, self._require(db, workspace_id), current_revision(db))
+
+    def resolve_mount(
+        self, project_id: str, workspace_id: str
+    ) -> tuple[str, Path, tuple[Path, ...]]:
+        """校验项目挂载可用并返回名称、规范根目录及需排除的受保护或他项目路径。"""
+        with self.open(project_id) as db:
+            row = self._require(db, workspace_id)
+            if not self.available(row["path"]):
+                raise SubjectError("WORKSPACE_UNAVAILABLE", "该 Workspace 目录当前不可用")
+            root = Path(row["path"])
+            mounts = {
+                Path(item["path"])
+                for item in db.execute("SELECT path FROM mounts")
+                if self.available(item["path"])
+            }
+            excluded = (*self.protected, *self.private_paths(project_id, mounts))
+            return str(row["name"]), root, excluded
+
+    def private_paths(self, project_id: str, mounted: set[Path]) -> tuple[Path, ...]:
+        """收集其他项目独占的目录，防止宽挂载间接暴露其子目录。"""
+        private = set()
+        for other in self._projects.other_ids(project_id):
+            if (self._project_data_root / other / FILE).exists():
+                with self.open(other) as db:
+                    private.update(
+                        Path(row["path"]) for row in db.execute("SELECT path FROM mounts")
+                    )
+            else:
+                rows = self._db.execute(
+                    """SELECT w.path FROM workspaces w
+                    JOIN project_workspaces m USING (workspace_id)
+                    WHERE m.project_id = ?""",
+                    (other,),
+                )
+                private.update(Path(row["path"]) for row in rows)
+        return tuple(sorted(private - mounted))
 
     @staticmethod
     def _forget_roots(db: sqlite3.Connection, root: Path) -> None:

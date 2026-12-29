@@ -22,7 +22,7 @@ from ghrah_kernel.context import ProviderContext
 from ghrah_kernel.kernel_client import KernelClient
 from ghrah_kernel.provider import ProviderResult
 
-from . import agent_messages, appearance
+from . import agent_messages, appearance, project_members, workspace_preview
 from .agent_access import ProjectAgentAccess
 from .agent_deletion import DELETE, AgentDeletions
 from .agent_manager_contract import (
@@ -80,6 +80,7 @@ SCOPES = (
             "project_update",
             "project_archive",
             "project_restore",
+            *project_members.ACTIONS,
             agent_messages.SEND,
             agent_messages.GET,
         ),
@@ -97,7 +98,7 @@ SCOPES = (
     (PROJECT + r"/workspaces", ("workspace_list", "workspace_attach", "workspace_set_default")),
     (
         PROJECT + rf"/workspaces/(?P<workspace_id>{PATH_ID})",
-        ("workspace_get", "workspace_update", "workspace_detach"),
+        ("workspace_get", "workspace_update", "workspace_detach", *workspace_preview.ACTIONS),
     ),
 )
 ACTIONS = tuple(
@@ -111,6 +112,8 @@ ACTIONS = tuple(
         *CHAT_ACTIONS,
         *agent_messages.ACTIONS,
         room_attachments.READ,
+        *workspace_preview.ACTIONS,
+        *project_members.ACTIONS,
     )
 )
 SCOPES += (
@@ -175,6 +178,8 @@ def _resource(path: str) -> tuple[dict[str, str], tuple[str, ...]]:
             *room_attachments.ACTIONS,
             *appearance.ACTIONS,
             *WORKSPACE_CONFIG,
+            *workspace_preview.ACTIONS,
+            *project_members.ACTIONS,
             *CHAT_ACTIONS,
         )
     for pattern, actions in SCOPES:
@@ -209,11 +214,13 @@ class ProjectProtocol:
             raise ValueError("project_agent_create 缺少受管创建服务")
         self._admission = asyncio.Lock()
         self._projects = Projects(db)
+        self.members = project_members.ProjectMembers(db)
         queries = queries or room_queries(db)
         self._directory = queries.directory
         self.attachments = uploads or attachment_commands(db, data_dir)
         self.appearance = appearance.Appearance(db)
         self.workspaces = Workspaces(db, protected, project_data_root=project_data_root)
+        self._workspace_preview = workspace_preview.WorkspacePreview(self.workspaces)
         runs = WorkspaceRuns(self.workspaces, can_attach=can_attach)
         effects = WorkspaceEffects(runs, shell_timeout)
         self.workspace_effects = effects
@@ -222,6 +229,7 @@ class ProjectProtocol:
         self.agent_access = ProjectAgentAccess(self._agents)
         groups = [
             ("Appearance", self.appearance.handlers().items()),
+            ("ProjectMembers", self.members.handlers().items()),
             ("Projects", self._projects.handlers().items()),
             (
                 "Workspaces",
@@ -232,6 +240,8 @@ class ProjectProtocol:
                     ("workspace_update", self.workspaces.update),
                     ("workspace_set_default", self.workspaces.set_default),
                     ("workspace_detach", self.workspaces.detach),
+                    (workspace_preview.BROWSE, self._workspace_preview.browse),
+                    (workspace_preview.PREVIEW, self._workspace_preview.preview),
                     ("workspace_agent_get", runs.get),
                     ("workspace_agent_configure", runs.configure),
                 ),
@@ -327,9 +337,15 @@ class ProjectProtocol:
         return scope
 
     async def invoke(
-        self, path: str, context: ProviderContext, action: str, arguments: dict
+        self,
+        path: str,
+        context: ProviderContext,
+        action: str,
+        arguments: dict,
+        *,
+        actor: dict | None = None,
     ) -> dict | Write | ProviderResult:
-        """按资源句柄限定输入并交给对应领域服务。"""
+        """按资源句柄限定输入、校验用户项目权限并交给对应领域服务。"""
         scope, actions = _resource(path)
         if action not in actions or not self._enabled(action):
             raise SubjectError("ACCESS_DENIED", "动作不属于此管理资源")
@@ -342,14 +358,39 @@ class ProjectProtocol:
         parameters = {**arguments, **scope}
         if action in ADMISSION_WRITES:
             async with self._admission:
-                return await self._dispatch(path, context, action, parameters)
-        return await self._dispatch(path, context, action, parameters)
+                return await self._dispatch(path, context, action, parameters, actor=actor)
+        return await self._dispatch(path, context, action, parameters, actor=actor)
 
     async def _dispatch(
-        self, path: str, context: ProviderContext, action: str, parameters: dict
+        self,
+        path: str,
+        context: ProviderContext,
+        action: str,
+        parameters: dict,
+        *,
+        actor: dict | None = None,
     ) -> dict | Write | ProviderResult:
+        effective_principal = (
+            f"{context.principal}:user:{actor['user_id']}"
+            if actor is not None
+            else context.principal
+        )
+        member_role = None
+        if actor is not None:
+            if action == "project_list":
+                self.members.claim_legacy_projects(actor)
+                return self._projects.list_for_user(actor["user_id"], **parameters)
+            if action == "project_create":
+                return self._projects.create_for_user(effective_principal, actor, **parameters)
+            target_project_id = self._actor_project_id(action, parameters)
+            if target_project_id is not None:
+                member_role = self.members.require_access(
+                    target_project_id,
+                    actor,
+                    owner_only=action in project_members.OWNER_ACTIONS,
+                )
         if action in self._dispatcher.routes:
-            ctx = CallContext(context.principal, path, context.invocation_id, context.deadline)
+            ctx = CallContext(effective_principal, path, context.invocation_id, context.deadline)
             return await invoke_project(self._dispatcher, ctx, action, parameters)
         if action == TURN_ADMISSION:
             if context.principal != agent_messages.CORE_PRINCIPAL:
@@ -362,7 +403,7 @@ class ProjectProtocol:
             parameters["project_id"] = instance.project_id
         handler, handler_signature = self._handlers[action]
         positional = (
-            (context.principal,)
+            (effective_principal,)
             if action in REQUEST_ACTIONS
             else (context,)
             if action in agent_messages.ACTIONS
@@ -380,9 +421,27 @@ class ProjectProtocol:
             else:
                 self._agents.require_not_retired(parameters["agent_id"])
         result = handler(*positional, **parameters)
-        if isawaitable(result):
-            return await result
-        return result
+        outcome = await result if isawaitable(result) else result
+        if member_role is not None and action in (
+            "project_get",
+            "project_update",
+            "project_archive",
+            "project_restore",
+        ):
+            if isinstance(outcome, Write):
+                return Write({**outcome.value, "member_role": member_role}, outcome.changed)
+            if isinstance(outcome, dict):
+                return {**outcome, "member_role": member_role}
+        return outcome
+
+    def _actor_project_id(self, action: str, parameters: dict) -> str | None:
+        if "project_id" in parameters:
+            return parameters["project_id"]
+        if action == room_attachments.BEGIN:
+            return self.attachments.project_for_upload(parameters["upload_token"])
+        if action in (room_attachments.APPEND, room_attachments.FINISH, room_attachments.ABORT):
+            return self.attachments.project_for_upload(parameters["upload_id"])
+        return None
 
     async def recover(self) -> None:
         """与正常写动作串行恢复 Agent 删除。"""

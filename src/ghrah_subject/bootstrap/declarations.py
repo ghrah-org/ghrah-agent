@@ -5,7 +5,7 @@ from ghrah.project_runtime.manager_contract import (
     BRANCH_CONFIGURE,
 )
 
-from .. import agent_messages, appearance, storage_settings
+from .. import agent_messages, appearance, project_members, storage_settings, workspace_preview
 from ..ability_choices import ACTION as ABILITY_CHOICES
 from ..ability_hosts import PUBLISH as PUBLISH_TOOLS
 from ..ability_hosts import SCHEME as HOST_SCHEME
@@ -38,6 +38,7 @@ SCHEMES = [
             ABILITY_CHOICES,
             *TEMPLATE_ACTIONS,
             *WORKSPACE_CONFIG,
+            *workspace_preview.ACTIONS,
             *PROJECT_AGENT_ACTIONS,
             *ROOM_MEMBER_ACTIONS,
             *room_chat.ACTIONS,
@@ -45,6 +46,7 @@ SCHEMES = [
             *room_attachments.ACTIONS,
             storage_settings.ACTION,
             *appearance.ACTIONS,
+            *project_members.ACTIONS,
         ],
     },
     {"name": "agent-templates", "contract": TEMPLATE_CONTRACT, "actions": list(TEMPLATE_ACTIONS)},

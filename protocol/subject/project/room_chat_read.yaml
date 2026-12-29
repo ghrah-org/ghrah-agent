@@ -260,11 +260,31 @@ output:
           - {type: 'null'}
           default: null
           title: Human Input
+        preview:
+          anyOf:
+          - {$ref: '#/$defs/GenerationPreview'}
+          - {type: 'null'}
+          default: null
+          title: Preview
       required: [turn_id, delivery_id, agent_id, branch_id, instance_id, generation, purpose, target_turn_id,
         iteration, position, state, pause_mode, error, sequence, message_id, client_request_id, text,
         submitted_at, started_at, finished_at, reply, sender_branch_id, sender_turn_id, blocks, room_id,
         agent_name]
       title: HistoryTurn
+      type: object
+      additionalProperties: false
+    GenerationPreview:
+      properties:
+        seq: {title: Seq, type: integer, minimum: 0}
+        text: {title: Text, type: string}
+        reasoning: {default: '', title: Reasoning, type: string}
+        tool_names:
+          default: []
+          items: {type: string}
+          title: Tool Names
+          type: array
+      required: [seq, text]
+      title: GenerationPreview
       type: object
       additionalProperties: false
     OperationApproval:

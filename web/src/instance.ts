@@ -1,6 +1,6 @@
 import type { ObserverConnectionState, ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
-import { Comment, Teleport, defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId } from "vue";
+import { Comment, Teleport, computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import type { InstanceScope, InstanceSettingsScope, SettingsRoute } from "./settings-contract.ts";
 import { instanceStyles } from "./instance-styles.ts";
 
@@ -34,6 +34,7 @@ export default defineComponent({
     const settingsOpen = ref(false);
     const settingsRoute = ref<SettingsRoute | null>(null);
     const availableRoutes = ref<readonly SettingsRoute[]>([]);
+    const hasSettingsSlot = ref(false);
     const control = ref<HTMLElement | null>(null);
     const menu = ref<HTMLElement | null>(null);
     const nameButton = ref<HTMLButtonElement | null>(null);
@@ -41,7 +42,25 @@ export default defineComponent({
     const action = ref<HTMLButtonElement | null>(null);
     const id = useId();
     let trigger: HTMLElement | null = null;
+    let settingsClose: (() => void) | null = null;
     let unsubscribe: (() => void) | undefined;
+
+    const exposedRoutes = computed<readonly SettingsRoute[]>(() =>
+      hasSettingsSlot.value ? availableRoutes.value : []);
+
+    function openSettings(route: SettingsRoute, onClose?: () => void) {
+      if (!exposedRoutes.value.includes(route)) return false;
+      popover.value = null;
+      settingsClose = onClose ?? null;
+      settingsRoute.value = route;
+      settingsOpen.value = true;
+      return true;
+    }
+
+    watch([() => props.scope?.setSettingsAccess, exposedRoutes], ([setter, routes], [previous]) => {
+      if (previous && previous !== setter) previous(null);
+      setter?.({ available: routes, open: openSettings });
+    }, { immediate: true });
 
     function close(restoreFocus = false) {
       popover.value = null;
@@ -60,6 +79,7 @@ export default defineComponent({
     onUnmounted(() => {
       unsubscribe?.();
       document.removeEventListener("pointerdown", outside);
+      props.scope?.setSettingsAccess?.(null);
     });
 
     function menuItems() {
@@ -127,13 +147,20 @@ export default defineComponent({
         appearance: props.scope?.appearance,
         close() {
           settingsOpen.value = false;
-          const last = trigger;
-          void nextTick(() => last?.focus());
+          const done = settingsClose;
+          settingsClose = null;
+          if (done) {
+            void nextTick(done);
+          } else {
+            const last = trigger;
+            void nextTick(() => last?.focus());
+          }
         },
         setAvailable(routes) { availableRoutes.value = routes; },
       };
       const view = slots.settings?.(settings);
       const hasSettings = view?.some((node) => node.type !== Comment) ?? false;
+      if (hasSettingsSlot.value !== hasSettings) hasSettingsSlot.value = hasSettings;
       const entries = [
         { slot: "user", label: "用户设置", glyph: "◉", enabled: true },
         { slot: "agent-templates", label: "Agent 模板设置", glyph: "◆",
@@ -197,6 +224,7 @@ export default defineComponent({
                 onClick: () => {
                   if (slot === "user") editName();
                   else {
+                    settingsClose = null;
                     settingsRoute.value = slot === "system" ? null : slot;
                     settingsOpen.value = true;
                     close();

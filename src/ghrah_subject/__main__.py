@@ -6,6 +6,7 @@ import os
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import ExitStack
+from dataclasses import replace
 
 from ghrah.legacy.errors import CoreError
 from ghrah.project_runtime.manager_contract import (
@@ -25,7 +26,7 @@ from ghrah_kernel.provider import (
 )
 from ghrah_kernel.worker import connect_worker
 
-from . import agent_messages, storage_settings
+from . import agent_messages, project_members, storage_settings, workspace_preview
 from .ability_choices import ACTION as ABILITY_CHOICES
 from .ability_choices import RESOURCE as ABILITY_RESOURCE
 from .ability_choices import read_choices
@@ -154,6 +155,12 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
             if workspace_write in observer_actions:
                 browser_actions.append(workspace_write)
                 workspace_access = "write"
+        workspace_preview_enabled = set(workspace_preview.ACTIONS) <= set(observer_actions)
+        if workspace_preview_enabled:
+            browser_actions.extend(workspace_preview.ACTIONS)
+        project_members_enabled = set(project_members.ACTIONS) <= set(observer_actions)
+        if project_members_enabled:
+            browser_actions.extend(project_members.ACTIONS)
         rooms = room_browser(config, observer_actions)
         instance_storage = config.get("instance_storage", {})
 
@@ -399,6 +406,14 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                         "ACCESS_DENIED", "浏览器入口仅供 Observer", effect="NO_EFFECT"
                     )
                 try:
+                    actor, arguments = project_members.extract_actor(
+                        arguments,
+                        allow=context.provider_object_id == BROWSER
+                        and context.principal == observer_principal,
+                    )
+                except SubjectError as exc:
+                    raise ProviderFault(exc.code, str(exc), effect="NO_EFFECT") from exc
+                try:
                     allowed = identities.grant(context.principal, "system", service)[
                         "allowed_actions"
                     ]
@@ -447,6 +462,8 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                             observer_principal,
                             template_routes,
                         )
+                        if actor is not None:
+                            ctx = replace(ctx, principal=f"{ctx.principal}:user:{actor['user_id']}")
                         return await invoke_template(dispatcher, ctx, action, arguments)
                     else:
                         result = await protocol.invoke(
@@ -454,6 +471,7 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                             context,
                             action,
                             arguments,
+                            actor=actor,
                         )
                 except WorkspacePathError as exc:
                     code = (
@@ -474,18 +492,28 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                     return ProviderResult(
                         result.value, "EFFECT_OCCURRED" if result.changed else "NO_EFFECT"
                     )
-                if action == "project_get" and agent_routes:
-                    result = {
-                        **result,
-                        "agent_management": True,
-                        "agent_delete": DELETE in observer_actions,
-                        "agent_workspace": workspace_access,
-                        "agent_usage": usage_enabled,
-                        **manager_flags,
-                        "room_chat": rooms.chat,
-                        "room_default_branch_write": rooms.set_default,
-                        "room_history_archive": rooms.archive_history,
-                    }
+                if action == "project_get":
+                    extras: dict = {}
+                    if agent_routes:
+                        extras.update(
+                            {
+                                "agent_management": True,
+                                "agent_delete": DELETE in observer_actions,
+                                "agent_workspace": workspace_access,
+                                "workspace_preview": workspace_preview_enabled,
+                                "agent_usage": usage_enabled,
+                                **manager_flags,
+                                "room_chat": rooms.chat,
+                                "room_default_branch_write": rooms.set_default,
+                                "room_history_archive": rooms.archive_history,
+                            }
+                        )
+                    elif workspace_preview_enabled:
+                        extras["workspace_preview"] = True
+                    if project_members_enabled:
+                        extras["project_members"] = True
+                    if extras:
+                        result = {**result, **extras}
                 return ProviderResult(result, "NO_EFFECT")
 
             def download(context: ProviderContext, action: str, arguments: dict) -> DownloadSource:

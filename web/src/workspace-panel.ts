@@ -1,7 +1,8 @@
 import type { PropType } from "vue";
-import { defineComponent, h, onMounted, ref } from "vue";
+import { defineComponent, h, onMounted, ref, watch } from "vue";
 import type { ManagementApi } from "./api.ts";
 import { fieldValue, more, notice, submit, useCommands, usePage } from "./controls.ts";
+import { WorkspaceBrowser } from "./workspace-browser.ts";
 
 const FOLDER = "M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2l1.8 2h8A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-10Z";
 
@@ -88,12 +89,19 @@ export const WorkspacePanel = defineComponent({
     api: { type: Object as PropType<ManagementApi>, required: true },
     projectId: { type: String, required: true },
     archived: { type: Boolean, required: true },
+    previewEnabled: Boolean,
   },
   setup(props) {
+    const browsingId = ref<string | null>(null);
     const list = usePage((cursor, signal) => props.api.workspaces(props.projectId, cursor, signal));
     const command = useCommands(props.api, () => list.read());
     const attach = useWorkspaceAttach(command);
     onMounted(() => { void list.read(); });
+    watch(() => list.data.value.items, (items) => {
+      if (browsingId.value && !items.some((item) => item.workspace_id === browsingId.value && item.available)) {
+        browsingId.value = null;
+      }
+    });
 
     return () => {
       const { items, revision, next } = list.data.value;
@@ -101,6 +109,9 @@ export const WorkspacePanel = defineComponent({
       const key = { project_id: props.projectId, expected_revision: revision };
       const empty = !items.length && !list.loading.value && !list.error.value;
       const count = `${items.length}${next === null ? "" : "+"}`;
+      const browsingWorkspace = props.previewEnabled && browsingId.value
+        ? items.find((item) => item.workspace_id === browsingId.value && item.available) ?? null
+        : null;
       return h("section", { class: "project-panel workspace-panel", "aria-label": "Workspace 管理" }, [
         h("header", { class: "ws-page-head" }, [
           h("div", { class: "ws-page-heading" }, [
@@ -135,6 +146,13 @@ export const WorkspacePanel = defineComponent({
                   !workspace.available && h("span", { class: "ws-badge ws-badge-danger" }, "目录不可用"),
                 ]),
                 h("p", { class: "ws-path" }, [folderMark(11), h("span", workspace.path)]),
+                props.previewEnabled && workspace.available && h("button", {
+                  class: "ws-btn ws-btn-sm ws-card-browse", type: "button",
+                  "aria-pressed": browsingId.value === workspace.workspace_id,
+                  onClick: () => {
+                    browsingId.value = browsingId.value === workspace.workspace_id ? null : workspace.workspace_id;
+                  },
+                }, browsingId.value === workspace.workspace_id ? "收起文件" : "浏览文件"),
               ]),
               writable && h("div", { class: "ws-actions" }, [
                 h("form", {
@@ -208,6 +226,12 @@ export const WorkspacePanel = defineComponent({
         next !== null && h("div", { class: "ws-more" }, [
           more(true, list.loading.value, () => list.read(true)),
         ]),
+        browsingWorkspace && h(WorkspaceBrowser, {
+          api: props.api,
+          projectId: props.projectId,
+          workspace: browsingWorkspace,
+          onClose: () => { browsingId.value = null; },
+        }),
       ]);
     };
   },

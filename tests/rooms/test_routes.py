@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject import protocol
 from ghrah_subject.bootstrap.composition import compose_templates
 from ghrah_subject.bootstrap.publication import check_profiles
@@ -360,7 +361,7 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
                 *UPLOAD.values(),
             }
     legacy = validation.legacy_actions(old, agent_enabled=False)
-    assert len(legacy) == 68
+    assert len(legacy) == 73
     assert not set(Action).intersection(legacy)
 
     def check(old):
@@ -410,7 +411,7 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
     declared = {name for spec in schemes.values() for name in spec["actions"]}
     # 受管清单把传统生命周期入口 publish 发布为 publish_ui。
     assert "publish_ui" in declared and "publish" not in declared
-    assert len(declared) == 98
+    assert len(declared) == 103
     assert declared - set(expected) == (set(legacy) - {"publish"}) | {"publish_ui"}
     for action in (*expected, *legacy):
         with pytest.raises(ValueError, match=action):

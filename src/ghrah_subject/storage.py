@@ -170,6 +170,19 @@ CREATE TABLE instance_appearance (
 INSERT INTO instance_appearance (singleton) VALUES (1);
 """
 
+PROJECT_MEMBERS_SCHEMA = """
+CREATE TABLE project_members (
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX project_members_by_user ON project_members (user_id, project_id);
+"""
+
 
 @contextmanager
 def open_database(path: Path) -> Iterator[sqlite3.Connection]:
@@ -192,8 +205,18 @@ def open_database(path: Path) -> Iterator[sqlite3.Connection]:
                 db.executescript(
                     f"BEGIN IMMEDIATE; {SCHEMA} {TEMPLATE_SCHEMA} {AGENT_SCHEMA} "
                     f"{ROOM_MEMBERS_SCHEMA} {ROOM_ATTACHMENTS_SCHEMA} {PROJECT_RECOVERY_UPGRADE} "
-                    f"{AGENT_DELETION_UPGRADE} {APPEARANCE_UPGRADE} "
+                    f"{AGENT_DELETION_UPGRADE} {APPEARANCE_UPGRADE} {PROJECT_MEMBERS_SCHEMA} "
                     f"PRAGMA application_id = {APPLICATION_ID}; "
+                    f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+                )
+            elif (owner, version) == (APPLICATION_ID, 14) and db.execute(
+                """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type = 'table' AND name IN ('projects', 'instance_appearance')
+                """
+            ).fetchone()[0] == 2:
+                db.executescript(
+                    f"BEGIN IMMEDIATE; {PROJECT_MEMBERS_SCHEMA} "
                     f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
                 )
             elif (owner, version) != (APPLICATION_ID, SCHEMA_VERSION):

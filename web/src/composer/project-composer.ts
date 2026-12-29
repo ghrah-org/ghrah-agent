@@ -1,10 +1,11 @@
+import { sendMessage } from "./send.ts";
 import type { RoomBlock } from "../room/attachment-data.ts";
 import { attachmentId } from "../room/attachment-data.ts";
 import { AttachmentView } from "../room/attachment-view.ts";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { ProjectComposerScope } from "../room/composer-slot.ts";
 import type { PropType } from "vue";
-import { computed, defineComponent, h, onMounted, onUnmounted, ref, useId, vModelSelect, watch, withDirectives } from "vue";
+import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId, vModelSelect, watch, withDirectives } from "vue";
 import { agentManagerApi } from "../agent-manager-client.ts";
 import type { BranchSummary } from "../agent-manager-client.ts";
 import { managementApi } from "../api.ts";
@@ -13,9 +14,9 @@ import type { Attempt } from "./draft.ts";
 import { decodeDraft, readDraft, writeDraft } from "./draft.ts";
 import { MessageInput } from "./message-input.ts";
 import { useRoomUploads } from "./room-uploads.ts";
+import { scopedStorageKey, userScopeId } from "../user-scope.ts";
 
 const MEMBERS = "/api/subject/project/room-member-list";
-const SEND = "/api/project-room/messages";
 
 interface SendAttempt extends Attempt {
   readonly edited?: boolean;
@@ -69,11 +70,15 @@ export default defineComponent({
     scope: { type: Object as PropType<ProjectComposerScope>, required: true },
     branchSelectionEnabled: Boolean,
     roomName: String,
+    onRegisterInserter: Function as PropType<(fn: ((text: string) => boolean) | null) => void>,
   },
   setup(props) {
     const { projectId, roomId } = props.scope;
     const address = { project_id: projectId, room_id: roomId };
-    const key = `ghrah.project-room.draft:${JSON.stringify([projectId, roomId])}`;
+    const key = scopedStorageKey(
+      `ghrah.project-room.draft:${JSON.stringify([projectId, roomId])}`,
+      userScopeId(props.host),
+    );
     const saved = restored(props.host, key);
     const uploads = useRoomUploads(props.host, props.scope, key);
     const draft = ref(saved.text);
@@ -86,6 +91,7 @@ export default defineComponent({
     const loading = ref(false);
     const sending = ref(false);
     const notice = ref("");
+    const inputControl = ref<{ focus?: () => void } | null>(null);
     const lifetime = new AbortController();
     const label = useId();
     let memberRequest: AbortController | undefined;
@@ -145,6 +151,20 @@ export default defineComponent({
       const id = attempt.value?.id;
       if (id && seen.has(id)) confirm(id);
     }, { immediate: true });
+
+    let appliedPrefill = 0;
+    watch(() => props.scope.prefill?.token, (token) => {
+      const prefill = props.scope.prefill;
+      if (!token || !prefill || token === appliedPrefill || props.scope.readOnly) return;
+      appliedPrefill = token;
+      draft.value = prefill.text;
+      if (prefill.agentId && members.value.some((item) => item.agent_id === prefill.agentId)) {
+        recipient.value = prefill.agentId;
+      }
+      attempt.value = null;
+      notice.value = "";
+      void nextTick(() => inputControl.value?.focus?.());
+    });
 
     async function readMembers(earlier = false) {
       if (lifetime.signal.aborted || (earlier && loading.value)) return;
@@ -227,31 +247,15 @@ export default defineComponent({
       sending.value = true;
       notice.value = "";
       try {
-        const receipt = await props.host.request(SEND, "POST", {
-          body: { ...address, agent_id, client_request_id: id, ...(branch_id ? { branch_id } : {}),
-            ...(ready.length ? { blocks } : { text }) },
-          signal: lifetime.signal,
-        });
+        const target = await sendMessage(props.host, {
+          ...address, agent_id, client_request_id: id, ...(branch_id ? { branch_id } : {}),
+          ...(ready.length ? { blocks } : { text }),
+        }, lifetime.signal);
         if (lifetime.signal.aborted || attempt.value?.id !== id) return;
-        if (!record(receipt) || receipt.client_request_id !== id || typeof receipt.message_id !== "string"
-            || !Array.isArray(receipt.deliveries) || receipt.deliveries.length !== 1
-            || !receipt.deliveries.some((delivery: unknown) => record(delivery)
-              && delivery.agent_id === agent_id && (!branch_id || delivery.branch_id === branch_id)
-              && typeof delivery.delivery_id === "string"
-              && (delivery.turn_id === null || typeof delivery.turn_id === "string"))) {
-          throw new TypeError("无法确认 Room 投递回执");
-        }
-        const target = receipt.branch_head;
-        if (!record(target) || typeof target.branch_id !== "string"
-            || typeof target.head_node_id !== "string" || !target.head_node_id
-            || !receipt.deliveries.some((delivery: unknown) => record(delivery)
-              && delivery.branch_id === target.branch_id)) {
-          throw new TypeError("无法核对 Core 返回的投递链头");
-        }
         if (recipient.value === agent_id) {
           const directory = branches.data.value;
           branches.data.value = { ...directory, items: directory.items.map((item) =>
-            item.branch_id === target.branch_id ? { ...item, head_node_id: target.head_node_id as string } : item) };
+            item.branch_id === target.branch_id ? { ...item, head_node_id: target.head_node_id } : item) };
         }
         confirm(id);
       } catch (error) {
@@ -270,6 +274,12 @@ export default defineComponent({
     let withdraw: (() => void) | undefined;
     onMounted(() => {
       void readMembers();
+      props.onRegisterInserter?.((text: string) => {
+        if (lifetime.signal.aborted || props.scope.readOnly || sending.value || attempt.value
+          || props.scope.projectId !== projectId || props.scope.roomId !== roomId) return false;
+        draft.value += (draft.value ? "\n\n" : "") + text;
+        return true;
+      });
       withdraw = props.host.offer?.({
         get title() { return props.roomName || "Room"; },
         appendQuote(text) {
@@ -282,6 +292,7 @@ export default defineComponent({
       });
     });
     onUnmounted(() => {
+      props.onRegisterInserter?.(null);
       withdraw?.();
       lifetime.abort();
       memberRequest?.abort();
@@ -295,6 +306,7 @@ export default defineComponent({
       branches.data.value.items.find((item) => item.branch_id === branch.value));
 
     return () => h(MessageInput, {
+      ref: inputControl,
       text: draft.value, readOnly: props.scope.readOnly, sending: sending.value,
       canSend: canSend(), updateText: (text) => { draft.value = text; }, send,
       addFiles: props.scope.attachmentsEnabled ? uploads.add : undefined,

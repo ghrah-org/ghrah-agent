@@ -19,6 +19,12 @@ class ProjectReader(Protocol):
         """按项目 ID 升序返回游标之后至多 count 条候选记录。"""
         ...
 
+    def scan_for_user(
+        self, user_id: str, after: str, count: int, include_archived: bool
+    ) -> list[tuple[Project, str]]:
+        """按用户成员关系返回可见项目及其角色。"""
+        ...
+
     def other_ids(self, project_id: str) -> tuple[str, ...]:
         """枚举其余所有项目，包含已归档项目，不分页。"""
         ...
@@ -31,6 +37,12 @@ class ProjectWriter(Protocol):
         self, principal: str, request_id: str, candidate: Project
     ) -> tuple[Project, bool]:
         """按主体和请求号原子保存项目与首次回执，重放核对名称和描述。"""
+        ...
+
+    def create_once_for_user(
+        self, principal: str, owner: dict, request_id: str, candidate: Project
+    ) -> tuple[Project, bool]:
+        """按主体和请求号原子保存项目并绑定创建者为所有者。"""
         ...
 
     def change(self, project_id: str, decide: Decision) -> tuple[Project, bool]:

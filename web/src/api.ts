@@ -2,6 +2,7 @@ import type { ObserverHost, ObserverJson } from "@ghrah/observer-web/host";
 import type { AppearanceScope } from "./appearance.ts";
 import type { RoomDirectory } from "./room-directory.ts";
 import type { ProjectView } from "./project-navigation.ts";
+import type { SettingsAccess } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
 
 export type Arguments = Record<string, ObserverJson>;
@@ -32,6 +33,17 @@ export interface Project {
   room_default_branch_write?: boolean;
   room_history_archive?: boolean;
   agent_workspace?: "read" | "write";
+  workspace_preview?: boolean;
+  project_members?: boolean;
+  member_role?: "owner" | "member";
+}
+
+export interface ProjectMember {
+  readonly user_id: string;
+  readonly username: string;
+  readonly display_name: string;
+  readonly role: "owner" | "member";
+  readonly created_at: string;
 }
 
 export interface AgentRuntimeSummary {
@@ -77,6 +89,8 @@ export interface ProjectNavigationScope extends ProjectSlotScope {
   readonly profileTarget: HTMLElement | null;
   readonly settingsTarget: HTMLElement | null;
   readonly appearance: AppearanceScope;
+  readonly userId?: string | null;
+  setSettingsAccess?(access: SettingsAccess | null): void;
   selectView(view: ProjectView): void;
 }
 
@@ -109,6 +123,39 @@ export interface Workspace {
   read_only: boolean;
   direct_create: boolean;
   available: boolean;
+}
+
+export interface WorkspaceEntry {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: "directory" | "file";
+  readonly size: number | null;
+}
+
+export interface WorkspaceBrowsePage {
+  readonly workspace_id: string;
+  readonly workspace_name: string;
+  readonly path: string;
+  readonly parent: string | null;
+  readonly entries: readonly WorkspaceEntry[];
+  readonly total: number;
+  readonly offset: number;
+  readonly next_offset: number | null;
+}
+
+export interface WorkspaceFilePreviewChunk {
+  readonly workspace_id: string;
+  readonly path: string;
+  readonly name: string;
+  readonly kind: "text" | "image" | "binary" | "too_large";
+  readonly mime: string;
+  readonly size: number;
+  readonly offset: number;
+  readonly next_offset: number | null;
+  readonly truncated: boolean;
+  readonly max_bytes?: number;
+  readonly content?: string;
+  readonly data?: string;
 }
 
 export interface WorkspaceLocation {
@@ -196,6 +243,22 @@ export function project(value: unknown): Project {
     room_default_branch_write: row.room_default_branch_write === true,
     room_history_archive: row.room_history_archive === true,
     agent_workspace: row.agent_workspace === "read" || row.agent_workspace === "write" ? row.agent_workspace : undefined,
+    workspace_preview: row.workspace_preview === true,
+    project_members: row.project_members === true,
+    member_role: row.member_role === "owner" || row.member_role === "member" ? row.member_role : undefined,
+  };
+}
+
+function projectMember(value: unknown): ProjectMember {
+  const row = record(value);
+  const role = row.role === "owner" || row.role === "member" ? row.role : null;
+  if (!role) throw new TypeError("项目成员角色无效");
+  return {
+    user_id: string(row.user_id),
+    username: string(row.username),
+    display_name: string(row.display_name),
+    role,
+    created_at: string(row.created_at),
   };
 }
 
@@ -258,6 +321,54 @@ function workspace(value: unknown): Workspace {
     read_only: row.read_only === undefined ? false : boolean(row.read_only),
     direct_create: row.direct_create === undefined ? false : boolean(row.direct_create),
     path: string(row.path), is_default: boolean(row.is_default), available: boolean(row.available),
+  };
+}
+
+function workspaceEntry(value: unknown): WorkspaceEntry {
+  const row = record(value);
+  const kind = row.kind === "directory" || row.kind === "file" ? row.kind : null;
+  if (!kind) throw new TypeError("Workspace 目录项类型无效");
+  return {
+    name: string(row.name),
+    path: string(row.path),
+    kind,
+    size: row.size === null ? null : revision(row.size),
+  };
+}
+
+function workspaceBrowsePage(value: unknown): WorkspaceBrowsePage {
+  const data = record(value);
+  if (!Array.isArray(data.entries)) throw new TypeError("Workspace 目录列表格式无效");
+  return {
+    workspace_id: string(data.workspace_id),
+    workspace_name: string(data.workspace_name),
+    path: string(data.path),
+    parent: data.parent === null ? null : string(data.parent),
+    entries: data.entries.map(workspaceEntry),
+    total: revision(data.total),
+    offset: revision(data.offset),
+    next_offset: data.next_offset === null ? null : revision(data.next_offset),
+  };
+}
+
+function workspaceFilePreviewChunk(value: unknown): WorkspaceFilePreviewChunk {
+  const data = record(value);
+  const kind = data.kind === "text" || data.kind === "image" || data.kind === "binary" || data.kind === "too_large"
+    ? data.kind : null;
+  if (!kind) throw new TypeError("Workspace 文件预览类型无效");
+  return {
+    workspace_id: string(data.workspace_id),
+    path: string(data.path),
+    name: string(data.name),
+    kind,
+    mime: string(data.mime),
+    size: revision(data.size),
+    offset: revision(data.offset),
+    next_offset: data.next_offset === null ? null : revision(data.next_offset),
+    truncated: boolean(data.truncated),
+    ...(data.max_bytes === undefined ? {} : { max_bytes: revision(data.max_bytes) }),
+    ...(data.content === undefined ? {} : { content: string(data.content) }),
+    ...(data.data === undefined ? {} : { data: string(data.data) }),
   };
 }
 
@@ -343,12 +454,37 @@ export function managementApi(host: ObserverHost) {
       page(await call("room-member-list", { project_id, room_id, cursor }, signal), roomMember),
     workspaces: async (project_id: string, cursor: string | null, signal: AbortSignal) =>
       page(await call("workspace-list", { project_id, cursor }, signal), workspace, true),
+    workspaceBrowse: async (
+      project_id: string, workspace_id: string, path: string, offset: number, signal: AbortSignal,
+    ) => workspaceBrowsePage(await call("workspace-browse", { project_id, workspace_id, path, offset }, signal)),
+    workspaceFilePreview: async (
+      project_id: string, workspace_id: string, path: string, offset: number, signal: AbortSignal,
+    ) => workspaceFilePreviewChunk(await call(
+      "workspace-file-preview", { project_id, workspace_id, path, offset }, signal,
+    )),
     agentWorkspace: async (project_id: string, agent_id: string, signal: AbortSignal) =>
       workspaceConfig(await call("workspace-agent-get", { project_id, agent_id }, signal), project_id, agent_id),
     agents: async (project_id: string, cursor: string | null, signal: AbortSignal, filters?: AgentFilters) =>
       page(await call("project-agent-list", {
         project_id, cursor, include_archived: true, include_runtime: true, ...filters,
       }, signal), agent),
+    projectMembers: async (project_id: string, signal: AbortSignal): Promise<ProjectMember[]> => {
+      const data = record(await call("project-member-list", { project_id }, signal));
+      if (!Array.isArray(data.items)) throw new TypeError("项目成员列表格式无效");
+      return data.items.map(projectMember);
+    },
+    projectMemberAdd: async (
+      project_id: string,
+      member: { user_id: string; username: string; display_name: string; role: "owner" | "member" },
+      signal?: AbortSignal,
+    ): Promise<ProjectMember> => projectMember(
+      await call("project-member-add", { project_id, ...member }, signal),
+    ),
+    projectMemberRemove: async (
+      project_id: string, user_id: string, signal?: AbortSignal,
+    ): Promise<void> => {
+      await call("project-member-remove", { project_id, user_id }, signal);
+    },
   };
 }
 
