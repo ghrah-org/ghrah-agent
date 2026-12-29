@@ -18,7 +18,7 @@ ROOT = TOOLS.parent
 WEB = "subject-project-web"
 SUBJECT = "ghrah-subject"
 TARGET = "linux-x86_64"
-WEB_DIGEST = "2bb9c9629cfb77883864e321c8821897bd7fd878b615129326c1e3b094d0dd7f"
+WEB_DIGEST = "75b6b14ceed1436f4e28643f5a73f4350b492f7d449fb2048cb929a2d935bfc3"
 
 
 def _sha(file: Path) -> str:
