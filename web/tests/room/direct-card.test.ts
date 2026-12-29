@@ -6,6 +6,7 @@ import test from "node:test";
 import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { RoomCard } from "../../src/room/room-card.ts";
+import { initialWorkspace, startsInChat } from "../../src/workspace-tabs.ts";
 import { turnCard } from "../../src/room/turn-card.ts";
 import { isTurnData, type TurnData } from "../../src/room/turn-data.ts";
 
@@ -84,4 +85,48 @@ test("私聊和正式 Room 同步显示可撤回的纯文本草稿，终态不�
     assert.equal(html.match(/首段\n&lt;em&gt;后续&lt;\/em&gt;/g)?.length, 1);
   }
   assert.equal(turnCard({ ...row, state: "completed" }, "小九", "迟到")!.activity, undefined);
+});
+
+test("中间说明和公开摘要按调用顺序恢复，最终正文只显示一次", async () => {
+  const model_steps = [
+    { before_call: "one", text: "先核对原文", thinking_summary: "比较<日期>" },
+    { before_call: "two", text: "正在保存", thinking_summary: "" },
+    { before_call: null, text: "", thinking_summary: "核对写入结果" },
+  ];
+  const input = { ...row, state: "completed" as const, model_steps, tool_calls: [read, { ...write, state: "completed" as const }],
+    reply: { message_id: "r", text: "保存完毕" } };
+  assert.ok(isTurnData(input));
+  assert.equal(isTurnData({ ...input, model_steps: [{ ...model_steps[0], thinking_summary: 1 }] }), false);
+  const html = await render(input);
+  assert.match(html, /比较&lt;日期&gt;.*先核对原文.*data-turn-node="one".*已思考.*正在保存.*data-turn-node="two".*核对写入结果.*保存完毕/s);
+  assert.equal(html.split("保存完毕").length, 2);
+  assert.match(await render({ ...input, tool_calls: [], model_steps: model_steps.slice(-1) }), /核对写入结果/);
+  const same = await render({ ...input, model_steps: [{ ...model_steps[0]!, text: "保存完毕" }] });
+  assert.equal(same.split("保存完毕").length, 2);
+});
+
+test("仅收到思考信号时可显示阶段，普通等待不推断思考", () => {
+  assert.equal(turnCard(row, "小九", "")?.activity?.phase, "thinking");
+  assert.equal(turnCard(row, "小九")?.activity?.phase, "generating");
+});
+
+test("旧项目和 Room 标签不接管首屏，明确的 Room 链接与借还仍进工作台", (t) => {
+  const projectId = "a".repeat(32), roomId = "b".repeat(32);
+  const saved = { selected: projectId, tabs: [{ kind: "room", projectId, roomId }],
+    activeKey: "room:" + projectId + ":" + roomId };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => JSON.stringify(saved) } });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  const url = new URL("http://localhost/desktop");
+  assert.deepEqual(initialWorkspace(url), saved);
+  assert.ok(startsInChat(url, {}));
+  assert.ok(!startsInChat(url, { borrowed: true }));
+  assert.ok(!startsInChat(url, { hosting: true }));
+  url.searchParams.set("project", projectId);
+  assert.ok(startsInChat(url, {}));
+  url.searchParams.set("room", roomId);
+  assert.ok(!startsInChat(url, {}));
 });

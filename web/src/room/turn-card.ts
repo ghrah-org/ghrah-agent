@@ -69,9 +69,13 @@ export function turnCard(row: TurnData, name: string, preview?: string) {
   };
   const phase = phases[row.state];
   const activity: RoomActivity | undefined = status === "open" && phase ? {
-    phase: preview && phase === "generating" ? "drafting" : phase,
+    phase: preview !== undefined && phase === "generating" ? (preview ? "drafting" : "thinking") : phase,
     ...(preview && phase === "generating" ? { preview } : {}),
     startedAt: Number.isFinite(started) ? started : submitted, steps: nodes.length,
   } : undefined;
-  return { turn, opener, replies: reply ? [reply] : [], activity, detail: { turn, nodes } };
+  // 结束工具可能把最后一段模型正文直接用作最终答案。
+  const model_steps = row.model_steps?.map((step, i, all) =>
+    i === all.length - 1 && step.text === row.reply?.text ? { ...step, text: "" } : step
+  ).filter(step => step.text || step.thinking_summary !== null);
+  return { turn, opener, replies: reply ? [reply] : [], activity, detail: { turn, nodes, model_steps } };
 }

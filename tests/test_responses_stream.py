@@ -107,7 +107,11 @@ async def test_responses_public_text_and_authoritative_output() -> None:
         + _end(_message("第一段"), _message("第二段。"))
     )
     reply = await _read(wire, draft)
-    assert draft.text.decode() == "第一段\n第二段" and draft.seq == 3
+    assert (
+        draft.text.decode() == "第一段\n第二段"
+        and draft.seq == 4
+        and draft.thinking_summary == "推理摘要"
+    )
     assert reply.text == "第一段\n第二段。" and reply.error is None
     assert reply.usage.cache_read_tokens == 8 and reply.usage.output_tokens == 5
 

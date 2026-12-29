@@ -112,11 +112,8 @@ export const PersonalChat = defineComponent({
         const ids = new Set(list.value.map(c => c.chat_id));
         list.value = list.value.concat(page.items.filter(c => !ids.has(c.chat_id)));
         before.value = page.next;
-      } catch (error) {
-        if (pending.aborted) return;
-        if ((object(error) && error.status === 404)
-          || ["NOT_FOUND", "ACCESS_DENIED", "NOT_SUPPORTED"].includes(code(error))) emit("workbench", true);
-        else listError.value = true;
+      } catch {
+        if (!pending.aborted) listError.value = true;
       } finally { if (!pending.aborted) listing.value = false; }
     }
 

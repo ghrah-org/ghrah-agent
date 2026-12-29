@@ -24,6 +24,22 @@ class Draft:
     seq: int = 0
     text: bytes = b""
     truncated: bool = False
+    thinking_summary: str | None = None
+
+    def thinking(self, summary: object = None, *, complete: bool = False) -> None:
+        """首个思考信号触发空正文快照。仅接收明确公开的摘要，不接收推理原文。"""
+        if self.thinking_summary is None:
+            self.thinking_summary = ""
+            if not self.text:
+                self.seq += 1
+        if isinstance(summary, str) and summary:
+            prefix = "" if complete else self.thinking_summary
+            value = prefix + summary[:4097]
+            self.thinking_summary = (
+                (value[:4095] + "…" if len(value) > 4096 else value)
+                .encode(errors="replace")
+                .decode()
+            )
 
     def append(self, fragment: str) -> None:
         """在字符边界截取可见尾部。"""

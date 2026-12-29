@@ -27,7 +27,7 @@ import { workspaceStyles } from "./workspace-styles.ts";
 import { WorkspacePanel } from "./workspace-panel.ts";
 import { WorkspaceTabStrip } from "./workspace-tab-strip.ts";
 import type { WorkspaceTab } from "./workspace-tabs.ts";
-import { initialWorkspace, saveWorkspace, tabKey, useWorkspaceTabs, writeRoomUrl } from "./workspace-tabs.ts";
+import { initialWorkspace, saveWorkspace, startsInChat, tabKey, useWorkspaceTabs, writeRoomUrl } from "./workspace-tabs.ts";
 
 function isMissing(error: unknown) {
   return error instanceof Error && "code" in error && (error.code === "NOT_FOUND" || error.code === "ACCESS_DENIED");
@@ -39,9 +39,10 @@ export default defineComponent({
     const api = managementApi(host);
     const projects = usePage(api.projects);
     const rooms = useRoomDirectory(api);
-    const initial = initialWorkspace(new URL(window.location.href));
-    const direct = ref(!host.borrowed && !host.hosting && !initial.activeKey && !initial.selected);
-    const canChat = ref(!host.borrowed);
+    const url = new URL(window.location.href);
+    const initial = initialWorkspace(url);
+    const direct = ref(startsInChat(url, host));
+    const canChat = !host.borrowed;
     const tabs = useWorkspaceTabs(initial);
     const selected = ref(initial.selected);
     let selectionVersion = 0;
@@ -93,13 +94,14 @@ export default defineComponent({
       }
     }
 
-    watch(selected, (projectId) => {
+    watch([selected, direct], ([projectId, chatting]) => {
       selectionVersion += 1;
-      if (!projectId) return;
+      if (chatting || !projectId) return;
       void readProject(projectId);
       void rooms.read(projectId);
     }, { immediate: true });
-    watch(tabs.active, (tab, _, onCleanup) => {
+    watch([tabs.active, direct], ([tab, chatting], _, onCleanup) => {
+      if (chatting) return;
       writeRoomUrl(tab);
       if (workspace.value) workspace.value.scrollTop = 0;
       if (tab && !details.has(tab.projectId) && !detailRequests.has(tab.projectId)) {
@@ -111,20 +113,21 @@ export default defineComponent({
       void refreshTabRoom(tab, request.signal);
     }, { immediate: true });
     watch([selected, tabs.tabs, tabs.activeKey], ([selected, tabs, activeKey]) => {
-      saveWorkspace({ selected, tabs, activeKey });
+      if (!direct.value) saveWorkspace({ selected, tabs, activeKey });
     }, { immediate: true });
     const restoreRequest = new AbortController();
     onUnmounted(() => {
       restoreRequest.abort();
       for (const request of detailRequests.values()) request.abort();
     });
-    onMounted(() => {
-      if (!direct.value) void projects.read();
-      for (const tab of initial.tabs) {
+    function restoreWorkbench() {
+      void projects.read();
+      for (const tab of tabs.tabs.value) {
         if (!details.has(tab.projectId) && !detailRequests.has(tab.projectId)) void readProject(tab.projectId);
         if (tab.kind === "room" && tab !== tabs.active.value) void refreshTabRoom(tab, restoreRequest.signal);
       }
-    });
+    }
+    onMounted(() => { if (!direct.value) restoreWorkbench(); });
 
     const command = useCommands(api, async () => {
       await projects.read();
@@ -245,10 +248,9 @@ export default defineComponent({
       return { title: label, project };
     }
 
-    function workbench(unavailable = false) {
-      if (unavailable) canChat.value = false;
+    function workbench() {
       direct.value = false;
-      void projects.read();
+      void nextTick(restoreWorkbench);
     }
 
     return () => {
@@ -306,7 +308,7 @@ export default defineComponent({
         h("style", styles + roomWorkspaceStyles + workspaceStyles),
         h(ProjectSelector, {
           projects: projectItems,
-          openChat: canChat.value ? () => { direct.value = true; } : undefined,
+          openChat: canChat ? () => { writeRoomUrl(null); direct.value = true; } : undefined,
           selected: selected.value ?? undefined, error: creation.error.value,
           busy: creation.busy.value, loading: projects.loading.value, hasMore: projects.data.value.next !== null, create,
           onMore: () => projects.read(true), onSelect: selectProject,

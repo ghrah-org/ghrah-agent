@@ -37,6 +37,9 @@ async def _responses(
 
     text = ("我来保存", "会议记录", "临时文字")[step - 1]
     await emit("reasoning_text.delta", delta="隐藏")
+    await emit(
+        "reasoning_summary_text.delta", delta="核对保存位置" if step == 1 else "确认写入结果"
+    )
     await emit("output_text.delta", delta=text, output_index=0, content_index=0, item_id="msg")
     message = {
         "id": "msg",
@@ -235,6 +238,21 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
             assert (await call(_READ, {**scope, "activity": target}))["text"] is None
             (row,) = (await call(_READ, scope))["turns"]
             assert row["reply"]["text"] == "会议记录已保存。"
+            expected = [
+                {
+                    "before_call": "save",
+                    "text": "我来保存",
+                    "thinking_summary": "核对保存位置" if responses else "",
+                }
+            ]
+            if responses:
+                expected.append(
+                    {"before_call": None, "text": "", "thinking_summary": "确认写入结果"}
+                )
+            assert row["model_steps"] == expected
+            assert "机密内容" not in str(row)
+            assert "核对保存位置" not in str(bodies[1])
+            assert "model_steps" not in (await call(_READ, {**scope, "summary": True}))["turns"][0]
             assert len(row["tool_calls"]) == 1 and "隐藏" not in str(row)
             with closing(sqlite3.connect(db)) as conn:
                 assert (

@@ -76,6 +76,12 @@ async def read_chat_stream(content: StreamReader, draft: Draft) -> dict:
             and delta.get("role", "assistant") in ("assistant", None)
             and "function_call" not in delta
         )
+        if (
+            delta.get("reasoning_content")
+            or delta.get("reasoning")
+            or delta.get("reasoning_summary")
+        ):
+            draft.thinking(delta.get("reasoning_summary"))
         text = delta.get("content")
         if text is not None:
             _require(isinstance(text, str))

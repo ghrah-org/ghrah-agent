@@ -1,6 +1,7 @@
 import type { RoomBlock } from "./attachment-data.ts";
 import { isRoomBlock, object } from "./attachment-data.ts";
 import { isNodeStatus } from "./card/nodes.ts";
+import type { ModelStep } from "./card/types.ts";
 import type { NodeStatus } from "./card/nodes.ts";
 import { isHumanInput, type HumanInput } from "./human-input-data.ts";
 
@@ -32,6 +33,7 @@ export interface TurnData extends Omit<TurnControlTarget, "turn_id"> {
   readonly text: string;
   readonly blocks?: readonly RoomBlock[];
   readonly detail_pending?: boolean;
+  readonly model_steps?: readonly ModelStep[];
   readonly tool_calls?: readonly RoomToolCall[];
   readonly human_input?: HumanInput;
   readonly submitted_at: string | null;
@@ -104,6 +106,9 @@ export function isTurnData(input: unknown): input is TurnData {
       || typeof input.message_id !== "string"
       || (input.blocks !== undefined && (!Array.isArray(input.blocks) || !input.blocks.every(isRoomBlock)))
       || (input.detail_pending !== undefined && typeof input.detail_pending !== "boolean")
+      || (input.model_steps !== undefined && (!Array.isArray(input.model_steps)
+        || !input.model_steps.every(step => object(step) && optionalText(step.before_call)
+          && typeof step.text === "string" && optionalText(step.thinking_summary))))
       || (input.tool_calls !== undefined && (!Array.isArray(input.tool_calls) || !input.tool_calls.every(isRoomToolCall)))
       || (input.human_input !== undefined && !isHumanInput(input.human_input))
       || typeof input.text !== "string" || !optionalText(input.client_request_id)

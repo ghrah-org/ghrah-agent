@@ -153,7 +153,8 @@ export const RoomCard = defineComponent({
     );
     const remembered = ref<boolean | null>(null);
     const expanded = computed(
-      () => remembered.value ?? (props.turn?.status === "waiting_hitl"
+      () => remembered.value ?? ((props.direct && !!detail.value?.model_steps?.some(step => step.text || step.thinking_summary))
+        || props.turn?.status === "waiting_hitl"
         || props.turn?.status === "waiting_human_input"),
     );
     const earlierBusy = ref(false);
@@ -255,14 +256,16 @@ export const RoomCard = defineComponent({
       if (props.direct && turn && detail.value) {
         const steps = nodes.value;
         const state = directProgress(phase.value, steps, live.value?.preview, labels);
-        const show = steps.length > 0 || phase.value.kind !== "done" || !answers.value.length;
+        const hasProcess = steps.length > 0 || !!detail.value.model_steps?.length;
+        if (!steps.length && hasProcess && phase.value.kind === "done") state.label = labels("room.card.thought");
+        const show = hasProcess || phase.value.kind !== "done" || !answers.value.length;
         return h("article", {
           class: "turn-card tc-direct", "aria-label": name, "data-turn-id": turn.turn_id,
           "data-expanded": String(expanded.value), "data-status": turn.status,
         }, [
-          show && progressLine(state, duration.value, steps.length
+          show && progressLine(state, duration.value, hasProcess
             ? { bodyId, expanded: expanded.value, toggle } : undefined),
-          steps.length > 0 && cardBody({
+          hasProcess && cardBody({
             id: bodyId, titleId, turn, expanded: expanded.value, detail: detail.value,
             loading: false, earlierBusy: false, earlierFailed: false, inserts: inserts.value,
             waits: [], locale, t: labels, loadEarlier,

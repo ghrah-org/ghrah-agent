@@ -79,6 +79,13 @@ class ToolTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class ModelStep:
+    before_call: str | None
+    text: str
+    thinking_summary: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class ToolStatus:
     call_id: str
     name: str
@@ -202,6 +209,7 @@ class TurnData(TurnMessage):
 class HistoryTurn(TurnData):
     room_id: str
     agent_name: str
+    model_steps: tuple[ModelStep, ...] | None = field(default=None, metadata={"omit_none": True})
     tool_calls: tuple[ToolStatus, ...] | None = field(default=None, metadata={"omit_none": True})
     human_input: Ask | WriteApproval | ShellApproval | OperationApproval | None = field(
         default=None, metadata={"omit_none": True}

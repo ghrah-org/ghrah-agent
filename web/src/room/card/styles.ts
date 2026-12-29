@@ -72,7 +72,15 @@ ${surfaceStyles}
   }
 }
 
-.turn-card .tc-draft { white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-card .tc-draft, .tc-model-step p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tc-model-step { min-width: 0; line-height: 1.6; }
+.tc-model-step p { margin: .25rem 0; }
+.tc-thought {
+  border-inline-start: 2px solid var(--color-border);
+  padding-inline-start: .75rem;
+  color: var(--color-text-muted);
+  font-size: .92em;
+}
 .tc-last,
 .tc-injected {
   margin: 0;

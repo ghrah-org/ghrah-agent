@@ -368,6 +368,12 @@ class EndpointModel:
                     shape = "finish=length"
                     raise ModelError("MODEL_INCOMPLETE")
                 message = choice["message"]
+                if draft and (
+                    message.get("reasoning_content")
+                    or message.get("reasoning")
+                    or message.get("reasoning_summary")
+                ):
+                    draft.thinking(message.get("reasoning_summary"), complete=True)
                 calls = message.get("tool_calls")
                 content_type = type(message.get("content")).__name__
                 call_count = len(calls) if isinstance(calls, list) else type(calls).__name__
@@ -388,6 +394,21 @@ class EndpointModel:
             if self.format == RESPONSES:
                 output = result.get("output")
                 items = output if isinstance(output, list) else []
+                if draft:
+                    summaries = []
+                    for item in items:
+                        if isinstance(item, dict) and item.get("type") == "reasoning":
+                            draft.thinking()
+                            if isinstance(item.get("summary"), list):
+                                summaries.extend(
+                                    part["text"]
+                                    for part in item["summary"]
+                                    if isinstance(part, dict)
+                                    and part.get("type") == "summary_text"
+                                    and isinstance(part.get("text"), str)
+                                )
+                    if summaries:
+                        draft.thinking("\n".join(summaries), complete=True)
                 calls = [
                     item
                     for item in items

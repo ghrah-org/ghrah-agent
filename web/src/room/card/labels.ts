@@ -9,6 +9,7 @@ const labels: Record<"zh-CN" | "en", Messages> = {
   "zh-CN": {
     room: {
       card: {
+        thought: "已思考",
         turnIndex: "第 {n} 轮",
         steps: "{n} 步",
         tokens: "入 {in} / 出 {out} tok",
@@ -162,6 +163,7 @@ const labels: Record<"zh-CN" | "en", Messages> = {
   en: {
     room: {
       card: {
+        thought: "Thought",
         turnIndex: "Turn {n}",
         steps: "{n} steps",
         tokens: "in {in} / out {out} tok",

@@ -16,6 +16,7 @@ from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.provider import ProviderFault, ProviderResult
 
 from .model_assets import ReadBlock
+from .model_stream import current_draft
 from .models import EndpointModel
 
 LOGGER = logging.getLogger(__name__)
@@ -91,6 +92,11 @@ async def generate_step(
         ):
             del reply["tool_calls"]
             reply["error"] = "REPLY_TOO_LARGE"
+    draft = current_draft.get()
+    if reply["error"] is None and draft is not None and draft.thinking_summary is not None:
+        reply["thinking_summary"] = draft.thinking_summary
+        if not mapped and len(encode_payload(reply)) > MAX_INPUT_BYTES:
+            del reply["thinking_summary"]
     if reply["error"] is not None:
         reply["diagnostic"] = diagnostic or "stage=model_port"
         LOGGER.warning(

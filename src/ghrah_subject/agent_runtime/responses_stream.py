@@ -75,6 +75,10 @@ async def read_responses_stream(content: StreamReader, draft: Draft) -> dict:
             if kind in ("response.failed", "response.incomplete", "response.cancelled"):
                 # 只保留端点回报的计量，不带回错误原文或部分调用。
                 return {"status": kind.removeprefix("response."), "usage": response.get("usage")}
+        elif kind == "response.reasoning_summary_text.delta" and event.get("delta"):
+            draft.thinking(event["delta"])
+        elif kind == "response.reasoning_text.delta" and event.get("delta"):
+            draft.thinking()
         elif kind in ("response.output_text.delta", "response.refusal.delta"):
             output = event.get("output_index", 0)
             part = event.get("content_index", 0)
