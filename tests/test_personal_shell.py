@@ -162,8 +162,6 @@ async def test_unavailable_and_already_registered_do_not_grant_again(tmp_path):
             db,
             None,
             tmp_path,
-            None,
-            None,
             unexpected,
             enabled=True,
             shell=object(),

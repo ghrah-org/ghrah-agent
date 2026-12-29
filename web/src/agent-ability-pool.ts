@@ -75,7 +75,8 @@ export function withSwitchedPackage(
     const current = matches.length === 1 ? matches[0] : undefined;
     const added = newPoolMember(pkg, version, member);
     return current && current.kind === added.kind
-      ? { ...added, visible: current.visible, bind: current.bind }
+      ? { ...added, visible: current.visible, bind: current.bind,
+          ...(current.allowed !== undefined ? { allowed: current.allowed } : {}) }
       : added;
   });
   const first = items.findIndex((item) => item.ref.package === pkg.full_name);

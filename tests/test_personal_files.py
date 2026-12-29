@@ -180,7 +180,7 @@ async def test_personal_documents(tmp_path):
 
 
 async def test_existing_chat_gets_files_without_recreating_assistant(tmp_path):
-    """先在只有会话的组合发送，再沿原分支启用文件和会议技能。"""
+    """先启用技能，再沿原分支启用文件，保留按需授权。"""
     observed = {}
     app = web.Application()
     app.router.add_post("/v1/chat/completions", model(observed))
@@ -202,7 +202,7 @@ async def test_existing_chat_gets_files_without_recreating_assistant(tmp_path):
         async with _edition(manifest, {}) as call:
             first = await call(SEND, req)
             await _wait_delivery(database, first["delivery_id"], "completed")
-            assert observed["tools"] == set()
+            assert observed["tools"] == {"search_skills", "load_skill"}
         manifest.write_text(enabled)
         async with _edition(manifest, {}) as call:
             second = await call(

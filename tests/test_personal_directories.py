@@ -200,7 +200,7 @@ def test_v5_workspace_keeps_requests_and_independent_mount_revisions(tmp_path):
         project = Projects(main).create("user", request_id="p", name="个人空间").value["project_id"]
         spaces = Workspaces(main)
         docs = PersonalWorkspace(
-            main, spaces, tmp_path / "workspace", None, None, None, enabled=True
+            main, spaces, tmp_path / "workspace", None, enabled=True
         )
         with spaces.open(project, writable=True) as db:
             docs._create(db, "a" * 32)

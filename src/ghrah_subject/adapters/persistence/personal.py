@@ -27,6 +27,24 @@ class PersonalStore:
     def __init__(self, db: sqlite3.Connection):
         self.db = db
 
+    def setup_done(self, agent_id: str, step: str) -> bool:
+        """只查首次装配命令是否完成，避免用户移除成员后自动重新添加。"""
+        return (
+            self.db.execute(
+                "SELECT 1 FROM requests WHERE principal='personal' AND action=? AND request_id=?",
+                ("setup_" + step, agent_id),
+            ).fetchone()
+            is not None
+        )
+
+    def finish_setup(self, agent_id: str, step: str) -> None:
+        """复用主库幂等回执，不保存能力状态、版本或权限副本。"""
+        self.db.execute(
+            """INSERT OR IGNORE INTO requests(principal,action,request_id,arguments,result)
+               VALUES('personal',?,?,'{}','{}')""",
+            ("setup_" + step, agent_id),
+        )
+
     def recent(
         self, before: int | None, archived: bool, chat_id: str | None
     ) -> PersonalChatListOutputDTO:
