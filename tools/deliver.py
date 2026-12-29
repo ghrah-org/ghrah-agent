@@ -18,7 +18,7 @@ ROOT = TOOLS.parent
 WEB = "subject-project-web"
 SUBJECT = "ghrah-subject"
 TARGET = "linux-x86_64"
-WEB_DIGEST = "7b6f4f11fcf5b1084b783f50ba7f2de1d0b206cfa320026288015edd6ef06e65"
+WEB_DIGEST = "13e0451dbe3f7996912ec866e6748e713312ec134238ff4c2e168bb2572332e6"
 
 
 def _sha(file: Path) -> str:
@@ -76,8 +76,8 @@ def _build(name: str, work: Path, out: Path, source: str | None) -> dict:
         {"id": "ghrah-kernel", "version": "=0.1.0-alpha.0", "revision": 4},
     ]:
         raise ValueError("运行依赖偏离已验收的 Core、Kernel 组合")
-    if name == WEB and (meta["revision"] != 22 or archive["sha256"] != WEB_DIGEST):
-        raise ValueError("项目 Web 与修订 22 的归档摘要不一致")
+    if name == WEB and (meta["revision"] != 32 or archive["sha256"] != WEB_DIGEST):
+        raise ValueError("项目 Web 与修订 32 的归档摘要不一致")
     for item in files:
         if _sha(folder / "stage" / item["path"]) != item["sha256"]:
             raise ValueError(f"{name} 文件内容不一致")
