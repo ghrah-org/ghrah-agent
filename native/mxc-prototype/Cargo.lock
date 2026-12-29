@@ -286,6 +286,8 @@ name = "ghrah-mxc-prototype"
 version = "0.1.0"
 dependencies = [
  "mxc-sdk",
+ "nix",
+ "rustix",
  "same-file",
  "serde_json",
  "tempfile",

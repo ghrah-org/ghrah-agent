@@ -28,6 +28,23 @@ case "$1" in
     (printf ready > out/ready; sleep 2; printf late > out/late) &
     wait
     ;;
+  detached)
+    exec /usr/bin/python3 -I -B -S -c '
+import os, time
+from pathlib import Path
+if not os.fork():
+    os.setsid()
+    os.closerange(0, 3)
+    Path("out/ready").write_bytes(b"ready")
+    time.sleep(5)
+    Path("out/late").write_bytes(b"late")
+    os._exit(0)
+while not Path("out/ready").exists():
+    time.sleep(0.01)
+if Path("hold").exists():
+    time.sleep(6)
+'
+    ;;
   tcp|ipc)
     exec /usr/bin/python3 -I -B -c '
 import socket, sys

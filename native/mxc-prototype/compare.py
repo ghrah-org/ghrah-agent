@@ -6,9 +6,11 @@
 import asyncio
 import json
 import os
+import signal
 import socket
 import sys
 import tempfile
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
@@ -40,10 +42,12 @@ def _fixture(case: str) -> Iterator[Path]:
         if not WINDOWS:
             from ghrah_subject.linux_sandbox import _export_socket_filter
 
-            with (work / "filter.bpf").open("xb") as stream:
+            with (root / "filter.bpf").open("xb") as stream:
                 _export_socket_filter(stream.fileno())
             marker = stack.enter_context(tempfile.NamedTemporaryFile(dir="/tmp"))
             (work / "temp-marker").write_text(marker.name, encoding="ascii")
+        if case in ("detached-cancel", "helper-exit", "detached-disconnect", "detached-timeout"):
+            (work / "hold").touch()
         if case == "tcp":
             tcp = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
             (work / "port").write_text(str(tcp.getsockname()[1]), encoding="ascii")
@@ -132,6 +136,45 @@ async def _baseline(root: Path, case: str) -> bool:
     return report.stdout == "etc-visible\n"
 
 
+def _supervise_helpers() -> None:
+    """独立对照驱动为唯一外层收养者。只在串行启动 MXC 场景前启用。"""
+    import ctypes
+
+    pr_set_child_subreaper = 36
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(pr_set_child_subreaper, 1, 0, 0, 0):
+        raise OSError(ctypes.get_errno(), "无法启用 Linux 子进程收养")
+
+
+def _check_descendants(crash: bool) -> None:
+    """先等 asyncio 回收辅助进程，再独立核对后代。辅助进程崩溃时有界收尾。"""
+    deadline = time.monotonic() + 2
+    adopted = False
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG | 0x40000000)  # Linux __WALL
+        except ChildProcessError:
+            _require(crash or not adopted, "辅助进程声称已清理，但外层仍收养了后代")
+            return
+        adopted = True
+        if time.monotonic() >= deadline:
+            raise TimeoutError("无法确认外层收养的后代均已退出")
+        if pid:
+            continue
+        for name in Path("/proc/self/task").glob("*/children"):
+            with suppress(FileNotFoundError, ProcessLookupError, ChildProcessError):
+                for child in name.read_text().split():
+                    fd = os.pidfd_open(int(child))
+                    try:
+                        # waitid 再次确认是本驱动的子进程。只对仍然存活的同一对象发信号。
+                        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+                        if os.waitid(os.P_PIDFD, fd, flags) is None:
+                            signal.pidfd_send_signal(fd, signal.SIGKILL)
+                    finally:
+                        os.close(fd)
+        time.sleep(0.01)
+
+
 async def _mxc(root: Path, case: str) -> bool:
     scenario = {
         "replace": "access",
@@ -141,7 +184,16 @@ async def _mxc(root: Path, case: str) -> bool:
         "startup-stop": "tree",
         "cancel": "tree",
         "disconnect": "tree",
-        "helper-exit": "tree",
+        "helper-exit": "tree" if WINDOWS else "detached",
+        "swap-work": "access",
+        "swap-out": "access",
+        "swap-bound": "access",
+        "swap-back": "access",
+        "bind-rename": "tree",
+        "detached-cancel": "detached",
+        "detached-disconnect": "detached",
+        "bound-disconnect": "access",
+        "bound-helper-exit": "access",
     }.get(case, case)
     proc = await asyncio.create_subprocess_exec(
         HELPER,
@@ -162,6 +214,19 @@ async def _mxc(root: Path, case: str) -> bool:
 
     try:
         ready = await event()
+        if case == "missing-filter":
+            _require(
+                ready
+                == {
+                    "state": "not-started",
+                    "reason": "missing-filter",
+                    "cleanup": "reaped",
+                    "released": False,
+                },
+                "过滤器缺失时未阻止启动",
+            )
+            _require(await proc.wait() == 0, "辅助进程错误")
+            return False
         _require(ready == {"ready": "processcontainer" if WINDOWS else "bubblewrap"}, "探测失败")
         if case == "replace":
             _replace(root)
@@ -172,33 +237,84 @@ async def _mxc(root: Path, case: str) -> bool:
             await proc.stdin.drain()
         if case not in ("replace", "refuse", "pre-disconnect"):
             _require(await event() == {"starting": True}, "未收到启动事件")
-        if case in ("cancel", "disconnect", "helper-exit"):
+            if not WINDOWS:
+                if case == "swap-out":
+                    _replace(root)
+                if case == "swap-work":
+                    (root / "work").rename(root / "before")
+                    (root / "work/out").mkdir(parents=True)
+                    (root / "work/input").write_bytes(b"sample")
+                proc.stdin.write(b"MC" if case == "startup-stop" else b"M")
+                await proc.stdin.drain()
+                if case not in ("swap-work", "swap-out"):
+                    _require(await event() == {"bound": True}, "未核对实际挂载")
+                    if case == "swap-back":
+                        (root / "work/out").rename(root / "before")
+                        (root / "before").rename(root / "work/out")
+                    if case == "swap-bound":
+                        _replace(root)
+                    if case == "bound-helper-exit":
+                        proc.kill()
+                        await proc.wait()
+                        return False
+                    if case == "bound-disconnect":
+                        proc.stdin.close()
+                    elif case != "startup-stop":
+                        proc.stdin.write(b"R")
+                        await proc.stdin.drain()
+        if case in (
+            "cancel",
+            "disconnect",
+            "helper-exit",
+            "bind-rename",
+            "detached-cancel",
+            "detached-disconnect",
+        ):
             await _started(root)
+        if case == "bind-rename":
+            _replace(root)
         if case == "helper-exit":
             proc.kill()
             await proc.wait()
             return False
-        if case in ("cancel", "startup-stop"):
+        if case in ("cancel", "detached-cancel") or (WINDOWS and case == "startup-stop"):
             proc.stdin.write(b"C")
             await proc.stdin.drain()
-        elif case == "disconnect":
+        elif case in ("disconnect", "detached-disconnect"):
             proc.stdin.close()
         result = await event()
         _require(await proc.wait() == 0 and not await proc.stdout.read(1), "辅助进程终态不唯一")
+        if not WINDOWS:
+            _require(result.get("cleanup") == "reaped", "缺少进程树回收证据")
         expected = {
+            "swap-out": "mount-mismatch",
+            "swap-work": "mount-mismatch",
+            "swap-bound": "changed",
+            "swap-back": "changed",
+            "bind-rename": "changed-during-run",
+            "bound-disconnect": "disconnected",
+            "detached-cancel": "cancelled",
+            "detached-disconnect": "disconnected",
             "replace": "changed",
             "refuse": "not-started",
             "pre-disconnect": "not-started",
             "cancel": "cancelled",
             "startup-stop": "cancelled",
             "timeout": "timed-out",
+            "detached-timeout": "timed-out",
             "disconnect": "disconnected",
         }.get(case, "exited")
         _require(result["state"] == expected, f"预期 {expected}，收到 {result}")
+        if not WINDOWS:
+            _require(
+                result.get("released")
+                == (
+                    expected in {"exited", "changed-during-run", "timed-out"}
+                    or case in {"cancel", "disconnect", "detached-disconnect", "detached-cancel"}
+                ),
+                "负载放行证据不符",
+            )
         if expected == "exited":
-            if case == "missing-filter":
-                _require(result["code"] != 0, "缺少过滤器仍执行")
-                return False
             _require(result["code"] == (17 if case == "streams" else 0), f"退出码 {result['code']}")
             if case == "streams":
                 for key in ("out", "err"):
@@ -217,12 +333,16 @@ async def _mxc(root: Path, case: str) -> bool:
             with suppress(ProcessLookupError):
                 proc.kill()
             await proc.wait()
+        if not WINDOWS:
+            await asyncio.to_thread(
+                _check_descendants, case in ("helper-exit", "bound-helper-exit")
+            )
 
 
 async def _check(backend: str, case: str) -> None:
     with _fixture(case) as root:
         if case == "missing-filter":
-            (root / "work/filter.bpf").unlink()
+            (root / "filter.bpf").unlink()
         async with asyncio.timeout(18):
             visible = await (_mxc if backend == "mxc" else _baseline)(root, case)
         work = root / "work"
@@ -232,12 +352,34 @@ async def _check(backend: str, case: str) -> None:
             _require(not visible, "运行时额外可见 /etc 下的内容")
         if case == "tree":
             _require((work / "out/late").read_bytes() == b"late", "子进程正常完成的对照失败")
-        if case in ("replace", "refuse", "pre-disconnect", "missing-filter"):
+        if case == "bind-rename":
+            _require(
+                not (root / "before/late").exists()
+                and (root / "before/ready").read_bytes() == b"ready"
+                and not list((work / "out").iterdir()),
+                "写入偏离已绑定的目录",
+            )
+        if case.startswith("detached"):
+            _require((work / "out/ready").read_bytes() == b"ready", "独立会话未启动")
+            _require(not (work / "out/late").exists(), "独立会话未被停止")
+        if case in (
+            "replace",
+            "refuse",
+            "pre-disconnect",
+            "missing-filter",
+            "swap-work",
+            "swap-out",
+            "swap-bound",
+            "swap-back",
+            "bound-disconnect",
+            "bound-helper-exit",
+        ):
             _require(not list(root.rglob("result")), "未授权写入")
         if case in ("timeout", "cancel", "disconnect", "helper-exit", "startup-stop"):
             if case != "startup-stop":
                 _require((work / "out/ready").read_bytes() == b"ready", "子进程未确认启动")
-            await asyncio.sleep(2.3)
+            if backend == "baseline" or WINDOWS:
+                await asyncio.sleep(2.3)
             _require(not (work / "out/late").exists(), "终止后仍有子进程写入")
 
 
@@ -258,10 +400,27 @@ async def _main() -> int:
         if WINDOWS
         else {
             "baseline": COMMON,
-            "mxc": COMMON + EXTRA + ("missing-filter",),
+            "mxc": COMMON
+            + EXTRA
+            + (
+                "missing-filter",
+                "swap-work",
+                "swap-out",
+                "swap-bound",
+                "swap-back",
+                "bind-rename",
+                "bound-disconnect",
+                "bound-helper-exit",
+                "detached",
+                "detached-timeout",
+                "detached-cancel",
+                "detached-disconnect",
+            ),
         }
     )
     for backend, scenarios in cases.items():
+        if backend == "mxc" and not WINDOWS:
+            _supervise_helpers()
         for case in scenarios:
             try:
                 await _check(backend, case)

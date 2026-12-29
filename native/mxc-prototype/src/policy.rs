@@ -5,6 +5,7 @@ use mxc_sdk::v1::{
     ContainerRequest, Containment, FilesystemPolicy, NetworkAction, NetworkEgressPolicy,
     NetworkIngressPolicy, NetworkPolicy, UiPolicy,
 };
+#[cfg(not(target_os = "linux"))]
 use same_file::Handle;
 use std::path::Path;
 
@@ -13,6 +14,10 @@ pub enum Case {
     Access,
     Streams,
     Tree,
+    #[cfg(target_os = "linux")]
+    Detached {
+        timeout: bool,
+    },
     Timeout,
     Tcp,
     Ipc,
@@ -24,6 +29,10 @@ impl Case {
             "access" => Ok(Self::Access),
             "streams" => Ok(Self::Streams),
             "tree" => Ok(Self::Tree),
+            #[cfg(target_os = "linux")]
+            "detached" => Ok(Self::Detached { timeout: false }),
+            #[cfg(target_os = "linux")]
+            "detached-timeout" => Ok(Self::Detached { timeout: true }),
             "timeout" => Ok(Self::Timeout),
             "tcp" => Ok(Self::Tcp),
             "ipc" => Ok(Self::Ipc),
@@ -32,7 +41,7 @@ impl Case {
     }
 }
 
-// 仅接受驱动程序建好的合成目录。句柄用于复核身份，SDK 最终仍按路径挂载。
+#[cfg(not(target_os = "linux"))]
 pub fn identities(root: &Path) -> Result<Vec<Handle>, &'static str> {
     ["", "work", "work/out", "protected"]
         .map(|name| {
@@ -56,6 +65,8 @@ pub fn identities(root: &Path) -> Result<Vec<Handle>, &'static str> {
 
 pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerRequest, &'static str> {
     let name = match case {
+        #[cfg(target_os = "linux")]
+        Case::Detached { .. } => "detached",
         Case::Access => "access",
         Case::Streams => "streams",
         Case::Tree | Case::Timeout => "tree",
@@ -87,9 +98,9 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
     } else {
         fs.denied_paths.push("/etc".into());
         let script = include_str!("check.sh").replace('\'', "'\\''");
-        // 过滤文件由对照驱动生成，位于其独占的只读合成目录中。失败时禁止继续。
+        let gate = include_str!("gate.py").replace('\'', "'\\''");
         let mut req = ContainerRequest::new(format!(
-            "exec /usr/bin/setpriv --no-new-privs --seccomp-filter ./filter.bpf /bin/sh -c '{script}' probe {name}"
+            "exec /usr/bin/python3 -I -B -S -c '{gate}' '{script}' {name}"
         ));
         req.containment = Containment::Bubblewrap;
         req.environment = Some(vec![
@@ -115,10 +126,11 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
         runtime_config: None,
     });
     req.ui = Some(UiPolicy::default());
-    req.timeout_ms = Some(if matches!(case, Case::Timeout) {
-        1200
-    } else {
-        10_000
+    req.timeout_ms = Some(match case {
+        Case::Timeout => 1200,
+        #[cfg(target_os = "linux")]
+        Case::Detached { timeout: true } => 1200,
+        _ => 10_000,
     });
     Ok(req)
 }
@@ -126,6 +138,7 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(target_os = "linux"))]
     use std::fs;
 
     #[test]
@@ -150,16 +163,14 @@ mod tests {
             } else {
                 assert_eq!(req.containment, Containment::Bubblewrap);
                 assert!(fs.denied_paths.contains(&"/etc".to_owned()));
-                assert!(req.command.starts_with("exec /usr/bin/setpriv "));
-                assert!(
-                    req.command
-                        .contains("--seccomp-filter ./filter.bpf /bin/sh -c ")
-                );
+                assert!(req.command.starts_with("exec /usr/bin/python3 -I -B -S "));
+                assert!(req.command.contains("--seccomp-filter"));
             }
         }
         assert!(Case::parse("custom").is_err());
     }
 
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn directory_replacement_invalidates_approval() {
         let temp = tempfile::tempdir().unwrap();

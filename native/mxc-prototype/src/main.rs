@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! 单次合成验证。只接收场景名称和启动、停止信号，不接受用户命令。
+#[cfg(target_os = "linux")]
+mod linux;
 mod policy;
 
 use std::io::{self, Read, Write};
@@ -48,6 +50,44 @@ fn signal() -> Option<u8> {
     io::stdin().read_exact(&mut b).ok().map(|_| b[0])
 }
 
+// None 表示已放行且尚无停止原因。停止只发一次，不把 kill 成功当作回收完成。
+fn wait_for_exit(
+    child: &mut v1::MxcProcess,
+    stop: &mpsc::Receiver<Option<u8>>,
+    unchanged: impl Fn() -> bool,
+    mut state: Option<&'static str>,
+) -> Result<(&'static str, WaitResult), &'static str> {
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let status = loop {
+        if state.is_none() && !unchanged() {
+            state = Some("changed-during-run");
+        }
+        if state.is_some() {
+            child.kill().map_err(|_| "kill-failed")?;
+            let until = Instant::now() + Duration::from_secs(2);
+            break loop {
+                if let Some(status) = child.try_wait_detailed().map_err(|_| "wait-failed")? {
+                    break status;
+                }
+                if Instant::now() >= until {
+                    return Err("reap-timeout");
+                }
+                thread::sleep(Duration::from_millis(5));
+            };
+        }
+        if let Some(status) = child.try_wait_detailed().map_err(|_| "wait-failed")? {
+            break status;
+        }
+        match stop.recv_timeout(Duration::from_millis(10)) {
+            Ok(Some(b'C')) => state = Some("cancelled"),
+            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => state = Some("disconnected"),
+            Err(_) if Instant::now() < deadline => continue,
+            Err(_) => state = Some("watchdog"),
+        }
+    };
+    Ok((state.unwrap_or("exited"), status))
+}
+
 fn run() -> Result<Value, &'static str> {
     let case = policy::Case::parse(&std::env::args().nth(1).ok_or("missing-case")?)?;
     let backend = match std::env::consts::OS {
@@ -60,8 +100,26 @@ fn run() -> Result<Value, &'static str> {
         return Err("unavailable");
     }
     let root = std::env::current_dir().map_err(|_| "fixture")?;
-    let original = policy::identities(&root)?;
-    let req = policy::request(&root, case, cfg!(windows))?;
+    #[cfg(target_os = "linux")]
+    let (original, monitor, req, frame) = {
+        let pins = linux::Pins::open(&root)?;
+        let monitor = pins.watch()?;
+        let frame = match pins.release_frame() {
+            Ok(frame) => frame,
+            Err(reason) => return Ok(json!({"state":"not-started","reason":reason})),
+        };
+        let mut req = policy::request(&root, case, false)?;
+        req.environment
+            .as_mut()
+            .ok_or("environment")?
+            .push(("GHRAH_MOUNTS".into(), pins.evidence()?));
+        (pins, monitor, req, frame)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (original, req) = (
+        policy::identities(&root)?,
+        policy::request(&root, case, true)?,
+    );
     #[cfg(windows)]
     {
         let probe = v1::probe(Some(&req)).map_err(|_| "probe-failed")?;
@@ -76,50 +134,77 @@ fn run() -> Result<Value, &'static str> {
     if signal() != Some(b'G') {
         return Ok(json!({"state":"not-started"}));
     }
-    if original != policy::identities(&root)? {
+    #[cfg(target_os = "linux")]
+    let unchanged = || original.unchanged(&root, &monitor);
+    #[cfg(not(target_os = "linux"))]
+    let unchanged = || policy::identities(&root).is_ok_and(|current| original == current);
+    if !unchanged() {
         return Ok(json!({"state":"changed"}));
     }
-    let (send, stop) = mpsc::channel();
+    let (send, stop) = mpsc::sync_channel(4);
     thread::spawn(move || {
-        let _ = send.send(signal());
-    });
-    // 启动交接期间的停止信号排队，取得进程句柄后立即处理。
-    emit(json!({"starting": true}))?;
-    let mut child = match v1::spawn(req, Default::default()) {
-        Ok(p) => p,
-        Err(e) => return Ok(json!({"state":"unknown","spawn_error":format!("{:?}", e.code)})),
-    };
-    drop(child.take_stdin());
-    let (Some(stdout), Some(stderr)) = (child.take_stdout(), child.take_stderr()) else {
-        let _ = child.kill();
-        let _ = child.wait_detailed();
-        return Err("missing-pipes");
-    };
-    let out = thread::spawn(move || drain(stdout));
-    let err = thread::spawn(move || drain(stderr));
-    let deadline = Instant::now() + Duration::from_secs(12);
-    let mut state = "exited";
-    let status = loop {
-        match child.try_wait_detailed() {
-            Ok(Some(result)) => break result,
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait_detailed();
-                return Err("wait-failed");
+        loop {
+            let command = signal();
+            if send.send(command).is_err() || command.is_none() {
+                break;
             }
-            Ok(None) => {}
         }
-        match stop.recv_timeout(Duration::from_millis(10)) {
-            Ok(Some(b'C')) => state = "cancelled",
-            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => state = "disconnected",
-            Err(_) if Instant::now() < deadline => continue,
-            Err(_) => state = "watchdog",
+    });
+    emit(json!({"starting": true}))?;
+    // 独立的交接点使测试可在宿主复核后、SDK 解析路径前确定性地替换目录。
+    #[cfg(target_os = "linux")]
+    if stop.recv_timeout(Duration::from_secs(3)) != Ok(Some(b'M')) {
+        return Ok(json!({"state":"not-started"}));
+    }
+    let mut child = v1::spawn(req, Default::default()).map_err(|_| "spawn-failed")?;
+    let input = child.take_stdin().ok_or("missing-stdin")?;
+    let mut stdout = child.take_stdout().ok_or("missing-stdout")?;
+    let stderr = child.take_stderr().ok_or("missing-stderr")?;
+    let err = thread::spawn(move || drain(stderr));
+    let (notify, bound) = mpsc::channel();
+    let out = thread::spawn(move || {
+        if cfg!(target_os = "linux") {
+            let mut byte = [0];
+            stdout.read_exact(&mut byte)?;
+            let _ = notify.send(byte[0]);
         }
-        let killed = child.kill();
-        let result = child.wait_detailed().map_err(|_| "reap-failed")?;
-        killed.map_err(|_| "kill-failed")?;
-        break result;
+        drain(stdout)
+    });
+    #[cfg(target_os = "linux")]
+    let decision = linux::release(bound, &stop, unchanged, &frame, input);
+    #[cfg(not(target_os = "linux"))]
+    let decision: Result<_, &'static str> = {
+        drop(input);
+        drop(bound);
+        Ok(None)
     };
+    #[cfg(not(target_os = "linux"))]
+    let unchanged = || true;
+    let status = wait_for_exit(
+        &mut child,
+        &stop,
+        unchanged,
+        decision.unwrap_or(Some("unknown")),
+    );
+    drop(child);
+    #[cfg(target_os = "linux")]
+    linux::reap()?;
+    let released = decision?.is_none();
+    let (mut state, status) = status?;
+    if state == "watchdog" {
+        return Err("watchdog");
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    while !out.is_finished() || !err.is_finished() {
+        if Instant::now() >= until {
+            return Err("drain-timeout");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    #[cfg(target_os = "linux")]
+    if state == "exited" && !unchanged() {
+        state = "changed-during-run";
+    }
     let code = match status {
         WaitResult::Exited(code) => Some(code),
         WaitResult::TimedOut => {
@@ -129,12 +214,27 @@ fn run() -> Result<Value, &'static str> {
     };
     let stdout = out.join().map_err(|_| "stdout")?.map_err(|_| "stdout")?;
     let stderr = err.join().map_err(|_| "stderr")?.map_err(|_| "stderr")?;
-    Ok(json!({"state":state, "code":code, "out":stdout, "err":stderr}))
+    Ok(json!({"state":state, "code":code, "out":stdout, "err":stderr, "released":released}))
 }
 
 fn main() {
-    if let Err(error) = run().and_then(emit) {
-        let _ = emit(json!({"state":"unknown", "error":error}));
+    #[cfg(target_os = "linux")]
+    let result = linux::supervise().and_then(|_| {
+        let result = run();
+        // 所有退出路径（含 SDK 错误）都须等到没有任何可等待的后代。
+        linux::reap()?;
+        result.map(|mut report| {
+            report["cleanup"] = json!("reaped");
+            if report.get("released").is_none() {
+                report["released"] = json!(false);
+            }
+            report
+        })
+    });
+    #[cfg(not(target_os = "linux"))]
+    let result = run();
+    if let Err(error) = result.and_then(emit) {
+        let _ = emit(json!({"state":"unknown", "error":error, "cleanup":"unknown"}));
         std::process::exit(1);
     }
 }
