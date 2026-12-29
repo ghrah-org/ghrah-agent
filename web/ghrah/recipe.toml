@@ -57,7 +57,7 @@ to = "web/project/template-page.js"
 
 [packages.subject-project-web]
 version = "0.3.0-alpha.0"
-revision = 6
+revision = 18
 summary = "Subject 项目管理界面"
 license = "Apache-2.0"
 maintainers = ["ghrah"]

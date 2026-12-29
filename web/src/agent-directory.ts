@@ -61,7 +61,7 @@ export function agentCard(item: ProjectAgent, id: string, detailId: string, open
           ]),
         ]),
       ]),
-      h("span", { class: "project-agent-chevron", "aria-hidden": "true" }, "⌄"),
+      h("span", { class: "project-agent-chevron", "aria-hidden": "true" }, "→"),
     ]),
   ]);
 }
