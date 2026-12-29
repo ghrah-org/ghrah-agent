@@ -64,8 +64,10 @@ def _run() -> None:
         sys.exit(21)
     os.dup2(fd, 3, inheritable=True)
     os.set_inheritable(3, True)
+    # Alpine 把 setpriv 单独打包在 /bin。只从固定运行时选择，启动失败不重试。
+    setpriv = "/usr/bin/setpriv" if os.path.exists("/usr/bin/setpriv") else "/bin/setpriv"
     os.execv(
-        "/usr/bin/setpriv",
+        setpriv,
         [
             "setpriv",
             "--no-new-privs",

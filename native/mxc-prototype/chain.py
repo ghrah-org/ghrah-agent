@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,10 +52,9 @@ def _publish(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
-async def _worker(case: str) -> None:
-    """每个临时单元只有一个主驱动，控制文件均在合成 Workspace 外。"""
+async def _worker(case: str, invocation: str) -> None:
+    """每个隔离实例只有一个主驱动，控制文件均在合成 Workspace 外。"""
     root = Path.cwd()
-    invocation = os.environ["INVOCATION_ID"]
     async with asyncio.timeout(3):
         while not (root / "permit").is_file():
             await asyncio.sleep(0.01)
@@ -72,9 +72,9 @@ async def _worker(case: str) -> None:
             return
         witness = None
         if case != "normal":
-            # 独立会话、无控制管道、无父死信号。它只能由单元整体回收或自行超时。
+            # 独立会话、无控制管道、无父死信号。它只能由外层整体回收或自行超时。
             sibling = await asyncio.create_subprocess_exec(
-                "/usr/bin/sleep",
+                "/bin/sleep",
                 "20",
                 start_new_session=True,
                 stdin=asyncio.subprocess.DEVNULL,
@@ -152,14 +152,15 @@ def _reaped(fd: int) -> bool:
 @dataclass
 class _Trial:
     root: Path
-    group: Path
     invocation: str
     driver: int
     helper: int
     handles: dict[int, int]
+    members: Callable[[], set[int]]
+    released: Callable[[], bool]
 
     def _live(self) -> None:
-        _require(set(self.handles) <= _members(self.group), "试验进程已离开本次控制组")
+        _require(set(self.handles) <= self.members(), "试验进程已离开本次隔离范围")
         poll = select.poll()
         for fd in self.handles.values():
             poll.register(fd, select.POLLIN)
@@ -177,7 +178,7 @@ class _Trial:
                 _require(time.monotonic() < deadline, "监督进程未按时暂停")
                 time.sleep(0.005)
         self._live()
-        if case != "stalled":
+        if case not in ("stalled", "launcher-crash"):
             for pid in reversed(targets):
                 signal.pidfd_send_signal(self.handles[pid], signal.SIGKILL)
 
@@ -190,8 +191,8 @@ class _Trial:
     def verify(self, case: str) -> None:
         start = time.monotonic()
         deadline = start + (4.5 if case == "stalled" else 2)
-        while not _removed(self.group) or not all(map(_reaped, self.handles.values())):
-            _require(time.monotonic() < deadline, "控制组未释放或存在存活进程，清理状态未知")
+        while not self.released() or not all(map(_reaped, self.handles.values())):
+            _require(time.monotonic() < deadline, "隔离实例未释放或进程回收未确认，清理状态未知")
             time.sleep(0.01)
         out = self.root / "work/out"
         _require(not (out / "late").exists(), "退出后仍有子进程写入")
@@ -211,7 +212,7 @@ class _Trial:
             _require(not result.exists(), "崩溃后不可补报调用成功")
         elapsed_ms = (time.monotonic() - start) * 1000
         print(
-            f"PASS {case} 回收 {len(self.handles)} 个进程，控制组已释放，观察耗时 {elapsed_ms:.0f} ms",
+            f"PASS {case} 回收 {len(self.handles)} 个进程，隔离实例已释放，观察耗时 {elapsed_ms:.0f} ms",
             flush=True,
         )
 
@@ -275,6 +276,10 @@ def _observe(root: Path, case: str) -> bool:
     while not _removed(group):
         _require(time.monotonic() < deadline, f"{case} 无法确认控制组清理")
         time.sleep(0.01)
+    return _read_observation(root, case, invocation)
+
+
+def _read_observation(root: Path, case: str, invocation: str) -> bool:
     path = root / "observation"
     _require(path.is_file(), f"{case} 缺少原始观测，执行效果未知")
     observation = json.loads(path.read_text())
@@ -317,7 +322,9 @@ def _start(stack: ExitStack, case: str) -> _Trial:
     for pid in members:
         handles[pid] = os.pidfd_open(pid)
         stack.callback(os.close, handles[pid])
-    trial = _Trial(root, group, invocation, driver, helper, handles)
+    trial = _Trial(
+        root, invocation, driver, helper, handles, lambda: _members(group), lambda: _removed(group)
+    )
     trial._live()
     return trial
 
@@ -341,7 +348,7 @@ def _faults() -> None:
             trial.crash(case)
             trial.verify(case)
             if neighbor:
-                _require(neighbor.group != trial.group, "两个调用共享了控制组")
+                _require(neighbor.handles.keys().isdisjoint(trial.handles), "两个调用存在相同进程")
                 neighbor.complete()
 
 
@@ -351,7 +358,7 @@ if __name__ == "__main__":
         and sys.argv[1] == "--worker"
         and sys.argv[2] in CASES + compare.LINUX_MXC
     ):
-        asyncio.run(_worker(sys.argv[2]))
+        asyncio.run(_worker(sys.argv[2], os.environ["INVOCATION_ID"]))
     elif len(sys.argv) == 1:
         try:
             _check()
