@@ -92,6 +92,7 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
             if backend_available():
                 [shell] = [r for r in page["items"] if r["ref"] == SHELL]
                 assert shell["bind"] and "execute_command" in names[-1]
+
                 # 面板切换只改技能，不撤销命令，也不能恢复独立撤销的命令。
                 async def toggle(enabled):
                     settings = await call("project/personal-chat-skills", {})

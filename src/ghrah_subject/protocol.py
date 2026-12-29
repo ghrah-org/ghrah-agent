@@ -151,12 +151,17 @@ _CHAT_STEPS = frozenset(
 _CHAT_ACTIONS = (Action.PERSONAL_CHAT_LIST.value, Action.PERSONAL_CHAT_SEND.value)
 PERSONAL_REQUIRED = _CHAT_STEPS.union(_CHAT_ACTIONS)
 PERSONAL_ACTIONS = (
-    *_CHAT_ACTIONS, Action.PERSONAL_CHAT_FILES.value,
-    Action.PERSONAL_CHAT_WORKSPACES.value, Action.PERSONAL_CHAT_SWITCH.value,
+    *_CHAT_ACTIONS,
+    Action.PERSONAL_CHAT_FILES.value,
+    Action.PERSONAL_CHAT_WORKSPACES.value,
+    Action.PERSONAL_CHAT_SWITCH.value,
     Action.PERSONAL_CHAT_DRAFT.value,
-    Action.PERSONAL_CHAT_SKILLS.value, Action.PERSONAL_CHAT_SKILL_SET.value,
+    Action.PERSONAL_CHAT_SKILLS.value,
+    Action.PERSONAL_CHAT_SKILL_SET.value,
 )
-PERSONAL_STEPS = _CHAT_STEPS.union({"project_agent_ability_list", "project_agent_ability_update_members"})
+PERSONAL_STEPS = _CHAT_STEPS.union(
+    {"project_agent_ability_list", "project_agent_ability_update_members"}
+)
 AGENT_REQUIRED = (
     *PERSONAL_ACTIONS,
     *PROJECT_AGENT_ACTIONS,

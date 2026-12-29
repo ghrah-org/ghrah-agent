@@ -88,10 +88,13 @@ class PersonalStore:
 
     def reserve_assistant(self) -> bool:
         """显式打开技能设置时可先认领助手，不创建对话。"""
-        return self.db.execute(
-            "INSERT OR IGNORE INTO personal_assistant(singleton,seed) VALUES(1,?)",
-            (uuid4().hex,),
-        ).rowcount == 1
+        return (
+            self.db.execute(
+                "INSERT OR IGNORE INTO personal_assistant(singleton,seed) VALUES(1,?)",
+                (uuid4().hex,),
+            ).rowcount
+            == 1
+        )
 
     def draft(self, chat_id: str, title: str) -> Conversation:
         """附件草稿只占用一个空室。冒号不能出现在真实发送请求号中。"""

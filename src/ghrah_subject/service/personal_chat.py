@@ -86,9 +86,7 @@ def require_idle(page: dict) -> None:
 
 
 class PersonalChat:
-    def __init__(
-        self, store: Store, call: Call, lifecycle: asyncio.Lock, skills: Skills
-    ) -> None:
+    def __init__(self, store: Store, call: Call, lifecycle: asyncio.Lock, skills: Skills) -> None:
         self.skills = skills
         self.documents: Documents | None = None
         self.directory_selection = False
@@ -142,7 +140,9 @@ class PersonalChat:
                 raise SubjectError("REVISION_CONFLICT", "请先打开技能列表")
             agent = {"project_id": a.project_id, "agent_id": a.agent_id}
             changed = await self.skills.change(ctx, agent, request)
-            return PersonalChatSkillSetOutputDTO(SkillSelection(request.key, request.enabled), changed)
+            return PersonalChatSkillSetOutputDTO(
+                SkillSelection(request.key, request.enabled), changed
+            )
 
     async def files(
         self, ctx: CallContext, request: PersonalChatFilesInputDTO

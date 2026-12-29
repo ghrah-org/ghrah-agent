@@ -50,7 +50,16 @@ def contract(root: Path = ROOT) -> dict:
         if schemes.get(name) != other.get(name):
             raise ValueError(f"Scheme 声明不一致 {name}: {schemes.get(name)} / {other.get(name)}")
     feature = service["observer"]["abilities"]
-    for action in ("personal_chat_list", "personal_chat_send", "personal_chat_files", "personal_chat_workspaces", "personal_chat_switch", "personal_chat_draft", "personal_chat_skills", "personal_chat_skill_set"):
+    for action in (
+        "personal_chat_list",
+        "personal_chat_send",
+        "personal_chat_files",
+        "personal_chat_workspaces",
+        "personal_chat_switch",
+        "personal_chat_draft",
+        "personal_chat_skills",
+        "personal_chat_skill_set",
+    ):
         slug = action.replace("_", "-")
         route = feature["routes"][slug]
         if (route["method"], route["path"], route["action"]) != (

@@ -257,13 +257,18 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 personal_step,
                 shell=protocol.workspace_effects.shell,
                 shell_status=await protocol.workspace_effects.shell.probe(),
-                enabled=bool(personal and rooms.human_input and workspace_access == "write"
-                    and {"workspace_attach", "personal_chat_files"} <= set(observer_actions)),
+                enabled=bool(
+                    personal
+                    and rooms.human_input
+                    and workspace_access == "write"
+                    and {"workspace_attach", "personal_chat_files"} <= set(observer_actions)
+                ),
             )
             if personal and documents.enabled:
                 personal.service.documents = documents
                 personal.service.directory_selection = {
-                    "personal_chat_workspaces", "personal_chat_switch"
+                    "personal_chat_workspaces",
+                    "personal_chat_switch",
                 } <= set(observer_actions)
             tools = workspace_hosts(
                 worker.caller,
@@ -298,12 +303,19 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 rooms,
             )
             if personal:
-                personal.service.skills_enabled = bool(ability_catalog) and {
-                    "personal_chat_skills", "personal_chat_skill_set",
-                    "project_agent_ability_list", "project_agent_ability_update_members",
-                } <= published_actions
+                personal.service.skills_enabled = (
+                    bool(ability_catalog)
+                    and {
+                        "personal_chat_skills",
+                        "personal_chat_skill_set",
+                        "project_agent_ability_list",
+                        "project_agent_ability_update_members",
+                    }
+                    <= published_actions
+                )
                 personal.service.attachments_enabled = {
-                    "personal_chat_draft", *room_attachments.ACTIONS
+                    "personal_chat_draft",
+                    *room_attachments.ACTIONS,
                 } <= published_actions
             if (
                 published_actions.intersection(PERSONAL_ACTIONS)
