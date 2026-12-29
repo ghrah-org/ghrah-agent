@@ -72,6 +72,8 @@ function decode(input: unknown, scope: ProjectRoomAddress): Snapshot {
   };
 }
 
+export { decode as decodeTranscript, active as isActiveTurn };
+
 function active(turn: Turn) {
   return ["pending", "processing", "pausing", "resume_queued"].includes(turn.state);
 }
@@ -82,7 +84,7 @@ function entry(
   return { entry_id, author, author_type, content, timestamp, targets: [], deliveries: [] };
 }
 
-const attachmentErrors: Readonly<Record<string, string>> = {
+export const attachmentErrors: Readonly<Record<string, string>> = {
   MODEL_IMAGE_UNSUPPORTED: "当前模型不支持图像输入",
   MODEL_FILE_UNSUPPORTED: "当前模型只能读取不超过 64 KiB 的 UTF-8 文本附件",
   MODEL_ATTACHMENT_UNSUPPORTED: "当前模型运行方式不支持附件",

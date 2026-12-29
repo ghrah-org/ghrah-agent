@@ -9,6 +9,7 @@ from threading import Barrier, Event
 
 import pytest
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject.bootstrap import provider_host
 from ghrah_subject.bootstrap.rooms import room_commands
 from ghrah_subject.entity.common import StorageError, SubjectError
@@ -26,7 +27,7 @@ from .host import BROWSER, SubjectHarness
 
 
 def _verify(db: sqlite3.Connection) -> None:
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 16
     assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 

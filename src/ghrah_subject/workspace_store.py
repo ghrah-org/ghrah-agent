@@ -54,7 +54,7 @@ def open_workspace(
                 raise SubjectError("STORAGE_UNAVAILABLE", "拒绝初始化未知的非空 Workspace 数据库")
             _migrate(db, workspace, project_id)
             version = 1
-        elif owner != APPLICATION_ID or version not in (1, 2, 3, 4):
+        elif owner != APPLICATION_ID or version not in (1, 2, 3, 4, 5, 6):
             raise SubjectError("STORAGE_UNAVAILABLE", "项目 Workspace 数据版本不兼容")
         if version == 1:
             with transaction(workspace):

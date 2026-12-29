@@ -33,6 +33,7 @@ from .ability_hosts import PUBLISH as PUBLISH_TOOLS
 from .ability_hosts import SCHEME as HOST_SCHEME
 from .ability_hosts import SubjectHosts
 from .adapters.kernel.room_download import download_source
+from .adapters.persistence.personal import PersonalStore
 from .agent_access import ACTION as RESOLVE_AGENT
 from .agent_access import SCHEME as AGENT_ACCESS_SCHEME
 from .agent_access import project_scope
@@ -58,17 +59,23 @@ from .bootstrap.validation import (
     validate_contract,
 )
 from .config import resolve_launch
+from .entity.common import CallContext
 from .project_agents import BASE_BROWSER_ACTIONS, TURN_ADMISSION
 from .project_agents import USAGE as AGENT_USAGE
+from .personal_workspace import PersonalWorkspace
 from .protocol import (
     ACTIONS,
     BROWSER,
     MOUNT,
+    PERSONAL_ACTIONS,
+    PERSONAL_REQUIRED,
     ROOM_MEMBER_ACTIONS,
     WORKSPACE_CONFIG,
     ProjectProtocol,
 )
 from .results import StorageError, SubjectError, Write
+from .routing.facades.personal_chat import PersonalChatFacade
+from .service.personal_chat import PersonalChat
 from .storage import open_database
 from .template_protocol import ACTIONS as TEMPLATE_ACTIONS
 from .template_protocol import RESOURCE as TEMPLATE_RESOURCE
@@ -181,6 +188,25 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
             queries = room_queries(db)
             uploads = attachment_commands(db, subject_config.database.parent)
             lifetime.callback(uploads.close)
+
+            async def personal_step(ctx: CallContext, action: str, arguments: dict) -> dict:
+                if action not in published_actions:
+                    raise SubjectError("ACCESS_DENIED", "此组合未授权个人助手所需动作")
+                try:
+                    return await protocol.personal_step(ctx, action, arguments)
+                except ProviderFault as exc:
+                    # 内层动作未生效时，外层命令可能已持久化装配进度。
+                    if action == "template_endpoints":
+                        raise
+                    raise SubjectError(exc.code, str(exc)) from exc
+
+            personal_lock = asyncio.Lock()
+            personal = None
+            if rooms.chat and PERSONAL_REQUIRED <= set(observer_actions):
+                browser_actions.extend(PERSONAL_ACTIONS)
+                personal = PersonalChatFacade(
+                    PersonalChat(PersonalStore(db), personal_step, personal_lock)
+                )
             dispatcher = compose_templates(
                 db,
                 worker.caller,
@@ -194,6 +220,7 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                     (worker.caller, agent_catalog) if agent_routes else None,
                     queries,
                     uploads,
+                    personal=personal,
                     attachments_enabled=rooms.attachments,
                     human_input_enabled=rooms.human_input,
                 ),
@@ -206,6 +233,7 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                     *instance_storage.get("init_protected", []),
                 ],
                 dispatcher=dispatcher,
+                personal_lifecycle=personal_lock,
                 queries=queries,
                 uploads=uploads,
                 shell_timeout=config.get("workspace_shell_timeout_seconds", DEFAULT_TIMEOUT),
@@ -218,11 +246,28 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 if agent_routes
                 else None,
             )
+            documents = PersonalWorkspace(
+                db,
+                protocol.workspaces,
+                subject_config.managed_workspace_root
+                or subject_config.database.parent.parent / "workspace",
+                worker.caller,
+                ability_catalog,
+                personal_step,
+                enabled=bool(personal and rooms.human_input and workspace_access == "write"
+                    and {"workspace_attach", "personal_chat_files"} <= set(observer_actions)),
+            )
+            if personal and documents.enabled:
+                personal.service.documents = documents
+                personal.service.directory_selection = {
+                    "personal_chat_workspaces", "personal_chat_switch"
+                } <= set(observer_actions)
             tools = workspace_hosts(
                 worker.caller,
                 protocol.workspace_effects,
                 protocol.agent_access,
                 config.get("executor_target"),
+                personal=documents,
             )
             lifetime.callback(protocol.appearance.close)
             storage_report = (
@@ -249,6 +294,15 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 template_routes,
                 rooms,
             )
+            if personal:
+                personal.service.attachments_enabled = {
+                    "personal_chat_draft", *room_attachments.ACTIONS
+                } <= published_actions
+            if (
+                published_actions.intersection(PERSONAL_ACTIONS)
+                and not PERSONAL_REQUIRED <= published_actions
+            ):
+                raise ValueError("个人助手发布缺少必要动作")
             if missing := set(template_routes) - dispatcher.enabled_actions:
                 raise ValueError(f"模板动作未装配 {sorted(missing)}")
 

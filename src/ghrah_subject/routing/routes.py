@@ -3,11 +3,15 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from ..entity import personal_chat as personal
 from ..entity import room_attachments as attachments
 from ..entity import room_dispatch as chat
 from ..entity import template_dto as dto
 from ..entity.common import CallContext
-from ..entity.project_agents import ProjectAgentCreateInputDTO, ProjectAgentCreateOutputDTO
+from ..entity.project_agents import (
+    ProjectAgentCreateInputDTO,
+    ProjectAgentCreateOutputDTO,
+)
 from ..entity.room_directory import (
     RoomArchiveInputDTO,
     RoomArchiveOutputDTO,
@@ -35,6 +39,7 @@ from ..entity.room_members import (
 )
 from ..serialization import strict_decode
 from .actions import Action
+from .facades.personal_chat import PersonalChatFacade
 from .facades.project_agents import ProjectAgentFacade
 from .facades.room_attachments import RoomAttachmentFacade
 from .facades.room_chat import RoomChatFacade
@@ -297,4 +302,46 @@ ROUTES = (
     *_ROOM_ATTACHMENTS,
     *_ROOM_HISTORY,
     *_ROOM_CHAT,
+    RouteSpec(
+        Action.PERSONAL_CHAT_LIST,
+        personal.PersonalChatListInputDTO,
+        personal.PersonalChatListOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.list,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_WORKSPACES,
+        personal.PersonalChatWorkspacesInputDTO,
+        personal.PersonalChatWorkspacesOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.workspaces,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_DRAFT,
+        personal.PersonalChatDraftInputDTO,
+        personal.PersonalChatDraftOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.draft,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_SWITCH,
+        personal.PersonalChatSwitchInputDTO,
+        personal.PersonalChatSwitchOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.switch,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_FILES,
+        personal.PersonalChatFilesInputDTO,
+        personal.PersonalChatFilesOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.files,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_SEND,
+        personal.PersonalChatSendInputDTO,
+        personal.PersonalChatSendOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.send,
+    ),
 )

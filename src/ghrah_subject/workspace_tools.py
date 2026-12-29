@@ -13,6 +13,7 @@ from ghrah_kernel.provider import ProviderFault
 
 from .ability_hosts import HostRegistration, SubjectHosts
 from .agent_access import ProjectAgentAccess
+from .personal_workspace import PersonalWorkspace
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
@@ -85,10 +86,11 @@ def workspace_hosts(
     core: str | None,
     *,
     package_root: Path | None = None,
+    personal: PersonalWorkspace | None = None,
 ) -> SubjectHosts:
     """以原有的服务身份与契约共同发布文件操作和 Shell。"""
     refs = BUNDLED_REFS if package_root is None else bundled_refs(package_root)
-    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL))
+    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL), personal)
     registrations = []
     if workspace.refs:
         approvals = (WRITE,) if WRITE in refs else ()

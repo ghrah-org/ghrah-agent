@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: 2026 chenxya <chenxya@ghrah.org>
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ObserverHost } from "@ghrah/observer-web/host";
+import { createSSRApp, ref } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
+import { usePersonalDirectories } from "../../src/personal-directories.ts";
+import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, restoreDraft, type Send } from "../../src/personal-data.ts";
+
+const attempt: Send = {
+  chat_id: newId(), client_request_id: newId(), mode: "new", endpoint: "example", text: "你好",
+};
+const receipt = {
+  chat_id: attempt.chat_id, client_request_id: attempt.client_request_id,
+  project_id: newId(), room_id: newId(), delivery_id: newId(), message_id: newId(),
+};
+
+test("只接受原发送的回执和原会话的地址", () => {
+  const chat = accepted(receipt, attempt, null);
+  assert.equal(chat.title, attempt.text);
+  for (const key of ["chat_id", "client_request_id", "room_id", "project_id"]) {
+    assert.throws(() => accepted({ ...receipt, [key]: newId() }, attempt, chat));
+  }
+  assert.throws(() => accepted({ ...receipt, delivery_id: null }, attempt, null));
+  const page = { name: "小九", items: [{ ...chat, revision: 1 }], next_before: 36 };
+  assert.equal(chatList(page).next, 36);
+  assert.throws(() => chatList({ ...page, items: [{ ...chat, chat_id: "bad" }] }));
+});
+
+test("私聊附件仅在服务明确支持时启用，重试保留同一草稿的附件顺序", () => {
+  const page = { name: "小九", items: [], next_before: null };
+  assert.equal(chatList(page).attachments, false);
+  assert.equal(chatList({ ...page, attachments_enabled: true }).attachments, true);
+  const attachments = { ...receipt, title: "会议记录.md" };
+  const first = newId(), second = newId();
+  const restore = (ids: string[], address = attachments) => restoreDraft(JSON.stringify({
+    text: "", attempt: { ...attempt, text: "", attachment_ids: ids }, attachments: address,
+  }), null);
+  const ids = [second, first];
+  assert.deepEqual(restore(ids).attempt, { ...attempt, text: "", attachment_ids: ids });
+  assert.equal(restore(ids, { ...attachments, chat_id: newId() }).attempt, null);
+  assert.equal(restore(ids, { ...attachments, room_id: "bad" }).attempt, null);
+  for (const invalid of [[], [first, first], ["bad"], Array.from({ length: 8 }, () => newId())]) {
+    assert.equal(restore(invalid).attempt, null);
+  }
+});
+
+test("回执断开后按原号恢复，跨会话或改稿不复用请求", () => {
+  const chat = accepted(receipt, attempt, null);
+  const raw = JSON.stringify({ text: attempt.text, attempt });
+  assert.deepEqual(restoreDraft(raw, null).attempt, attempt);
+  assert.equal(restoreDraft(raw, chat).attempt, null);
+  assert.deepEqual(restoreDraft(JSON.stringify({ text: "新消息", attempt }), null),
+    { text: "新消息", endpoint: "", attempt: null });
+  const existing = JSON.stringify({ text: attempt.text, attempt: { ...attempt, mode: "existing" } });
+  assert.equal(restoreDraft(existing, chat).attempt?.client_request_id, attempt.client_request_id);
+  assert.equal(restoreDraft(existing, { ...chat, chat_id: newId() }).attempt, null);
+});
+
+test("返回输入框只预选唯一模型，有多项时保留已有选择或等用户选择", () => {
+  assert.equal(draftEndpoint([], "", null), "");
+  assert.equal(draftEndpoint(["本机"], "", null), "本机");
+  assert.equal(draftEndpoint(["本机", "远程"], "", null), "");
+  assert.equal(draftEndpoint(["本机", "远程"], "远程", null), "远程");
+  assert.equal(draftEndpoint(["甲"], "已删除", null), "已删除");
+});
+
+test("重试必须保留原端点，即使目录现在只有一个新模型", () => {
+  assert.equal(draftEndpoint(["备用"], "", attempt), attempt.endpoint);
+  assert.equal(draftEndpoint(["甲", "乙"], "甲", { ...attempt, mode: "existing" }), "甲");
+});
+
+test("草稿的模型随输入保留，打开历史会话忽略暂存的模型选择", () => {
+  const chat = accepted(receipt, attempt, null);
+  const saved = JSON.stringify({ text: "未发出", endpoint: "本机", attempt: null });
+  assert.equal(restoreDraft(saved, null).endpoint, "本机");
+  assert.equal(restoreDraft(saved, chat).endpoint, "");
+});
+
+test("私聊换模型的未发草稿核对原端点，发送中断后保留目标和原请求号", () => {
+  const chat = accepted(receipt, attempt, null);
+  const change: Send = { ...attempt, mode: "existing", expected_endpoint: chat.endpoint, endpoint: "备用" };
+  const draft = { text: change.text, endpoint: change.endpoint, base: chat.endpoint };
+  assert.equal(restoreDraft(JSON.stringify(draft), chat).endpoint, change.endpoint);
+  assert.equal(restoreDraft(JSON.stringify(draft), { ...chat, endpoint: "其他" }).endpoint, "");
+  const raw = JSON.stringify({ ...draft, attempt: change });
+  const updated = accepted(receipt, change, chat);
+  assert.equal(updated.endpoint, change.endpoint);
+  assert.deepEqual(restoreDraft(raw, chat).attempt, change);
+  assert.deepEqual(restoreDraft(raw, updated).attempt, change);
+  assert.equal(restoreDraft(raw, { ...chat, chat_id: newId() }).attempt, null);
+});
+
+test("历史翻页按投递去重，正在生成的回复刷新时保留已加载的更早消息和游标", () => {
+  const turn = (id: number, text = "") => ({ delivery_id: String(id), sequence: String(2n ** 53n + BigInt(id)), text });
+  const recent = [turn(3), turn(4)];
+  const previous = mergeHistory(recent, [turn(3), turn(2)], true, turn(3).sequence, turn(2).sequence);
+  const reply = mergeHistory(previous.turns, [turn(4, "回复"), turn(5)], false, previous.before, turn(4).sequence);
+  assert.deepEqual(reply.turns, [turn(2), turn(3), turn(4, "回复"), turn(5)]);
+  assert.equal(reply.before, turn(2).sequence);
+  const start = mergeHistory(reply.turns, [turn(1)], true, reply.before, null);
+  assert.equal(start.before, null);
+  assert.equal(mergeHistory(start.turns, recent, false, null, turn(3).sequence).before, null);
+  assert.deepEqual(mergeHistory(start.turns, [turn(9)], false, null, turn(9).sequence),
+    { turns: [turn(9)], before: turn(9).sequence });
+});
+
+test("拒绝缺少修订或归档状态不明确的对话记录", () => {
+  const item = accepted(receipt, attempt, null);
+  const page = (fields: object) => chatList({ name: "小九", items: [{ ...item, ...fields }], next_before: null });
+  assert.throws(() => page({}));
+  assert.throws(() => page({ revision: -1 }));
+  assert.throws(() => page({ revision: 2, archived: "false" }));
+  assert.equal(page({ revision: 2, archived: true }).items[0]?.archived, true);
+});
+
+test("成果分片按字节拼接，核对原始回执、分页方向和文件长度", async () => {
+  const file = { file_id: newId(), name: "清单.md", delivery_id: receipt.delivery_id, size: 3 };
+  const page = { workspace: "助手文件", skill: true, items: [file], next_before: null };
+  const bytes = await readArtifact(file, async offset => ({
+    ...page, data: offset ? "v6o=" : "5A==", next_offset: offset ? null : 1,
+  }));
+  assert.equal(new TextDecoder().decode(bytes), "俪");
+  assert.throws(() => filePage({ ...page, next_before: 3 }, 3));
+  for (const change of [{ data: "" }, { data: "5A==" }, { next_offset: 1 },
+    { items: [{ ...file, delivery_id: newId() }] }, { items: [{ ...file, file_id: newId() }] }]) {
+    await assert.rejects(readArtifact(file, async () => ({ ...page, data: "5L+q", next_offset: null, ...change })));
+  }
+});
+
+test("草稿和首次重试保留已核对的目录身份与只读选择，切到历史不会带入", () => {
+  const directory = { path: "/data/资料甲", write: false, token: "c".repeat(64) };
+  const first = { ...attempt, directory };
+  const saved = JSON.stringify({ text: attempt.text, directory, attempt: first });
+  const draft = restoreDraft(saved, null);
+  assert.deepEqual(draft.directory, directory);
+  assert.deepEqual(draft.attempt, first);
+  const existing = restoreDraft(saved, accepted(receipt, attempt, null));
+  assert.equal(existing.directory, undefined);
+  assert.equal(existing.attempt, null);
+  assert.ok(!directoryGrant({ ...directory, write: 1 }));
+  assert.ok(!directoryGrant({ ...directory, token: "" }));
+});
+
+test("原消息重试保留工作区修订，拒绝无法判定工作范围的返回值", () => {
+  const chat = accepted(receipt, attempt, null);
+  const send = { ...attempt, mode: "existing", workspace_revision: 4 };
+  const draft = restoreDraft(JSON.stringify({ text: send.text, attempt: send }), chat);
+  assert.deepEqual(draft.attempt, send);
+  const data = { path: "/data/资料甲", name: "资料甲", revision: 4, available: true, access: "read" };
+  assert.deepEqual(workspace(data), data);
+  for (const invalid of [{ revision: -1 }, { revision: "4" }, { access: "default" },
+    { access: "enabled" }, { available: null }, { path: "" }]) {
+    assert.throws(() => workspace({ ...data, ...invalid }));
+  }
+});
+
+test("目录选择按宿主能力出现，等待回复时隐藏选择和输入入口", async () => {
+  const render = (native: boolean, waiting = false) => renderToString(createSSRApp({
+    setup() {
+      const host = native ? { pickDirectory() { assert.fail("渲染不得弹出对话框"); } } : {};
+      const directories = usePersonalDirectories(host as ObserverHost, ref(null), ref(waiting), () => {});
+      return directories.panel;
+    },
+  }));
+  const web = await render(false);
+  assert.match(web, /九夏所在机器上的目录/);
+  assert.doesNotMatch(web, /选择文件夹/);
+  const desktop = await render(true);
+  assert.match(desktop, /选择文件夹/);
+  assert.match(desktop, /手动输入目录/);
+  assert.doesNotMatch(await render(true, true), /选择文件夹|手动输入目录/);
+});
+
+test("状态栏显示完整工作区路径与权限，保留切换入口", async () => {
+  const path = "/资料/会议记录/本周";
+  for (const write of [false, true]) {
+    const html = await renderToString(createSSRApp({
+      setup() {
+        const folders = usePersonalDirectories({} as ObserverHost, ref(null), ref(false), () => {});
+        folders.draft.value = { path, token: "a".repeat(64), write };
+        return () => folders.statusBar(false);
+      },
+    }));
+    assert.match(html, /aria-label="切换工作区"/);
+    assert.ok(html.includes(">" + path + "<"));
+    assert.ok(html.includes(write ? ">可修改<" : ">只读<"));
+  }
+});
+
+test("没有模型时可直接连接，有模型时只显示菜单入口", async () => {
+  const render = (models: string[], model = "") => renderToString(createSSRApp(PersonalModelMenu, { models, model }));
+  const empty = await render([]);
+  assert.match(empty, /连接模型/);
+  assert.doesNotMatch(empty, /aria-haspopup/);
+  for (const model of ["", "当前模型", "旧模型"]) {
+    const html = await render(["当前模型", "备用模型"], model);
+    assert.match(html, /aria-haspopup="menu"/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /模型设置|连接模型/);
+    assert.ok(html.includes(model === "旧模型" ? "旧模型（不可用）" : model || "选择模型"));
+  }
+});

@@ -1,17 +1,47 @@
 """Project 管理的版本化 SQLite 存储与写入回执。"""
 
 import json
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
+from tempfile import mkstemp
 
 from ghrah.legacy.persistence.file_lock import file_lock
 
 from .results import SubjectError, Write
 
 APPLICATION_ID = 0x4748504A
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
+PERSONAL_SCHEMA = """
+CREATE TABLE personal_assistant (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    seed TEXT NOT NULL,
+    project_id TEXT REFERENCES projects(project_id),
+    template_id TEXT,
+    agent_id TEXT REFERENCES project_agents(agent_id),
+    started INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE personal_chats (
+    chat_id TEXT PRIMARY KEY,
+    first_request TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    room_id TEXT UNIQUE REFERENCES rooms(room_id),
+    branch_id TEXT UNIQUE,
+    bound INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE personal_sends (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT UNIQUE NOT NULL,
+    chat_id TEXT NOT NULL REFERENCES personal_chats(chat_id),
+    fingerprint TEXT NOT NULL
+);
+CREATE INDEX personal_sends_by_chat ON personal_sends(chat_id,seq);
+"""
+
+
 SCHEMA = """
 CREATE TABLE projects (
     project_id TEXT PRIMARY KEY,
@@ -171,6 +201,37 @@ INSERT INTO instance_appearance (singleton) VALUES (1);
 """
 
 
+V15_SCHEMA = (
+    SCHEMA
+    + TEMPLATE_SCHEMA
+    + AGENT_SCHEMA
+    + ROOM_MEMBERS_SCHEMA
+    + ROOM_ATTACHMENTS_SCHEMA
+    + PROJECT_RECOVERY_UPGRADE
+    + AGENT_DELETION_UPGRADE
+    + APPEARANCE_UPGRADE
+)
+
+
+def _upgrade_v15(db: sqlite3.Connection, path: Path) -> None:
+    """比对原版表结构，生成一致快照后在单个事务中升级。"""
+    with closing(sqlite3.connect(":memory:")) as expected:
+        expected.executescript(V15_SCHEMA)
+        shape = "SELECT name, sql FROM sqlite_schema WHERE type='table' ORDER BY name"
+        if (
+            expected.execute(shape).fetchall() != [tuple(row) for row in db.execute(shape)]
+            or db.execute("PRAGMA foreign_key_check").fetchone()
+        ):
+            raise ValueError("Project 数据库版本不兼容，请为当前版本使用新的数据目录")
+    fd, backup = mkstemp(dir=path.parent, prefix=path.name + ".v15-", suffix=".bak")
+    os.close(fd)
+    with closing(sqlite3.connect(backup)) as copy:
+        db.backup(copy)
+    db.executescript(
+        f"BEGIN IMMEDIATE; {PERSONAL_SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+    )
+
+
 @contextmanager
 def open_database(path: Path) -> Iterator[sqlite3.Connection]:
     """独占打开当前 Subject 数据库，空目录直接初始化。"""
@@ -190,12 +251,12 @@ def open_database(path: Path) -> Iterator[sqlite3.Connection]:
                 "SELECT 1 FROM sqlite_schema LIMIT 1"
             ).fetchone() is None:
                 db.executescript(
-                    f"BEGIN IMMEDIATE; {SCHEMA} {TEMPLATE_SCHEMA} {AGENT_SCHEMA} "
-                    f"{ROOM_MEMBERS_SCHEMA} {ROOM_ATTACHMENTS_SCHEMA} {PROJECT_RECOVERY_UPGRADE} "
-                    f"{AGENT_DELETION_UPGRADE} {APPEARANCE_UPGRADE} "
+                    f"BEGIN IMMEDIATE; {V15_SCHEMA} {PERSONAL_SCHEMA} "
                     f"PRAGMA application_id = {APPLICATION_ID}; "
                     f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
                 )
+            elif (owner, version) == (APPLICATION_ID, 15):
+                _upgrade_v15(db, path)
             elif (owner, version) != (APPLICATION_ID, SCHEMA_VERSION):
                 raise ValueError("Project 数据库版本不兼容，请为当前版本使用新的数据目录")
             db.execute("PRAGMA journal_mode = WAL")

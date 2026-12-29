@@ -1,7 +1,7 @@
 import type { ObserverConnectionState, ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
-import { Comment, Teleport, defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId } from "vue";
-import type { InstanceScope, InstanceSettingsScope, SettingsRoute } from "./settings-contract.ts";
+import { Comment, Teleport, defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, useId } from "vue";
+import type { ChatConnectionsScope, InstanceScope, InstanceSettingsScope, SettingsRoute } from "./settings-contract.ts";
 import { instanceStyles } from "./instance-styles.ts";
 
 const nameKey = "ghrah.instance-profile.display-name";
@@ -22,7 +22,7 @@ export default defineComponent({
   inheritAttrs: false,
   props: {
     host: { type: Object as PropType<ObserverHost>, required: true },
-    scope: Object as PropType<InstanceScope>,
+    scope: Object as PropType<InstanceScope | ChatConnectionsScope>,
   },
   setup(props, { slots }) {
     const connection = props.host.connection;
@@ -54,6 +54,7 @@ export default defineComponent({
     }
 
     onMounted(() => {
+      if (props.scope && "connectionsOnly" in props.scope) return;
       unsubscribe = connection.subscribe((state) => { status.value = state; });
       document.addEventListener("pointerdown", outside);
     });
@@ -120,6 +121,9 @@ export default defineComponent({
     }
 
     return () => {
+      if (props.scope && "connectionsOnly" in props.scope) {
+        return renderSlot(slots, "settings", { ...props.scope }, () => [h("span", "模型设置暂不可用。")]);
+      }
       const settings: InstanceSettingsScope = {
         open: settingsOpen.value,
         route: settingsRoute.value,

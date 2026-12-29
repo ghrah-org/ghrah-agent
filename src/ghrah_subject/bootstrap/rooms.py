@@ -16,6 +16,7 @@ from ..adapters.persistence.room_dispatch import SQLiteDispatchWriter
 from ..adapters.persistence.room_writer import SQLiteRoomWriter
 from ..adapters.temporary_uploads import TemporaryUpload
 from ..routing.dispatch import Dispatcher
+from ..routing.facades.personal_chat import PersonalChatFacade
 from ..routing.facades.project_agents import ProjectAgentFacade
 from ..routing.facades.room_attachments import RoomAttachmentFacade
 from ..routing.facades.room_chat import RoomChatFacade
@@ -64,12 +65,14 @@ def room_bindings(
     queries: RoomQueries | None = None,
     uploads: RoomAttachmentCommands | None = None,
     *,
+    personal: PersonalChatFacade | None = None,
     attachments_enabled: bool = False,
     human_input_enabled: bool = False,
 ) -> dict[type, object | None]:
     """目录独立可用，成员页沿用项目 Agent 控制条件。"""
     reads = queries or room_queries(db)
     return {
+        PersonalChatFacade: personal,
         RoomChatFacade: RoomChatFacade(
             RoomChatCommands(
                 dispatch_commands(db),

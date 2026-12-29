@@ -6,12 +6,16 @@ from pathlib import Path
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+from template_fixture import TemplateFixture
+
 from ghrah_subject.adapters.persistence.template_reader import SQLiteTemplateReader
 from ghrah_subject.bootstrap.provider_host import invoke_template
 from ghrah_subject.entity.common import CallContext, SubjectError
 from ghrah_subject.entity.persistence import SummaryPage, TemplateFilter
 from ghrah_subject.entity.template_config import MemberSnapshot, TemplateDetail
 from ghrah_subject.routing.dispatch import Dispatcher
+from ghrah_subject.routing.facades.personal_chat import PersonalChatFacade
 from ghrah_subject.routing.facades.project_agents import ProjectAgentFacade
 from ghrah_subject.routing.facades.room_attachments import RoomAttachmentFacade
 from ghrah_subject.routing.facades.room_chat import RoomChatFacade
@@ -22,8 +26,6 @@ from ghrah_subject.routing.facades.templates import TemplateFacade
 from ghrah_subject.serialization import encode
 from ghrah_subject.service.templates.queries import TemplateQueries
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
-from template_fixture import TemplateFixture
 
 CTX = CallContext("reader", "agent-templates", "read", None)
 CONFIG = {
@@ -123,6 +125,7 @@ async def test_queries_preserve_exact_revision_and_public_contract(queries):
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
     old = {"template_id": ref, "revision": 1}

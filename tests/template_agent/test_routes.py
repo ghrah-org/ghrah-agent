@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.declarations import (
     LARGE_PAYLOADS,
     ROOM_PAYLOADS,
@@ -26,6 +28,7 @@ from ghrah_subject.entity.template_config import TemplateDetail, TemplateWrite
 from ghrah_subject.protocol import ProjectProtocol
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import Dispatcher, index_routes
+from ghrah_subject.routing.facades.personal_chat import PersonalChatFacade
 from ghrah_subject.routing.facades.project_agents import ProjectAgentFacade
 from ghrah_subject.routing.facades.room_attachments import RoomAttachmentFacade
 from ghrah_subject.routing.facades.room_chat import RoomChatFacade
@@ -36,7 +39,6 @@ from ghrah_subject.routing.facades.templates import TemplateFacade
 from ghrah_subject.routing.routes import ROUTES
 from ghrah_subject.storage import open_database
 from ghrah_subject.template_protocol import ACTIONS as TEMPLATE_ACTIONS
-from jsonschema import Draft202012Validator
 
 PACKAGE = Path(__file__).resolve().parents[2]
 CTX = CallContext("observer", "/browser", "call", None)
@@ -45,9 +47,9 @@ REF = {"template_id": "a" * 32}
 
 def test_index_is_exhaustive_unique_and_read_only():
     index = index_routes(ROUTES)
-    assert set(index) == set(Action) and len(index) == 30
-    assert len({route.handler for route in ROUTES}) == 30
-    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 60
+    assert set(index) == set(Action) and len(index) == 36
+    assert len({route.handler for route in ROUTES}) == 36
+    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 72
     with pytest.raises(TypeError):
         index["template_get"] = ROUTES[0]
     first, other = ROUTES[:2]
@@ -222,6 +224,7 @@ async def test_invalid_input_never_reaches_business_service(action, body):
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
     with pytest.raises(SubjectError) as exc:
@@ -300,6 +303,7 @@ def test_canonical_table_cannot_redirect_detail_to_members(monkeypatch, swap):
                 RoomAttachmentFacade: None,
                 RoomHistoryFacade: None,
                 RoomChatFacade: None,
+                PersonalChatFacade: None,
             }
         )
 
@@ -357,7 +361,10 @@ def test_duplicate_bindings_report_both_sources_before_merging():
 
 
 async def test_third_facade_needs_no_dispatcher_branch(monkeypatch):
-    from ghrah_subject.entity.template_dto import TemplateListInputDTO, TemplateListOutputDTO
+    from ghrah_subject.entity.template_dto import (
+        TemplateListInputDTO,
+        TemplateListOutputDTO,
+    )
     from ghrah_subject.routing import routes
     from ghrah_subject.routing.actions import implements
 
@@ -382,6 +389,7 @@ async def test_third_facade_needs_no_dispatcher_branch(monkeypatch):
         RoomAttachmentFacade: None,
         RoomHistoryFacade: None,
         RoomChatFacade: None,
+        PersonalChatFacade: None,
     }
     with pytest.raises(ValueError, match="template_list"):
         Dispatcher(bindings)
@@ -416,6 +424,7 @@ def test_missing_or_explicitly_disabled_creation_cannot_enable_agent_management(
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
     with open_database(tmp_path / "subject.db") as db:

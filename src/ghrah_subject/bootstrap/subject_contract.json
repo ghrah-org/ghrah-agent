@@ -92,7 +92,13 @@
         "appearance_upload_begin",
         "appearance_upload_append",
         "appearance_upload_finish",
-        "appearance_upload_abort"
+        "appearance_upload_abort",
+        "personal_chat_list",
+        "personal_chat_send",
+        "personal_chat_files",
+        "personal_chat_workspaces",
+        "personal_chat_switch",
+        "personal_chat_draft"
       ]
     },
     "lifecycle": {

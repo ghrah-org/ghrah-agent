@@ -2,17 +2,21 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
 import { defineComponent, h, renderSlot } from "vue";
 import type { ProjectNavigationScope } from "./api.ts";
+import type { ChatConnectionsScope } from "./settings-contract.ts";
 import Instance from "./instance.ts";
 import { RoomNavigation } from "./room-navigation.ts";
 
 export default defineComponent({
   inheritAttrs: false,
   props: {
-    scope: { type: Object as PropType<ProjectNavigationScope>, required: true },
+    scope: { type: Object as PropType<ProjectNavigationScope | ChatConnectionsScope>, required: true },
     host: { type: Object as PropType<ObserverHost>, required: true },
   },
   setup(props, { slots }) {
     return () => {
+      if ("connectionsOnly" in props.scope) {
+        return renderSlot(slots, "instance", { ...props.scope }, () => [h("span", "实例设置暂不可用。")]);
+      }
       const scope = {
         target: props.scope.profileTarget,
         settingsTarget: props.scope.settingsTarget,

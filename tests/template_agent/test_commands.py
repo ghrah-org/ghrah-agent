@@ -6,6 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.composition import compose_templates, template_commands
 from ghrah_subject.bootstrap.provider_host import invoke_template
 from ghrah_subject.entity.common import CallContext, SubjectError
@@ -17,6 +19,7 @@ from ghrah_subject.entity.template_config import (
     UpdateConfig,
 )
 from ghrah_subject.routing.dispatch import Dispatcher
+from ghrah_subject.routing.facades.personal_chat import PersonalChatFacade
 from ghrah_subject.routing.facades.project_agents import ProjectAgentFacade
 from ghrah_subject.routing.facades.room_attachments import RoomAttachmentFacade
 from ghrah_subject.routing.facades.room_chat import RoomChatFacade
@@ -26,7 +29,6 @@ from ghrah_subject.routing.facades.room_members import RoomMemberFacade
 from ghrah_subject.routing.facades.templates import TemplateFacade
 from ghrah_subject.service.templates.commands import TemplateCommands
 from ghrah_subject.storage import open_database
-from jsonschema import Draft202012Validator
 
 CTX = CallContext("observer", "/browser", "call", None)
 META = Metadata("demo", "writer", tags=("b", " a ", "a"))
@@ -143,6 +145,7 @@ async def test_malformed_write_never_calls_commands(action, arguments):
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
     with pytest.raises(SubjectError) as exc:

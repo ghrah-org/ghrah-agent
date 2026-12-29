@@ -12,6 +12,7 @@ import Instance from "./instance.ts";
 import { notice, useCommands, usePage } from "./controls.ts";
 import type { ProjectView } from "./project-navigation.ts";
 import { projectViews } from "./project-navigation.ts";
+import { PersonalChat } from "./personal-chat.ts";
 import { ProjectSelector } from "./project-selector.ts";
 import { ProjectSettings } from "./project-settings.ts";
 import { RoomDetails } from "./room-details.ts";
@@ -39,6 +40,8 @@ export default defineComponent({
     const projects = usePage(api.projects);
     const rooms = useRoomDirectory(api);
     const initial = initialWorkspace(new URL(window.location.href));
+    const direct = ref(!host.borrowed && !host.hosting && !initial.activeKey && !initial.selected);
+    const canChat = ref(!host.borrowed);
     const tabs = useWorkspaceTabs(initial);
     const selected = ref(initial.selected);
     let selectionVersion = 0;
@@ -116,7 +119,7 @@ export default defineComponent({
       for (const request of detailRequests.values()) request.abort();
     });
     onMounted(() => {
-      void projects.read();
+      if (!direct.value) void projects.read();
       for (const tab of initial.tabs) {
         if (!details.has(tab.projectId) && !detailRequests.has(tab.projectId)) void readProject(tab.projectId);
         if (tab.kind === "room" && tab !== tabs.active.value) void refreshTabRoom(tab, restoreRequest.signal);
@@ -242,7 +245,16 @@ export default defineComponent({
       return { title: label, project };
     }
 
+    function workbench(unavailable = false) {
+      if (unavailable) canChat.value = false;
+      direct.value = false;
+      void projects.read();
+    }
+
     return () => {
+      if (direct.value) return h(PersonalChat, { host, onWorkbench: workbench }, {
+        navigation: slots.navigation,
+      });
       const project = selected.value ? details.get(selected.value) ?? null : null;
       const listed = projects.data.value.items;
       const projectItems = project && !listed.some((item) => item.project_id === project.project_id)
@@ -293,7 +305,9 @@ export default defineComponent({
       }, [
         h("style", styles + roomWorkspaceStyles + workspaceStyles),
         h(ProjectSelector, {
-          projects: projectItems, selected: selected.value ?? undefined, error: creation.error.value,
+          projects: projectItems,
+          openChat: canChat.value ? () => { direct.value = true; } : undefined,
+          selected: selected.value ?? undefined, error: creation.error.value,
           busy: creation.busy.value, loading: projects.loading.value, hasMore: projects.data.value.next !== null, create,
           onMore: () => projects.read(true), onSelect: selectProject,
         }),

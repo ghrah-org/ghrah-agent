@@ -90,7 +90,20 @@ export const settingsStyles = `
   font: inherit;
   cursor: pointer;
 }
+.instance-quick-connections {
+  margin: auto; inline-size: min(64rem, 94vw); block-size: min(47rem, 92dvh);
+  border: 1px solid var(--settings-border); border-radius: 1rem;
+  box-shadow: 0 24px 76px #10142533;
+}
+.instance-quick-connections::backdrop { background: var(--ghrah-ui-color-dialog-overlay, #17213d55) }
+.instance-quick-connections .instance-settings-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
+.instance-quick-connections .instance-settings-toolbar { min-block-size: 4.5rem; padding-block: .6rem }
+.instance-quick-connections .instance-settings-toolbar button {
+  inline-size: auto; block-size: auto; padding: .65rem 1rem; border-radius: .7rem;
+  background: var(--ghrah-ui-color-highlight, #555ccb); color: var(--ghrah-ui-color-on-highlight, white);
+}
 @media (width <= 44rem) {
+  .instance-quick-connections { inline-size: 100vw; block-size: 100dvh; border: none; border-radius: 0 }
   .instance-settings-layout { grid-template-columns: minmax(6.75rem, 29%) minmax(0, 1fr); }
   .instance-settings-heading { padding-inline: var(--ghrah-ui-space-2, 0.5rem); gap: 0.375rem; }
   .instance-settings-brand { inline-size: 1.75rem; block-size: 1.75rem; border-radius: var(--ghrah-ui-radius-md, 0.5rem); }

@@ -11,8 +11,15 @@ export interface InstanceScope {
 export interface InstanceSettingsScope {
   readonly open: boolean;
   readonly route: SettingsRoute | null;
+  readonly connectionsOnly?: boolean;
   readonly target?: HTMLElement | null;
   readonly appearance?: AppearanceScope;
   close(): void;
   setAvailable(routes: readonly SettingsRoute[]): void;
+}
+
+// 沿用 Observer 发布的 navigation → instance → settings 插槽，不传递消息或凭证。
+export interface ChatConnectionsScope extends InstanceSettingsScope {
+  readonly connectionsOnly: true;
+  readonly route: "connections";
 }

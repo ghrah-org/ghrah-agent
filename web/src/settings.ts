@@ -85,7 +85,9 @@ export default defineComponent({
     onBeforeUnmount(() => { if (props.scope.open) props.scope.close(); });
 
     return () => {
+      const quick = props.scope.connectionsOnly;
       const views = pages.flatMap(({ id }) => {
+        if (quick && id !== "connections") return [];
         const view = id === "storage" ? [h(StorageSettingsPage, { host: props.host })]
           : id === "appearance" ? props.scope.appearance && [
             h(AppearanceSettingsPage, { appearance: props.scope.appearance, guard: scopes.appearance }),
@@ -120,7 +122,8 @@ export default defineComponent({
 
       if (props.scope.target === null) return null;
       return h(Teleport, { to: props.scope.target ?? "body" }, [h("dialog", {
-        ref: dialog, class: "instance-settings-dialog", "aria-label": "实例设置",
+        ref: dialog, class: ["instance-settings-dialog", quick && "instance-quick-connections"],
+        "aria-label": quick ? "模型设置" : "实例设置",
         onCancel: (event: Event) => {
           event.preventDefault();
           if (confirm.value) stay();
@@ -129,7 +132,7 @@ export default defineComponent({
       }, [
         h("style", settingsStyles),
         h("div", { class: "instance-settings-layout", inert: confirm.value !== null }, [
-          h("aside", { class: "instance-settings-sidebar" }, [
+          !quick && h("aside", { class: "instance-settings-sidebar" }, [
             h("div", { class: "instance-settings-heading" }, [
               h("span", { class: "instance-settings-brand", "aria-hidden": "true" }, "G"),
               h("div", [h("span", "GHRAH"), h("strong", "实例设置")]),
@@ -144,20 +147,20 @@ export default defineComponent({
           h("div", { class: "instance-settings-main" }, [
             h("header", { class: "instance-settings-toolbar" }, [
               h("div", [
-                h("span", "当前实例"),
-                h("h1", pages.find(({ id }) => id === active)?.title ?? "实例设置"),
+                h("span", quick ? "AgentConf Client" : "当前实例"),
+                h("h1", quick ? "模型设置" : pages.find(({ id }) => id === active)?.title ?? "实例设置"),
               ]),
               h("button", {
-                ref: closeButton, type: "button", disabled: pending, "aria-label": "关闭实例设置",
+                ref: closeButton, type: "button", disabled: pending, "aria-label": quick ? "返回对话" : "关闭实例设置",
                 onClick: () => request(null),
-              }, [h("span", { "aria-hidden": "true" }, "×"), h("small", "ESC")]),
+              }, quick ? "返回对话" : [h("span", { "aria-hidden": "true" }, "×"), h("small", "ESC")]),
             ]),
             h("div", {
               ref: content, class: ["instance-settings-content", { "is-ability": active === "ability" }],
               onFocusin: (event: FocusEvent) => {
                 if (event.target instanceof HTMLElement) pageFocus = event.target;
               },
-            }, props.scope.open ? selected?.view ?? [h("p", { role: "status" }, "当前没有可用的设置页面。")] : []),
+            }, props.scope.open ? selected?.view ?? [h("p", { role: "status" }, quick ? "当前实例没有可用的 AgentConf Client 模型配置页。" : "当前没有可用的设置页面。")] : []),
           ]),
         ]),
         confirm.value && h("div", { class: "instance-settings-scrim" }, [

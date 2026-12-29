@@ -16,7 +16,7 @@ SPDX-License-Identifier = "Apache-2.0"
 # 仅覆盖已核对的 Observer 归档。升级时复核包内许可、来源和摘要。
 [[annotations]]
 path = [
-    "web/src/vendor/ghrah-observer-web-0.2.0.tgz",
+    "web/src/vendor/ghrah-observer-web-0.3.0.tgz",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 chenxya <chenxya@ghrah.org>"

@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+
 from ghrah_subject.bootstrap.room_queries import room_queries
 from ghrah_subject.bootstrap.rooms import attachment_commands, room_commands
 from ghrah_subject.entity.room_attachments import (
@@ -64,7 +65,7 @@ def test_room_attachment_roundtrip_and_scope_after_reopen(tmp_path: Path) -> Non
             )
             rooms.archive(RoomArchiveInputDTO(project, room, 0))
             Projects(db).archive(project_id=project, expected_revision=0)
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)) as db:
         reads = room_queries(db).attachments
         before = tuple(db.iterdump())
@@ -118,6 +119,7 @@ async def test_model_download_falls_back_only_when_unsupported():
 
     from ghrah_kernel.client import RemoteError
     from ghrah_kernel.protocol import ErrorRecord
+
     from ghrah_subject.agent_runtime.model_assets import download_asset
 
     caller = MagicMock()

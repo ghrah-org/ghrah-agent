@@ -9,6 +9,7 @@ from ghrah.legacy.errors import CoreError
 from ghrah_kernel.provider import ProviderFault
 
 from .agent_access import ProjectAgentAccess
+from .personal_workspace import PersonalWorkspace
 from .storage import SubjectError
 from .workspace_ability import (
     CONTRACT,
@@ -28,6 +29,7 @@ class WorkspaceHost:
     effects: WorkspaceEffects
     access: ProjectAgentAccess
     refs: tuple[ToolRef, ...] = FILE_REFS
+    personal: PersonalWorkspace | None = None
 
     def describe(self) -> HostOffer:
         """发布本机文件系统的读取、分页和受管写入操作。"""
@@ -41,7 +43,11 @@ class WorkspaceHost:
         call.authorize()
         address = call.address
         identity = asdict(self.access.for_instance(address.agent_id, address.instance_id))
-        self.effects.prepare(owner, **identity)
+        if self.personal and self.personal.owns(address.agent_id):
+            if call.ref not in self.refs or call.ref.version != "0.4.0":
+                raise CoreError("ACCESS_DENIED", "助手文件未授权此操作")
+        else:
+            self.effects.prepare(owner, **identity)
         return owner, identity
 
     def plan(self, call: HostCall) -> dict:
@@ -51,6 +57,8 @@ class WorkspaceHost:
         if call.ref in REQUEST_WRITES:
             try:
                 owner, identity = self.prepare(call)
+                if self.personal and self.personal.owns(call.address.agent_id):
+                    return self.personal.plan(call, identity["project_id"])
                 return self.effects.file_write_ruling(
                     owner,
                     **identity,
@@ -74,6 +82,18 @@ class WorkspaceHost:
         """读取后复核归属，写入前复核原计划和当前权限。"""
         if call.ref not in self.refs:
             raise CoreError("ACCESS_DENIED", "文件成员未发布")
+        if self.personal and self.personal.owns(call.address.agent_id):
+            _, identity = self.prepare(call)
+            result = await self.personal.invoke(call, identity["project_id"])
+            if (
+                call.ref in READS
+                and asdict(
+                    self.access.for_instance(call.address.agent_id, call.address.instance_id)
+                )
+                != identity
+            ):
+                raise CoreError("ACCESS_DENIED", "读取期间项目归属改变")
+            return result
         if call.ref in READS and call.approval is None:
             owner, identity = self.prepare(call)
             result = await self.effects.read_file_page(

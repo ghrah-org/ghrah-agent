@@ -7,9 +7,9 @@ from ghrah_subject.serialization import encode
 from ghrah_subject.storage import open_database
 
 
-def test_empty_database_is_version_15(tmp_path):
+def test_empty_database_is_version_16(tmp_path):
     with open_database(tmp_path / "empty.sqlite3") as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
         for table in ("rooms", "room_members", "room_turns", "room_attachments", "requests"):
             assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
@@ -52,7 +52,7 @@ async def test_shared_branch_exit_reentry_and_first_receipt_survive_restart(host
             "room_archive", {**sample.scope, "expected_revision": 3}, changed=True, revision=1
         )
     with open_database(sample.path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         rooms = room_queries(db).directory
         replay = room_commands(db).create(
