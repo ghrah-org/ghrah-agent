@@ -509,4 +509,9 @@ async def test_model_reads_scoped_blocks_with_independent_token(
         )
         blocks, size = await model_content(message, "model-step", read, len(content))
         assert offsets == [0, CHUNK_BYTES] and size == len(content)
-        assert blocks == [{"type": "text", "text": f"附件 说明.txt\n{content.decode()}"}]
+        assert blocks == [
+            {
+                "type": "text",
+                "text": f"附件 说明.txt（正文已随消息提供，无需到工作目录查找）\n{content.decode()}",
+            }
+        ]

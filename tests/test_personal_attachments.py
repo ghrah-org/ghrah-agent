@@ -98,8 +98,14 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
             assert prompts == [
                 [
                     {"type": "text", "text": "总结"},
-                    {"type": "text", "text": "附件 notes.txt\nMonday"},
-                    {"type": "text", "text": "附件 more.txt\nTuesday"},
+                    {
+                        "type": "text",
+                        "text": "附件 notes.txt（正文已随消息提供，无需到工作目录查找）\nMonday",
+                    },
+                    {
+                        "type": "text",
+                        "text": "附件 more.txt（正文已随消息提供，无需到工作目录查找）\nTuesday",
+                    },
                 ]
             ]
             ack = await call(
@@ -113,7 +119,12 @@ async def test_first_upload_and_retry(tmp_path: Path) -> None:
                 },
             )
             await _wait_delivery(database, ack["delivery_id"], "completed")
-            assert prompts[-1] == [{"type": "text", "text": "附件 more.txt\nTuesday"}]
+            assert prompts[-1] == [
+                {
+                    "type": "text",
+                    "text": "附件 more.txt（正文已随消息提供，无需到工作目录查找）\nTuesday",
+                }
+            ]
             page = await call("/api/project-room/transcript", scope)
             assert len(page["turns"]) == 2
             assert page["turns"][-1]["blocks"] == [{"type": "file", "attachment_id": second}]

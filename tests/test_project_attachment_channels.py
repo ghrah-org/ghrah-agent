@@ -171,7 +171,14 @@ async def test_attachment_channel_chain_reclaims_both_hops(tmp_path, monkeypatch
                     if row["event"] == "wrote":
                         sent[row["role"]] += row["size"]
                 assert sent == {"subject": len(content.encode()), "core": len(content.encode())}
-                assert prompts == [[{"type": "text", "text": f"附件 notes.txt\n{content}"}]]
+                assert prompts == [
+                    [
+                        {
+                            "type": "text",
+                            "text": f"附件 notes.txt（正文已随消息提供，无需到工作目录查找）\n{content}",
+                        }
+                    ]
+                ]
             else:
                 assert not prompts
     finally:
