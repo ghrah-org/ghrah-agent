@@ -61,6 +61,22 @@ export const personalStyles = `
 .subject-direct .pc-file > span:last-child { flex: none; color: var(--pc-accent) }
 .subject-direct .room-human-input p { margin: 6px 0 }
 .subject-direct .room-human-input button { background: var(--pc-bg); margin-inline-end: 8px }
+.subject-direct .pc-skills { flex: none; margin-inline-start: auto }
+.subject-direct .pc-skills > button { background: var(--pc-faint); font-weight: 550 }
+.subject-direct .pc-skills + .pc-options, .subject-direct .pc-place + .pc-skills { margin-inline-start: 0 }
+.subject-direct .pc-skills dialog { width: min(492px,94%); max-height: 86dvh; overflow: auto; overflow-wrap: anywhere }
+.subject-direct .pc-skills .pc-skill-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.subject-direct .pc-skills .pc-skill-heading button { padding: 0 8px; font-size: 21px }
+.subject-direct .pc-skills p { color: var(--pc-muted); margin: 6px 0 14px; white-space: normal }
+.subject-direct .pc-skills ul { padding: 0; list-style: none; margin: 0 }
+.subject-direct .pc-skills li { margin-top: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--pc-line) }
+.subject-direct .pc-skills .pc-skill-actions { display: flex; gap: 8px; justify-content: end; align-items: center; flex-wrap: wrap }
+.subject-direct .pc-skills small { flex: none; max-width: 100%; white-space: normal }
+.subject-direct .pc-skills .pc-skill-enable { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white) }
+.subject-direct .pc-skills .pc-skill-enable:enabled:hover { background: var(--pc-accent); filter: brightness(1.1) }
+.subject-direct .pc-skills .pc-skill-disable { background: var(--pc-faint) }
+.subject-direct .pc-skills .pc-skill-on { color: var(--pc-accent); font-weight: 600 }
+.subject-direct .pc-skill-status:not(:empty), .subject-direct .pc-skills [role=alert] { margin-top: 12px }
 .subject-direct dialog.pc-preview { width: min(720px,92%); overflow-wrap: anywhere }
 .subject-direct .pc-preview pre, .subject-direct .room-human-input pre {
   white-space: pre-wrap; max-height: 54vh; overflow: auto; background: var(--pc-faint);
@@ -210,6 +226,12 @@ export const personalStyles = `
 .subject-direct .pc-send:disabled { opacity: .55 }
 .subject-direct .pc-bottom > [role] { margin: 0 0 8px; color: var(--pc-muted) }
 .subject-direct .pc-bottom > [role] button { text-decoration: underline }
+@container (min-width: 520px) {
+  .subject-direct .pc-skills li { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 18px; align-items: center }
+  .subject-direct .pc-skills li .pc-skill-heading { justify-content: start; flex-wrap: wrap; gap: 6px 12px }
+  .subject-direct .pc-skills li p { margin-bottom: 0 }
+  .subject-direct .pc-skills .pc-skill-actions { flex-direction: column; max-width: 94px }
+}
 @container (max-width: 650px) {
   .subject-direct aside, .subject-direct .pc-main { grid-column: 1/-1 }
   .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px; gap: 4px; align-items: center; align-self: start; height: 54px }
@@ -223,6 +245,9 @@ export const personalStyles = `
   .subject-direct .pc-directories { padding: 15px }
 }
 @container (max-width: 450px) {
+  .subject-direct header { gap: 5px }
+  .subject-direct header > .pc-place { max-width: 22% }
+  .subject-direct .pc-skills dialog { padding: 16px }
   .subject-direct .pc-compose { padding: 10px }
   .subject-direct .pc-compose footer { gap: 6px }
   .subject-direct .pc-model { position: static }

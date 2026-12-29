@@ -23,10 +23,15 @@ from ..entity.personal_chat import (
     PersonalChatListOutputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSendOutputDTO,
+    PersonalChatSkillSetInputDTO,
+    PersonalChatSkillSetOutputDTO,
+    PersonalChatSkillsOutputDTO,
     PersonalChatSwitchInputDTO,
     PersonalChatSwitchOutputDTO,
     PersonalChatWorkspacesInputDTO,
     PersonalChatWorkspacesOutputDTO,
+    SkillPage,
+    SkillSelection,
 )
 from ..entity.room_attachments import Attachment
 from ..entity.room_dispatch import ChatError
@@ -36,6 +41,10 @@ type Call = Callable[[CallContext, str, dict], Awaitable[dict]]
 
 
 class Skills(Protocol):
+    async def page(self, ctx: CallContext, agent: dict) -> SkillPage: ...
+    async def change(
+        self, ctx: CallContext, agent: dict, request: PersonalChatSkillSetInputDTO
+    ) -> bool: ...
     async def prepare(self, ctx: CallContext, agent: dict) -> None: ...
     async def available(self, ctx: CallContext, agent: dict) -> bool: ...
 
@@ -52,6 +61,7 @@ class Documents(Protocol):
 
 
 class Store(Protocol):
+    def reserve_assistant(self) -> bool: ...
     def setup_done(self, agent_id: str, step: str) -> bool: ...
     def finish_setup(self, agent_id: str, step: str) -> None: ...
     def recent(
@@ -83,6 +93,7 @@ class PersonalChat:
         self.documents: Documents | None = None
         self.directory_selection = False
         self.attachments_enabled = False
+        self.skills_enabled = False
         self.store = store
         self.call = call
         self.lifecycle = lifecycle
@@ -99,7 +110,39 @@ class PersonalChat:
         return replace(
             self.store.recent(before, archived, chat_id),
             attachments_enabled=self.attachments_enabled,
+            skills_enabled=self.skills_enabled,
         )
+
+    async def open_skills(self, ctx: CallContext) -> PersonalChatSkillsOutputDTO:
+        """只在用户打开技能面板时准备助手，不创建对话或启动推理。"""
+        if not self.skills_enabled:
+            raise SubjectError("NOT_SUPPORTED", "当前组合未开放技能设置")
+        async with self._sending, self.lifecycle:
+            self.store.reserve_assistant()
+            before = self.store.assistant()
+            a = await self._assistant(ctx)
+            agent = {"project_id": a.project_id, "agent_id": a.agent_id}
+            steps = ("discovery", "meeting")
+            pending = [step for step in steps if not self.store.setup_done(a.agent_id, step)]
+            await self.skills.prepare(ctx, agent)
+            changed = not before.agent_id or any(
+                self.store.setup_done(a.agent_id, step) for step in pending
+            )
+            return PersonalChatSkillsOutputDTO(await self.skills.page(ctx, agent), changed)
+
+    async def set_skill(
+        self, ctx: CallContext, request: PersonalChatSkillSetInputDTO
+    ) -> PersonalChatSkillSetOutputDTO:
+        """按用户看过的修订修改同一位助手，不能由浏览器指定 Agent。"""
+        if not self.skills_enabled:
+            raise SubjectError("NOT_SUPPORTED", "当前组合未开放技能设置")
+        async with self._sending, self.lifecycle:
+            a = self.store.assistant() if self.store.personal_project() else None
+            if not a or not a.agent_id:
+                raise SubjectError("REVISION_CONFLICT", "请先打开技能列表")
+            agent = {"project_id": a.project_id, "agent_id": a.agent_id}
+            changed = await self.skills.change(ctx, agent, request)
+            return PersonalChatSkillSetOutputDTO(SkillSelection(request.key, request.enabled), changed)
 
     async def files(
         self, ctx: CallContext, request: PersonalChatFilesInputDTO

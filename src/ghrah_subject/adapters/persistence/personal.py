@@ -86,13 +86,17 @@ class PersonalStore:
                 return Accepted(req.chat_id, row[1], row[2], req.client_request_id, row[3], row[4])
         return None
 
+    def reserve_assistant(self) -> bool:
+        """显式打开技能设置时可先认领助手，不创建对话。"""
+        return self.db.execute(
+            "INSERT OR IGNORE INTO personal_assistant(singleton,seed) VALUES(1,?)",
+            (uuid4().hex,),
+        ).rowcount == 1
+
     def draft(self, chat_id: str, title: str) -> Conversation:
         """附件草稿只占用一个空室。冒号不能出现在真实发送请求号中。"""
         with transaction(self.db):
-            self.db.execute(
-                "INSERT OR IGNORE INTO personal_assistant(singleton,seed) VALUES(1,?)",
-                (uuid4().hex,),
-            )
+            self.reserve_assistant()
             self.db.execute(
                 """INSERT OR IGNORE INTO personal_chats(chat_id,first_request,title,endpoint)
                    VALUES (?,?,?,'')""",
@@ -137,10 +141,7 @@ class PersonalStore:
                 if req.mode != "new":
                     raise SubjectError("NOT_FOUND", "私聊不存在")
                 title = req.text.strip().splitlines()[0][:36]
-                self.db.execute(
-                    "INSERT OR IGNORE INTO personal_assistant(singleton,seed) VALUES(1,?)",
-                    (uuid4().hex,),
-                )
+                self.reserve_assistant()
                 self.db.execute(
                     """INSERT INTO personal_chats(chat_id,first_request,title,endpoint)
                     VALUES (?,?,?,?)""",

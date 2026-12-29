@@ -6,7 +6,7 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 在启用完整 Agent 能力的组合中，首次打开应用即可输入。只有一个模型时自动选中，有多个时在发送按钮旁选择。没有模型时，点发送按钮旁的“连接模型”打开 AgentConf Client。选供应商，按需填写连接信息并启用模型。点“返回对话”后自动刷新列表，草稿和输入焦点保留。已有模型时，展开模型菜单，点底部的“模型设置”即可打开连接页。已发出的对话沿用原模型，端点失效时可重连或选择其他模型。首次发送时才会装配助手和分支。超时后用原消息重试可取回同一次投递的回执。助手被手动停用后，需要明确选择“启动并发送”。
 
-使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 25 和 Web 修订 25。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
+使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 27 和 Web 修订 28。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
 
 ## 发送附件
 
@@ -56,9 +56,15 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 发布 `POST /api/subject/project/personal-chat-files` 需要给 Observer 增加 `personal_chat_files`，同时允许挂载、读写工作区配置、成员查询与更新、Room 人工答复。使用 `ghrah.fs@0.4.0` 的目录列表、文件搜索、读取和写入。获得完整文件和人工答复能力后，支持隔离的主机可另行绑定 `ghrah.shell@0.1.0` 的 `execute_command`。工具和界面需配套升级。工作区库以附加表 `shell_requests` 记录可以发起审批的投递。旧文件回执不授予命令权限，Skill 加载不授予脚本执行权限。
 
-私聊首次发送时通过 `project_agent_ability_list` 和 `project_agent_ability_update_members` 装配 `ghrah.skill@0.1.0` 的 `search_skills`、`load_skill`。无需发布文件入口或建立工作区。装配回执仅用于避免重复添加，技能可用性由 Core 成员授权与可用状态决定。旧工作区中遗留的技能标志不再读写。
+在私聊右上角打开「技能」，按名称或用途搜索，选择「启用」或「停用」。设置适用于小九的所有私聊。首次打开可以先准备助手，不创建对话、不调用模型。启用从下一次发送起可用，停用会拒绝后续读取，已返回的文字仍在历史中。含多项技能时可以整组启停。同一组的普通工具、MCP、脚本及文件权限不会随之开放。
+
+完整组合为 Observer 同时发布 `personal_chat_skills` 与 `personal_chat_skill_set`，保留 `project_agent_ability_list` 和 `project_agent_ability_update_members`，允许 Subject 通过 `catalog_groups`、`catalog_list` 读取 Core 目录。私聊列表的 `skills_enabled` 控制入口，无需工作区。旧组合未提供这些动作时仍可聊天。
+
+首次打开「技能」或发送私聊时通过 `project_agent_ability_list` 和 `project_agent_ability_update_members` 装配 `ghrah.skill@0.1.0` 的 `search_skills`、`load_skill`。无需发布文件入口或建立工作区。装配回执仅用于避免重复添加，技能可用性由 Core 成员授权与可用状态决定。旧工作区中遗留的技能标志不再读写。
 
 [会议行动清单](src/ghrah_subject/personal_abilities/ability.yaml)随服务 wheel 交付。组合需为 Subject 到 Core 能力目录开放 `import_begin`、`import_append`、`import_finish`、`import_abort`，供服务导入固定的 `jiuxia.office@0.1.0`，随后按导入前的成员修订授予 `meeting-notes` 按需读取权限。新助手的模型请求不预置正文。已有成员保留常驻、按需、撤权或换版决定。撤权或移除后，后续发送不会重新添加已装配的成员。缺少导入授权或同版本内容冲突时，会议技能不可用，文件工具可以独立工作。
+
+[技能验收](tests/test_personal_skill_settings.py)默认用本机 HTTP 夹具验证开关和交付。可另设 `GHRAH_SKILL_TEST_PORT` 与 `GHRAH_SKILL_TEST_MODEL`，运行其中的 `test_local_model_chooses_skill`。它通过 `127.0.0.1` 调用指定端口的免认证 Chat Completions 测试模型，只发送临时助手与模拟会议材料，不预选工具。通过需先搜到会议技能、读取正文和清单，并在最终答复中填写表头、相对日期和缺失负责人。未设置时跳过真实模型实测。
 
 [完整服务声明](services/subject.toml)的 `observer.abilities` 发布 `POST /api/subject/project/personal-chat-list` 与 `POST /api/subject/project/personal-chat-send`。保留旧式授权清单的组合还要为 Observer 授予 `personal_chat_list` 和 `personal_chat_send`，并保留模板、受管 Agent、分支、成员、聊天、Room 更新与归档恢复、轮次控制动作。基础项目组合不发布私聊。快捷入口复用现有的导航、实例设置和 `connections` 插槽，沿用 AgentConf Client 的连接权限。缺少构件时仍可使用已配置的模型。首次打开结构匹配的 v15 主库会在同目录生成 `project.sqlite3.v15-*.bak`，随后事务升级到 v16。已有同名项目和模板不会被认作默认助手资源。
 
@@ -87,8 +93,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 27，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 25、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 27，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
+| ghrah-subject | 0.3.0-alpha.0 修订 28，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 27、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 28，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |

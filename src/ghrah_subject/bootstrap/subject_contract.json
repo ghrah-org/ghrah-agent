@@ -98,7 +98,9 @@
         "personal_chat_files",
         "personal_chat_workspaces",
         "personal_chat_switch",
-        "personal_chat_draft"
+        "personal_chat_draft",
+        "personal_chat_skills",
+        "personal_chat_skill_set"
       ]
     },
     "lifecycle": {

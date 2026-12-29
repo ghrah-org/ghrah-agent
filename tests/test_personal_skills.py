@@ -77,7 +77,12 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
             assert skill["allowed"] and not skill["bind"]
 
         # 新增文件成员的整表写入不能把原有技能变为常驻或撤销。
-        manifest.write_text(full)
+        manifest.write_text(
+            full.replace(
+                '"personal_chat_files",',
+                '"personal_chat_files", "personal_chat_skills", "personal_chat_skill_set",',
+            )
+        )
         async with _edition(manifest, {}) as call:
             await send(call, "with-files")
             assert (await call(FILES, chat))["skill"]
@@ -87,6 +92,27 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
             if backend_available():
                 [shell] = [r for r in page["items"] if r["ref"] == SHELL]
                 assert shell["bind"] and "execute_command" in names[-1]
+                # 面板切换只改技能，不撤销命令，也不能恢复独立撤销的命令。
+                async def toggle(enabled):
+                    settings = await call("project/personal-chat-skills", {})
+                    group = next(r for r in settings["items"] if "会议" in str(r["descriptions"]))
+                    await call(
+                        "project/personal-chat-skill-set",
+                        {
+                            "key": group["key"],
+                            "expected_revision": settings["revision"],
+                            "enabled": enabled,
+                        },
+                    )
+                    rows = (await call(MEMBERS, agent))["items"]
+                    [current] = [r for r in rows if r["kind"] == "skill"]
+                    assert current["allowed"] is enabled and not current["bind"]
+                    return next(r for r in rows if r["ref"] == SHELL)
+
+                assert (await toggle(False))["bind"]
+                await change_member(call, "revoke", {**agent, "ref": SHELL})
+                command = await toggle(True)
+                assert not command["bind"] and not command["allowed"]
             await change_member(call, "revoke", {**agent, "ref": REF})
             assert not (await call(FILES, chat))["skill"]
             page = await call(MEMBERS, agent)
@@ -96,6 +122,7 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
         seen.clear()
         async with _edition(manifest, {}) as call:
             await send(call, "revoked")
+            assert "execute_command" not in names[-1]
             assert not seen["find"]["items"]
             assert seen["stale"] == {"error": "ABILITY_DENIED"}
             assert not (await call(FILES, chat))["skill"]

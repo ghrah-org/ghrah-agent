@@ -19,6 +19,7 @@ import { PersonalModelMenu } from "./personal-model-menu.ts";
 import { RoomCard, roomCardStyles } from "./room/room-card.ts";
 import { attachmentErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
+import { PersonalSkills } from "./personal-skills.ts";
 import { PersonalOptions } from "./personal-options.ts";
 import type { ChatConnectionsScope } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
@@ -63,6 +64,7 @@ export const PersonalChat = defineComponent({
     const checking = ref(false);
     const modelError = ref(false);
     const configuring = ref(false);
+    const skillsEnabled = ref(false);
     const settingsReady = ref(false);
     let catalog: AbortController | undefined;
     const input = ref<HTMLTextAreaElement>();
@@ -105,6 +107,7 @@ export const PersonalChat = defineComponent({
         const page = chatList(await api.call("personal-chat-list", { before: before.value, archived: archived.value }, pending));
         if (pending.aborted) return;
         name.value = page.name;
+        skillsEnabled.value = page.skills;
         attachments.enabled.value = page.attachments;
         const ids = new Set(list.value.map(c => c.chat_id));
         list.value = list.value.concat(page.items.filter(c => !ids.has(c.chat_id)));
@@ -329,6 +332,7 @@ export const PersonalChat = defineComponent({
         h("div", { class: "pc-main" }, [
           h("header", [face(), h("strong", name.value), chat && h("small", chat.title),
             chat && files.status(!folders.enabled.value || !!readOnly),
+            skillsEnabled.value && h(PersonalSkills, { host, disabled: busy.value || configuring.value }),
             chat && h(PersonalOptions, { key: chat.chat_id, host, chat, disabled: busy.value || configuring.value,
               waiting: waiting.value || !!attempt || reading.value || history.failed.value,
               onUpdated(c: Chat) {

@@ -72,7 +72,7 @@ export function chatList(value: unknown) {
       || (typeof value.next_before === "number" && Number.isSafeInteger(value.next_before) && value.next_before > 0))) {
     throw new TypeError("无法读取私聊列表");
   }
-  return { name: value.name, items: value.items, next: value.next_before, attachments: value.attachments_enabled === true };
+  return { name: value.name, items: value.items, next: value.next_before, attachments: value.attachments_enabled === true, skills: value.skills_enabled === true };
 }
 
 export function accepted(value: unknown, request: Send, previous: Chat | null): Chat {

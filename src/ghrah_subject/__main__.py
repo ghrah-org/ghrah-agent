@@ -298,6 +298,10 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 rooms,
             )
             if personal:
+                personal.service.skills_enabled = bool(ability_catalog) and {
+                    "personal_chat_skills", "personal_chat_skill_set",
+                    "project_agent_ability_list", "project_agent_ability_update_members",
+                } <= published_actions
                 personal.service.attachments_enabled = {
                     "personal_chat_draft", *room_attachments.ACTIONS
                 } <= published_actions

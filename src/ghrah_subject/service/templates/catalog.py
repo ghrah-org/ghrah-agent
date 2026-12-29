@@ -32,7 +32,8 @@ def _version_order(item: OptionVersion) -> tuple[tuple[int, int, str], ...]:
     return tuple(parts)
 
 
-def _packages(snapshot: AbilitySnapshot) -> list[Package]:
+def catalog_packages(snapshot: AbilitySnapshot) -> list[Package]:
+    """按现有选择器顺序解析可选版本、工具和技能。"""
     groups: dict[tuple[str, str], dict[str, OptionMember]] = {}
     for entry in snapshot.entries:
         full = entry.package + "." + entry.member
@@ -108,7 +109,7 @@ class TemplateCatalog:
             raise SubjectError("INVALID_ARGUMENT", "成员选项分页游标无效")
         if self.abilities is None:
             raise SubjectError("PROVIDER_UNAVAILABLE", "能力和模板目录暂不可用")
-        packages = _packages(await self.abilities.snapshot(ctx))
+        packages = catalog_packages(await self.abilities.snapshot(ctx))
         if cursor is not None:
             for index, item in enumerate(packages):
                 if item.full_name == cursor:

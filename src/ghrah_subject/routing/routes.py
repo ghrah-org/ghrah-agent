@@ -303,6 +303,20 @@ ROUTES = (
     *_ROOM_HISTORY,
     *_ROOM_CHAT,
     RouteSpec(
+        Action.PERSONAL_CHAT_SKILLS,
+        personal.PersonalChatSkillsInputDTO,
+        personal.PersonalChatSkillsOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.skills,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_SKILL_SET,
+        personal.PersonalChatSkillSetInputDTO,
+        personal.PersonalChatSkillSetOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.set_skill,
+    ),
+    RouteSpec(
         Action.PERSONAL_CHAT_LIST,
         personal.PersonalChatListInputDTO,
         personal.PersonalChatListOutputDTO,

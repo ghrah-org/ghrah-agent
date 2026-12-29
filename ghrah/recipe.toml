@@ -40,11 +40,11 @@ to = "abilities/workspace/"
 
 [packages.ghrah-subject]
 version = "0.3.0-alpha.0"
-revision = 27
+revision = 28
 summary = "Subject 项目服务"
 license = "Apache-2.0"
 maintainers = ["ghrah"]
-requires = [{ id = "ghrah-core", version = "=0.3.0-alpha.0", revision = 25 }, { id = "ghrah-kernel", version = "=0.1.0-alpha.0", revision = 4 }]
+requires = [{ id = "ghrah-core", version = "=0.3.0-alpha.0", revision = 27 }, { id = "ghrah-kernel", version = "=0.1.0-alpha.0", revision = 4 }]
 files = [
     { path = "config/launch-defaults-v1.toml", name = "launch-defaults", format = "toml-defaults" },
     { path = "lib/subject/*.whl", name = "wheel", format = "wheel" },

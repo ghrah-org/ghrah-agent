@@ -21,6 +21,20 @@ class PersonalChatFacade:
         """读取个人会话摘要。"""
         return self.service.recent(request.before, request.archived, request.chat_id)
 
+    @implements(Action.PERSONAL_CHAT_SKILLS)
+    async def skills(
+        self, ctx: CallContext, request: dto.PersonalChatSkillsInputDTO
+    ) -> dto.PersonalChatSkillsOutputDTO:
+        """打开助手技能设置，首次使用可在发送前准备助手。"""
+        return await self.service.open_skills(ctx)
+
+    @implements(Action.PERSONAL_CHAT_SKILL_SET)
+    async def set_skill(
+        self, ctx: CallContext, request: dto.PersonalChatSkillSetInputDTO
+    ) -> dto.PersonalChatSkillSetOutputDTO:
+        """切换一组纯文本技能。"""
+        return await self.service.set_skill(ctx, request)
+
     @implements(Action.PERSONAL_CHAT_WORKSPACES)
     async def workspaces(
         self, ctx: CallContext, request: dto.PersonalChatWorkspacesInputDTO

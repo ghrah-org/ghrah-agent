@@ -33,6 +33,52 @@ class PersonalChatListOutputDTO:
     items: tuple[Chat, ...]
     next_before: int | None
     attachments_enabled: bool = False
+    skills_enabled: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatSkillsInputDTO:
+    """准备默认助手的技能设置，不接受外部地址。"""
+
+
+@dataclass(frozen=True, slots=True)
+class SkillGroup:
+    key: str
+    title: str
+    descriptions: tuple[str, ...]
+    total: int
+    enabled: int
+    can_enable: bool
+    ready: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SkillPage:
+    revision: str
+    items: tuple[SkillGroup, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatSkillsOutputDTO(CommandResult):
+    value: SkillPage
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatSkillSetInputDTO:
+    key: str
+    expected_revision: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SkillSelection:
+    key: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatSkillSetOutputDTO(CommandResult):
+    value: SkillSelection
 
 
 @dataclass(frozen=True, slots=True)

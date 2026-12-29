@@ -226,3 +226,19 @@ test("私聊只响应等待人工输入的命令与文件审批", () => {
   assert.equal(personalApproval({ ...turn, human_input: { kind: "ask", request_id: "r2",
     expires_at: 1234, questions: [] } }), undefined);
 });
+
+test("旧组合隐藏技能入口，面板能区分部分启用、不可用和未启用", async () => {
+  const { skillPage, skillStatus } = await import("../../src/personal-skills.ts");
+  const chats = { name: "小九", items: [], next_before: null };
+  assert.equal(chatList(chats).skills, false);
+  assert.equal(chatList({ ...chats, skills_enabled: true }).skills, true);
+  const group = { key: "example", title: "报告", total: 2, descriptions: ["编写报告"], enabled: 1, ready: true, can_enable: true };
+  const data = { revision: "one", items: [group] };
+  assert.equal(skillStatus(skillPage(data).items[0]!), "已启用 1 / 2 项");
+  assert.equal(skillStatus({ ...group, enabled: 0 }), "未启用");
+  assert.equal(skillStatus({ ...group, ready: false }), "暂不可用");
+  assert.equal(skillStatus({ ...group, enabled: 2 }), "已启用");
+  assert.throws(() => skillPage({ ...data, revision: "" }));
+  assert.throws(() => skillPage({ ...data, items: [group, group] }));
+  assert.throws(() => skillPage({ ...data, items: [{ ...group, enabled: 3 }] }));
+});
