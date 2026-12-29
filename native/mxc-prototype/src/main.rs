@@ -55,12 +55,17 @@ fn wait_for_exit(
     child: &mut v1::MxcProcess,
     stop: &mpsc::Receiver<Option<u8>>,
     unchanged: impl Fn() -> bool,
+    timeout: Option<Instant>,
     mut state: Option<&'static str>,
 ) -> Result<(&'static str, WaitResult), &'static str> {
     let deadline = Instant::now() + Duration::from_secs(12);
     let status = loop {
         if state.is_none() && !unchanged() {
             state = Some("changed-during-run");
+        }
+        // Windows 的非阻塞轮询只读退出状态，调用方须自行执行请求时限。
+        if state.is_none() && timeout.is_some_and(|end| Instant::now() >= end) {
+            state = Some("timed-out");
         }
         if state.is_some() {
             child.kill().map_err(|_| "kill-failed")?;
@@ -121,6 +126,12 @@ fn run() -> Result<Value, &'static str> {
         policy::request(&root, case, true)?,
     );
     #[cfg(windows)]
+    let req = if std::env::args().nth(2).as_deref() == Some("--native-control") {
+        policy::native_control(req)?
+    } else {
+        req
+    };
+    #[cfg(windows)]
     {
         let probe = v1::probe(Some(&req)).map_err(|_| "probe-failed")?;
         if probe.tier.is_none()
@@ -156,6 +167,12 @@ fn run() -> Result<Value, &'static str> {
     if stop.recv_timeout(Duration::from_secs(3)) != Ok(Some(b'M')) {
         return Ok(json!({"state":"not-started"}));
     }
+    let timeout = if cfg!(windows) {
+        req.timeout_ms
+            .map(|ms| Instant::now() + Duration::from_millis(ms.into()))
+    } else {
+        None
+    };
     let mut child = v1::spawn(req, Default::default()).map_err(|_| "spawn-failed")?;
     let input = child.take_stdin().ok_or("missing-stdin")?;
     let mut stdout = child.take_stdout().ok_or("missing-stdout")?;
@@ -184,6 +201,7 @@ fn run() -> Result<Value, &'static str> {
         &mut child,
         &stop,
         unchanged,
+        timeout,
         decision.unwrap_or(Some("unknown")),
     );
     drop(child);
@@ -206,6 +224,7 @@ fn run() -> Result<Value, &'static str> {
         state = "changed-during-run";
     }
     let code = match status {
+        WaitResult::Exited(_) if state == "timed-out" => None,
         WaitResult::Exited(code) => Some(code),
         WaitResult::TimedOut => {
             state = "timed-out";

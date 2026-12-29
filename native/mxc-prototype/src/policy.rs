@@ -63,6 +63,8 @@ pub fn identities(root: &Path) -> Result<Vec<Handle>, &'static str> {
         .collect()
 }
 
+const PWSH: &str = r"C:\Program Files\PowerShell\7";
+
 pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerRequest, &'static str> {
     let name = match case {
         #[cfg(target_os = "linux")]
@@ -82,7 +84,6 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
         clear_policy_on_exit: Some(true),
     };
     let mut req = if windows {
-        const PWSH: &str = r"C:\Program Files\PowerShell\7";
         fs.readonly_paths.push(PWSH.to_owned());
         let mut req = ContainerRequest::new(format!(
             r#""{PWSH}\pwsh.exe" -NoLogo -NoProfile -NonInteractive -Command "{}""#,
@@ -92,6 +93,8 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
         req.environment = Some(vec![
             ("GHRAH_CASE".into(), name.into()),
             ("SystemRoot".into(), r"C:\Windows".into()),
+            // ProcessContainer 需要此变量。合成任务只使用本次已批准的可写目录。
+            ("LOCALAPPDATA".into(), path(&work.join("out"))?),
             ("POWERSHELL_TELEMETRY_OPTOUT".into(), "1".into()),
         ]);
         req
@@ -135,6 +138,26 @@ pub fn request(root: &Path, case: Case, windows: bool) -> Result<ContainerReques
     Ok(req)
 }
 
+// 仅用于显式选择的独立对照组。PowerShell 启动失败时不会转入此处。
+#[cfg(windows)]
+pub fn native_control(mut req: ContainerRequest) -> Result<ContainerRequest, &'static str> {
+    let helper = std::env::current_exe().map_err(|_| "helper-path")?;
+    let examples = helper.parent().ok_or("helper-path")?.join("examples");
+    let program = examples.join("windows_control.exe");
+    if !program.is_file() {
+        return Err("missing-control");
+    }
+    req.command = format!(r#""{}""#, program.to_str().ok_or("invalid-path")?);
+    let fs = req.filesystem.as_mut().ok_or("filesystem")?;
+    let runtime = fs
+        .readonly_paths
+        .iter_mut()
+        .find(|path| path.as_str() == PWSH)
+        .ok_or("runtime")?;
+    *runtime = examples.to_str().ok_or("invalid-path")?.to_owned();
+    Ok(req)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +182,8 @@ mod tests {
             if windows {
                 assert!(matches!(req.containment, Containment::ProcessContainer(_)));
                 assert!(req.command.contains("-NoProfile -NonInteractive"));
+                let env = req.environment.unwrap();
+                assert!(env.contains(&("LOCALAPPDATA".into(), fs.readwrite_paths[0].clone())));
                 assert!(!include_str!("check.ps1").contains('"'));
             } else {
                 assert_eq!(req.containment, Containment::Bubblewrap);

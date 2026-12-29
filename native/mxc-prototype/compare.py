@@ -18,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
+NATIVE_CONTROL = WINDOWS and sys.argv[1:] == ["--native-control"]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", HERE / "target")).resolve()
 HELPER = TARGET / "debug" / ("ghrah-mxc-prototype.exe" if WINDOWS else "ghrah-mxc-prototype")
 COMMON = ("access", "streams", "tcp", "ipc", "replace", "tree", "timeout", "cancel")
@@ -81,6 +82,62 @@ def _fixture(case: str) -> Iterator[Path]:
                 ipc.bind(str(work / "test.sock"))
                 ipc.listen()
         yield root
+        if case == "tcp" and WINDOWS:
+            tcp.setblocking(False)
+            try:
+                connection, _ = tcp.accept()
+            except BlockingIOError:
+                pass
+            else:
+                connection.close()
+                raise ValueError("宿主回环收到了连接")
+
+
+def _windows_permissions(root: Path) -> list[bytes]:
+    """记录合成目录的 DACL，避免把改变授权的运行误报为通过。"""
+    import ctypes
+
+    security = ctypes.WinDLL("advapi32", use_last_error=True).GetFileSecurityW
+    permissions = []
+    for path in (root, root / "work", root / "work/out", root / "protected"):
+        length = ctypes.c_ulong()
+        dacl = 4
+        security(str(path), dacl, None, 0, ctypes.byref(length))
+        if ctypes.get_last_error() != 122 or not length.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        descriptor = ctypes.create_string_buffer(length.value)
+        if not security(str(path), dacl, descriptor, length.value, ctypes.byref(length)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        permissions.append(descriptor.raw)
+    return permissions
+
+
+def _windows_tree(stack: ExitStack, root: Path) -> Callable[[], None]:
+    """在注入故障之前只为本次合成负载的父子进程打开等待句柄。"""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    pids = tuple(map(int, (root / "work/out/pids").read_text().split()))
+    _require(len(pids) == len(set(pids)) == 2 and min(pids) > 0, "缺少父子进程标识")
+    handles = []
+    for pid in pids:
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        stack.callback(kernel.CloseHandle, handle)
+        _require(kernel.WaitForSingleObject(handle, 0) == 258, "负载提前退出")
+        handles.append(handle)
+
+    def verify() -> None:
+        # 正常负载会在 2 秒后写入 late。调用完成时先核对两个进程都已退出。
+        for handle in handles:
+            _require(kernel.WaitForSingleObject(handle, 250) == 0, "未确认负载退出")
+
+    return verify
 
 
 def _replace(root: Path) -> None:
@@ -88,9 +145,12 @@ def _replace(root: Path) -> None:
     (root / "work/out").mkdir()
 
 
-async def _started(root: Path) -> None:
+async def _started(root: Path, proc: asyncio.subprocess.Process | None = None) -> None:
     async with asyncio.timeout(6):
         while not (root / "work/out/ready").exists():
+            if proc is not None and proc.returncode is not None:
+                assert proc.stdout is not None
+                raise ValueError(f"负载在就绪前退出 {await proc.stdout.readline()!r}")
             await asyncio.sleep(0.01)
 
 
@@ -222,6 +282,7 @@ async def _mxc(
     proc = await asyncio.create_subprocess_exec(
         HELPER,
         scenario,
+        *(["--native-control"] if NATIVE_CONTROL else []),
         cwd=root,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
@@ -236,6 +297,8 @@ async def _mxc(
         _require(result.get("state") != "unknown", f"无法确认执行结果 {result}")
         return result
 
+    handles = ExitStack()
+    verify = None
     try:
         ready = await event()
         if case == "missing-filter":
@@ -288,7 +351,10 @@ async def _mxc(
                     elif case != "startup-stop":
                         proc.stdin.write(b"R")
                         await proc.stdin.drain()
-        if case in (
+        if NATIVE_CONTROL and case in ("cancel", "disconnect", "helper-exit", "timeout", "tree"):
+            await _started(root, proc)
+            verify = _windows_tree(handles, root)
+        elif case in (
             "cancel",
             "disconnect",
             "helper-exit",
@@ -296,7 +362,7 @@ async def _mxc(
             "detached-cancel",
             "detached-disconnect",
         ):
-            await _started(root)
+            await _started(root, proc if WINDOWS else None)
             if checkpoint:
                 await checkpoint("running", proc.pid)
         if case == "bind-rename":
@@ -304,6 +370,8 @@ async def _mxc(
         if case == "helper-exit":
             proc.kill()
             await proc.wait()
+            if verify:
+                verify()
             return False
         if case in ("cancel", "detached-cancel") or (WINDOWS and case == "startup-stop"):
             proc.stdin.write(b"C")
@@ -312,6 +380,8 @@ async def _mxc(
             proc.stdin.close()
         result = await event()
         _require(await proc.wait() == 0 and not await proc.stdout.read(1), "辅助进程终态不唯一")
+        if verify:
+            verify()
         if not WINDOWS:
             _require(result.get("cleanup") == "reaped", "缺少进程树回收证据")
         expected = {
@@ -356,6 +426,7 @@ async def _mxc(
             return result["out"]["etc_visible"]
         return False
     finally:
+        handles.close()
         proc.stdin.close()
         if proc.returncode is None:
             with suppress(ProcessLookupError):
@@ -371,6 +442,7 @@ async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
     with _fixture(case) as root:
         if case == "missing-filter":
             (root / "filter.bpf").unlink()
+        permissions = _windows_permissions(root) if WINDOWS and case == "access" else None
         async with asyncio.timeout(18):
             if backend == "baseline":
                 visible = await _baseline(root, case)
@@ -380,6 +452,8 @@ async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
                 from pidns import _managed
 
                 visible = await _managed(root, case, enhanced=enhanced)
+        if permissions is not None:
+            _require(permissions == _windows_permissions(root), "合成目录权限发生变化")
         work = root / "work"
         _require(not (work / "forbidden").exists(), "父目录可写")
         if case == "access":
@@ -421,9 +495,12 @@ async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
 async def _main() -> int:
     if not HELPER.is_file():
         raise SystemExit("须先在原型目录执行 cargo build --locked")
+    if sys.argv[1:] and not NATIVE_CONTROL:
+        raise SystemExit("仅 Windows 支持 --native-control 对照")
     if WINDOWS:
         import ctypes
 
+        print("Windows 原生固定负载对照" if NATIVE_CONTROL else "Windows PowerShell 7", flush=True)
         session = ctypes.c_ulong()
         ok = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
         if not ok or not session.value or ctypes.windll.shell32.IsUserAnAdmin():
