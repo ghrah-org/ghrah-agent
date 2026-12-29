@@ -61,10 +61,10 @@ to = "web/project/icons/"
 
 [packages.subject-project-web]
 version = "0.3.0-alpha.0"
-revision = 21
+revision = 22
 summary = "Subject 项目管理界面"
 license = "Apache-2.0"
 maintainers = ["ghrah"]
 files = [
-    { path = "web/project/", export = "subject", format = "web-assets", members = ["agent-manager.js", "icons/manifest.json", "icons/project.svg", "icons/room.svg", "instance.js", "navigation.js", "project.js", "room-card.js", "settings.js", "template-page.js"] },
+    { path = "web/project/", export = "subject", format = "web-assets", members = ["agent-manager.js", "icons/Fluent-MIT.txt", "icons/manifest.json", "icons/project.svg", "icons/room.svg", "instance.js", "navigation.js", "project.js", "room-card.js", "settings.js", "template-page.js"] },
 ]
