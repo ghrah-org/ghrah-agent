@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "icons": {
+    "project.js": "project.svg",
+    "room.js": "room.svg"
+  }
+}
