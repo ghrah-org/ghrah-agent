@@ -62,6 +62,7 @@ from .config import resolve_launch
 from .entity.common import CallContext
 from .project_agents import BASE_BROWSER_ACTIONS, TURN_ADMISSION
 from .project_agents import USAGE as AGENT_USAGE
+from .personal_abilities import PersonalSkills
 from .personal_workspace import PersonalWorkspace
 from .protocol import (
     ACTIONS,
@@ -204,8 +205,10 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
             personal = None
             if rooms.chat and PERSONAL_REQUIRED <= set(observer_actions):
                 browser_actions.extend(PERSONAL_ACTIONS)
+                store = PersonalStore(db)
+                skills = PersonalSkills(worker.caller, ability_catalog, personal_step, store)
                 personal = PersonalChatFacade(
-                    PersonalChat(PersonalStore(db), personal_step, personal_lock)
+                    PersonalChat(store, personal_step, personal_lock, skills)
                 )
             dispatcher = compose_templates(
                 db,
@@ -251,8 +254,6 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 protocol.workspaces,
                 subject_config.managed_workspace_root
                 or subject_config.database.parent.parent / "workspace",
-                worker.caller,
-                ability_catalog,
                 personal_step,
                 enabled=bool(personal and rooms.human_input and workspace_access == "write"
                     and {"workspace_attach", "personal_chat_files"} <= set(observer_actions)),

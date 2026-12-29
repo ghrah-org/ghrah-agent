@@ -18,7 +18,7 @@ ROOT = TOOLS.parent
 WEB = "subject-project-web"
 SUBJECT = "ghrah-subject"
 TARGET = "linux-x86_64"
-WEB_DIGEST = "57009b45bef3324b4333fe0e46a3f3bb47004b4164e387949b8818663e0e5466"
+WEB_DIGEST = "2bb9c9629cfb77883864e321c8821897bd7fd878b615129326c1e3b094d0dd7f"
 
 
 def _sha(file: Path) -> str:
@@ -72,12 +72,12 @@ def _build(name: str, work: Path, out: Path, source: str | None) -> dict:
     if meta["id"] != name or meta["target"] != TARGET or meta["license"] != "Apache-2.0":
         raise ValueError(f"{name} 包身份或许可证错误")
     if name == SUBJECT and meta["requires"] != [
-        {"id": "ghrah-core", "version": "=0.3.0-alpha.0", "revision": 7},
+        {"id": "ghrah-core", "version": "=0.3.0-alpha.0", "revision": 25},
         {"id": "ghrah-kernel", "version": "=0.1.0-alpha.0", "revision": 4},
     ]:
         raise ValueError("运行依赖偏离已验收的 Core、Kernel 组合")
-    if name == WEB and (meta["revision"] != 20 or archive["sha256"] != WEB_DIGEST):
-        raise ValueError("项目 Web 与修订 20 的归档摘要不一致")
+    if name == WEB and (meta["revision"] != 25 or archive["sha256"] != WEB_DIGEST):
+        raise ValueError("项目 Web 与修订 25 的归档摘要不一致")
     for item in files:
         if _sha(folder / "stage" / item["path"]) != item["sha256"]:
             raise ValueError(f"{name} 文件内容不一致")

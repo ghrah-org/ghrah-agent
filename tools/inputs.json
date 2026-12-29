@@ -3,7 +3,7 @@
     "ghrah_kernel-0.1.0a0-py3-none-any.whl": "482c59b6f54e170ac9f2bcc846c74bdbfe73524d7f3f3f5e35801ea1d7e52db7"
   },
   "core": {
-    "ghrah_core-0.3.0a0-py3-none-any.whl": "a0e389a6c96792c7da9dc18746499b16b1a32a425e2472af80e91826ada61a72",
+    "ghrah_core-0.3.0a0-py3-none-any.whl": "be6dc950a31c3ccbcd1dcd4d798671f572b0ca26baa686e29ce06f53cfcd8199",
     "python-api-v1.json": "d62b133ed4161b98b0ba320503cce90117c47060f5daaaf1e7ad48fa26209162"
   },
   "manager": {

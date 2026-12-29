@@ -11,6 +11,7 @@ from ..entity.common import CallContext, SubjectError
 from ..entity.identifiers import request_key, resource_id, text
 from ..entity.personal_chat import (
     Accepted,
+    ArtifactPage,
     Assistant,
     ChatWorkspace,
     Conversation,
@@ -34,6 +35,11 @@ from ..entity.template_config import is_endpoint_name
 type Call = Callable[[CallContext, str, dict], Awaitable[dict]]
 
 
+class Skills(Protocol):
+    async def prepare(self, ctx: CallContext, agent: dict) -> None: ...
+    async def available(self, ctx: CallContext, agent: dict) -> bool: ...
+
+
 class Documents(Protocol):
     async def prepare(
         self, ctx: CallContext, address: dict, request: PersonalChatSendInputDTO
@@ -42,10 +48,12 @@ class Documents(Protocol):
         self, project: str | None, branch: str | None, path: str | None
     ) -> PersonalChatWorkspacesOutputDTO: ...
     def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
-    def files(self, request: PersonalChatFilesInputDTO) -> PersonalChatFilesOutputDTO: ...
+    def files(self, request: PersonalChatFilesInputDTO) -> ArtifactPage: ...
 
 
 class Store(Protocol):
+    def setup_done(self, agent_id: str, step: str) -> bool: ...
+    def finish_setup(self, agent_id: str, step: str) -> None: ...
     def recent(
         self, before: int | None, archived: bool, chat_id: str | None
     ) -> PersonalChatListOutputDTO: ...
@@ -68,7 +76,10 @@ def require_idle(page: dict) -> None:
 
 
 class PersonalChat:
-    def __init__(self, store: Store, call: Call, lifecycle: asyncio.Lock) -> None:
+    def __init__(
+        self, store: Store, call: Call, lifecycle: asyncio.Lock, skills: Skills
+    ) -> None:
+        self.skills = skills
         self.documents: Documents | None = None
         self.directory_selection = False
         self.attachments_enabled = False
@@ -88,6 +99,24 @@ class PersonalChat:
         return replace(
             self.store.recent(before, archived, chat_id),
             attachments_enabled=self.attachments_enabled,
+        )
+
+    async def files(
+        self, ctx: CallContext, request: PersonalChatFilesInputDTO
+    ) -> PersonalChatFilesOutputDTO:
+        """文件回执沿用原协议，技能状态使用当前助手的实时授权。"""
+        if self.documents is None:
+            raise SubjectError("NOT_SUPPORTED", "未启用助手文件")
+        page = self.documents.files(request)
+        assistant = self.store.assistant()
+        agent = {"project_id": assistant.project_id, "agent_id": assistant.agent_id}
+        return PersonalChatFilesOutputDTO(
+            workspace=page.workspace,
+            skill=await self.skills.available(ctx, agent),
+            items=page.items,
+            next_before=page.next_before,
+            data=page.data,
+            next_offset=page.next_offset,
         )
 
     def _confirmed(self, chat_id: str) -> Conversation:
@@ -385,6 +414,9 @@ class PersonalChat:
                 address = chat.address(a)
                 async with self.lifecycle:
                     self.store.membership(chat, a)
+                    await self.skills.prepare(
+                        ctx, {"project_id": a.project_id, "agent_id": a.agent_id}
+                    )
                     if self.documents is not None:
                         await self.documents.prepare(ctx, address, req)
                     if req.mode == "new":

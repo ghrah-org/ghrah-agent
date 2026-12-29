@@ -5,7 +5,7 @@
 from dataclasses import dataclass
 
 from ...entity import personal_chat as dto
-from ...entity.common import CallContext, SubjectError
+from ...entity.common import CallContext
 from ...service.personal_chat import PersonalChat
 from ..actions import Action, implements
 
@@ -40,9 +40,7 @@ class PersonalChatFacade:
         self, ctx: CallContext, request: dto.PersonalChatFilesInputDTO
     ) -> dto.PersonalChatFilesOutputDTO:
         """查看本段私聊已确认写入的文件。"""
-        if self.service.documents is None:
-            raise SubjectError("NOT_SUPPORTED", "未启用助手文件")
-        return self.service.documents.files(request)
+        return await self.service.files(ctx, request)
 
     @implements(Action.PERSONAL_CHAT_DRAFT)
     async def draft(

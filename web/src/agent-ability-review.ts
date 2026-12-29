@@ -1,3 +1,4 @@
+import { granted, memberInput } from "./agent-ability-view.ts";
 import { h, onScopeDispose, ref, shallowRef } from "vue";
 import type { AgentAbility, AgentScope } from "./agent-manager-client.ts";
 import type { Arguments, ManagementApi, Page } from "./api.ts";
@@ -17,14 +18,15 @@ const operation = "project-agent-ability-update-members";
 function body(scope: AgentScope, draft: Draft): Arguments {
   return {
     ...scope, expected_revision: draft.revision,
-    members: draft.after.map(({ ref, visible, bind }) => ({ ref: { ...ref }, visible, bind })),
+    members: draft.after.map(memberInput),
   };
 }
 
 function describe(row: AgentAbility | undefined, pending = false): string {
   if (!row) return "未加入";
   if (row.adminDenied) return "管理员拒绝";
-  if (!row.bind) return row.visible ? "未授权" : "未授权、隐藏";
+  if (!granted(row)) return row.visible ? "未授权" : "未授权、隐藏";
+  if (row.kind === "skill") return row.bind ? "已授权 · 常驻" : "已授权 · 按需加载";
   return "已授权 · " + (row.bindings.join("、") || (pending ? "工具名待核对" : "无别名"));
 }
 
@@ -58,7 +60,7 @@ export function useMemberReview(
 
   async function submit(draft: Draft, single?: AgentAbility) {
     const args = single ? { ...scope, expected_revision: draft.revision, ref: { ...single.ref } } : body(scope, draft);
-    const action = single ? (single.bind ? "project-agent-ability-revoke" : "project-agent-ability-grant") : operation;
+    const action = single ? (granted(single) ? "project-agent-ability-revoke" : "project-agent-ability-grant") : operation;
     let saved = false;
     await command.run(action, args, () => { saved = true; pending.value = null; });
     if (!saved && !lifetime.signal.aborted && (command.error.value || data().revision !== draft.revision)) {

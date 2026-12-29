@@ -175,6 +175,17 @@ class Artifact:
 
 
 @dataclass(frozen=True, slots=True)
+class ArtifactPage:
+    """工作区返回的成果及分块内容。"""
+
+    workspace: str | None
+    items: tuple[Artifact, ...]
+    next_before: int | None = None
+    data: str | None = None
+    next_offset: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalChatFilesOutputDTO:
     workspace: str | None
     skill: bool

@@ -97,7 +97,7 @@ def resolve_mount(
         raise SubjectError("WORKSPACE_UNAVAILABLE", "已撤销本对话的文件访问")
     key = selected["workspace_id"]
     row = db.execute(
-        """SELECT m.*,a.skill,g.file_revision,g.file_policy,? AS chat_revision,
+        """SELECT m.*,g.file_revision,g.file_policy,? AS chat_revision,
                ? AS access FROM assistant_files a
                JOIN agents g ON g.agent_id=a.agent_id
                JOIN mounts m ON m.workspace_id=?

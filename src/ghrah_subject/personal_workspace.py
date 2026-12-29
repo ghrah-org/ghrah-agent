@@ -15,7 +15,6 @@ from uuid import uuid4
 from ghrah.legacy.ability.host import HostCall
 from ghrah.legacy.agents.entity.tool_approval import DirectPlan
 from ghrah.legacy.errors import CoreError
-from ghrah_kernel.kernel_client import KernelClient
 from ghrah_kernel.provider import ProviderFault
 
 from . import fs_paths
@@ -23,15 +22,15 @@ from .entity.common import CallContext, SubjectError
 from .entity.identifiers import resource_id
 from .entity.personal_chat import (
     Artifact,
+    ArtifactPage,
     ChatWorkspace,
     PersonalChatFilesInputDTO,
-    PersonalChatFilesOutputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSwitchInputDTO,
     PersonalChatWorkspacesOutputDTO,
 )
 from .fs_tools import WorkspaceFileScope, read
-from .personal_abilities import DISCOVERY, FILES, MEETING, add_members, install_skill
+from .personal_abilities import FILES, add_members
 from .personal_directories import (
     choose,
     describe,
@@ -60,8 +59,6 @@ class PersonalWorkspace:
         db: sqlite3.Connection,
         spaces: Workspaces,
         root: Path,
-        caller: KernelClient,
-        catalog: str | None,
         call: Call,
         *,
         enabled: bool,
@@ -70,8 +67,6 @@ class PersonalWorkspace:
         self.db = db
         self.spaces = spaces
         self.root = root
-        self.caller = caller
-        self.catalog = catalog
         self.call = call
 
     def owns(self, agent_id: str) -> bool:
@@ -110,8 +105,7 @@ class PersonalWorkspace:
                 (key, str(folder), identity),
             )
             db.execute("""CREATE TABLE assistant_files(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-                workspace_id TEXT NOT NULL,agent_id TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1, files INTEGER NOT NULL DEFAULT 0,
-                skill INTEGER NOT NULL DEFAULT 0, discovery INTEGER NOT NULL DEFAULT 0)""")
+                workspace_id TEXT NOT NULL,agent_id TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1, files INTEGER NOT NULL DEFAULT 0)""")
             db.execute(
                 "INSERT INTO assistant_files(singleton,workspace_id,agent_id) VALUES(1,?,?)",
                 (key, agent_id),
@@ -145,33 +139,17 @@ class PersonalWorkspace:
     ) -> None:
         """先核对能力与挂载，再为本次发送登记有效范围。工具不可用时允许纯文本。"""
         project = address["project_id"]
-        agent = dict(project_id=project, agent_id=address["agent_id"])
+        agent = {"project_id": project, "agent_id": address["agent_id"]}
         try:
             with self.spaces.open(project, writable=True) as db:
                 self._create(db, address["agent_id"])
                 upgrade(db)
-                state = db.execute("SELECT * FROM assistant_files").fetchone()
-                for field, refs in (
-                    ("files", FILES),
-                    ("discovery", DISCOVERY),
-                    ("skill", [MEETING]),
-                ):
-                    if state[field]:
-                        continue
-                    try:
-                        if field == "skill":
-                            if (
-                                not self.catalog
-                                or not db.execute(
-                                    "SELECT discovery FROM assistant_files"
-                                ).fetchone()[0]
-                            ):
-                                continue
-                            await install_skill(ctx, self.caller, self.catalog)
-                        if await add_members(ctx, self.call, agent, refs):
-                            db.execute(f"UPDATE assistant_files SET {field}=1")
-                    except SubjectError as error:
-                        _LOG.warning("个人助手能力 %s 暂不可用 (%s)", field, error.code)
+                ready = db.execute("SELECT files FROM assistant_files").fetchone()[0]
+                try:
+                    if not ready and await add_members(ctx, self.call, agent, FILES):
+                        db.execute("UPDATE assistant_files SET files=1")
+                except SubjectError as error:
+                    _LOG.warning("个人助手文件能力暂不可用 (%s)", error.code)
         except (OSError, sqlite3.Error, SubjectError) as error:
             if request.directory or request.workspace_revision:
                 raise SubjectError("WORKSPACE_UNAVAILABLE", "无法准备工作区") from error
@@ -364,7 +342,7 @@ class PersonalWorkspace:
             ) from error
         return receipt.value
 
-    def files(self, request: PersonalChatFilesInputDTO) -> PersonalChatFilesOutputDTO:
+    def files(self, request: PersonalChatFilesInputDTO) -> ArtifactPage:
         """限原对话回执查询。读取每一块都复核路径、授权与完整内容摘要。"""
         row = self.db.execute(
             """SELECT r.project_id,c.branch_id FROM personal_chats c
@@ -387,7 +365,7 @@ class PersonalWorkspace:
             except SubjectError:
                 if request.file_id is not None:
                     raise
-                return PersonalChatFilesOutputDTO(None, False, ())
+                return ArtifactPage(None, ())
             rows = db.execute(
                 """SELECT f.*,m.name AS workspace FROM artifacts f LEFT JOIN mounts m USING(workspace_id) WHERE branch_id=?
                 AND (? IS NULL OR file_id=?) AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT 21""",
@@ -411,9 +389,8 @@ class PersonalWorkspace:
                 for r in rows[:20]
             )
             if request.file_id is None:
-                return PersonalChatFilesOutputDTO(
+                return ArtifactPage(
                     mount["name"],
-                    bool(mount["skill"]),
                     items,
                     rows[19]["seq"] if len(rows) > 20 else None,
                 )
@@ -438,9 +415,8 @@ class PersonalWorkspace:
                 raise SubjectError("INVALID_ARGUMENT", "无效的文件位置")
             block = content[request.offset : request.offset + 16384]
             end = request.offset + len(block)
-            return PersonalChatFilesOutputDTO(
+            return ArtifactPage(
                 mount["name"],
-                bool(mount["skill"]),
                 items,
                 data=base64.b64encode(block).decode("ascii"),
                 next_offset=end if end < len(content) else None,
