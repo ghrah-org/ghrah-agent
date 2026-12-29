@@ -291,6 +291,8 @@ dependencies = [
  "same-file",
  "serde_json",
  "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

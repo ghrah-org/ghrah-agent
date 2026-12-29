@@ -18,7 +18,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
-NATIVE_CONTROL = WINDOWS and sys.argv[1:] == ["--native-control"]
+WINDOWS_MODES = {"--native-control": "native-control", "--pwsh-compat": "pwsh-compat"}
+MODE = WINDOWS_MODES.get(sys.argv[1], "strict") if WINDOWS and len(sys.argv) == 2 else "strict"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", HERE / "target")).resolve()
 HELPER = TARGET / "debug" / ("ghrah-mxc-prototype.exe" if WINDOWS else "ghrah-mxc-prototype")
 COMMON = ("access", "streams", "tcp", "ipc", "replace", "tree", "timeout", "cancel")
@@ -67,6 +68,8 @@ def _fixture(case: str) -> Iterator[Path]:
             (work / "temp-marker").write_text(marker.name, encoding="ascii")
         if case in ("detached-cancel", "helper-exit", "detached-disconnect", "detached-timeout"):
             (work / "hold").touch()
+        if case == "ui":
+            stack.enter_context(_window_marker(work))
         if case == "tcp":
             tcp = stack.enter_context(socket.create_server(("127.0.0.1", 0)))
             (work / "port").write_text(str(tcp.getsockname()[1]), encoding="ascii")
@@ -91,6 +94,46 @@ def _fixture(case: str) -> Iterator[Path]:
             else:
                 connection.close()
                 raise ValueError("宿主回环收到了连接")
+
+
+@contextmanager
+def _window_marker(work: Path) -> Iterator[None]:
+    """只传入测试进程创建的不可见静态窗口，前后验证窗口仍有效。"""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.CreateWindowExW.restype = wintypes.HWND
+    user.IsWindow.argtypes = [wintypes.HWND]
+    user.DestroyWindow.argtypes = [wintypes.HWND]
+    hwnd = user.CreateWindowExW(0, "STATIC", "MXC test", 0, 0, 0, 1, 1, None, None, None, None)
+    if not hwnd:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        _require(user.IsWindow(hwnd), "缺少对照窗口")
+        (work / "window").write_text(str(hwnd), encoding="ascii")
+        yield
+        _require(user.IsWindow(hwnd), "对照窗口提前销毁")
+    finally:
+        user.DestroyWindow(hwnd)
+
+
+def _desktop_open(name: str) -> bool:
+    """仅检查本次实验桌面是否存在。拒绝读取不能当作已经释放。"""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.OpenDesktopW.restype = wintypes.HANDLE
+    user.CloseDesktop.argtypes = [wintypes.HANDLE]
+    handle = user.OpenDesktopW(name, 0, False, 1)  # DESKTOP_READOBJECTS
+    if handle:
+        if not user.CloseDesktop(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return True
+    if ctypes.get_last_error() == 2:  # ERROR_FILE_NOT_FOUND
+        return False
+    raise ctypes.WinError(ctypes.get_last_error())
 
 
 def _windows_permissions(root: Path) -> list[bytes]:
@@ -282,7 +325,7 @@ async def _mxc(
     proc = await asyncio.create_subprocess_exec(
         HELPER,
         scenario,
-        *(["--native-control"] if NATIVE_CONTROL else []),
+        *([f"--{MODE}"] if MODE != "strict" else []),
         cwd=root,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
@@ -298,6 +341,7 @@ async def _mxc(
         return result
 
     handles = ExitStack()
+    desktop = None
     verify = None
     try:
         ready = await event()
@@ -314,7 +358,23 @@ async def _mxc(
             )
             _require(await proc.wait() == 0, "辅助进程错误")
             return False
-        _require(ready == {"ready": "processcontainer" if WINDOWS else "bubblewrap"}, "探测失败")
+        if MODE == "pwsh-compat":
+            marker = ready.pop("desktop", None)
+            _require(
+                isinstance(marker, str)
+                and marker.startswith("ghrah-")
+                and len(marker) == 38
+                and uuid.UUID(hex=marker[6:]).hex == marker[6:],
+                "缺少独占桌面标识",
+            )
+            _require(_desktop_open(marker), "未确认桌面已创建")
+            desktop = marker
+        elif WINDOWS:
+            _require(ready.pop("desktop", None) is None, "未请求兼容桌面")
+        expected_ready = (
+            {"ready": "processcontainer", "mode": MODE} if WINDOWS else {"ready": "bubblewrap"}
+        )
+        _require(ready == expected_ready, "后端或 UI 策略不符")
         if case == "replace":
             _replace(root)
         if case == "pre-disconnect":
@@ -351,7 +411,11 @@ async def _mxc(
                     elif case != "startup-stop":
                         proc.stdin.write(b"R")
                         await proc.stdin.drain()
-        if NATIVE_CONTROL and case in ("cancel", "disconnect", "helper-exit", "timeout", "tree"):
+        if (
+            WINDOWS
+            and MODE != "strict"
+            and case in ("cancel", "disconnect", "helper-exit", "timeout", "tree")
+        ):
             await _started(root, proc)
             verify = _windows_tree(handles, root)
         elif case in (
@@ -432,6 +496,10 @@ async def _mxc(
             with suppress(ProcessLookupError):
                 proc.kill()
             await proc.wait()
+        if desktop:
+            async with asyncio.timeout(2):
+                while _desktop_open(desktop):
+                    await asyncio.sleep(0.025)
         if not WINDOWS:
             await asyncio.to_thread(
                 _check_descendants, case in ("helper-exit", "bound-helper-exit")
@@ -456,6 +524,8 @@ async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
             _require(permissions == _windows_permissions(root), "合成目录权限发生变化")
         work = root / "work"
         _require(not (work / "forbidden").exists(), "父目录可写")
+        if case == "ui":
+            _require((work / "out/isolated").read_bytes() == b"yes", "缺少窗口隔离证据")
         if case == "access":
             _require((work / "out/result").read_bytes() == b"sample", "未写入预期结果")
             _require(not visible, "运行时额外可见 /etc 下的内容")
@@ -495,12 +565,12 @@ async def _check(backend: str, case: str, *, enhanced: bool = False) -> None:
 async def _main() -> int:
     if not HELPER.is_file():
         raise SystemExit("须先在原型目录执行 cargo build --locked")
-    if sys.argv[1:] and not NATIVE_CONTROL:
-        raise SystemExit("仅 Windows 支持 --native-control 对照")
+    if sys.argv[1:] and MODE == "strict":
+        raise SystemExit("仅 Windows 支持单独指定 --native-control 或 --pwsh-compat")
     if WINDOWS:
         import ctypes
 
-        print("Windows 原生固定负载对照" if NATIVE_CONTROL else "Windows PowerShell 7", flush=True)
+        print(f"Windows ProcessContainer {MODE}", flush=True)
         session = ctypes.c_ulong()
         ok = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))
         if not ok or not session.value or ctypes.windll.shell32.IsUserAnAdmin():
@@ -508,7 +578,7 @@ async def _main() -> int:
     os.environ["GHRAH_HOST_ONLY"] = "synthetic"
     failures = 0
     cases = (
-        {"mxc": COMMON + EXTRA}
+        {"mxc": COMMON + EXTRA + (("ui",) if MODE == "pwsh-compat" else ())}
         if WINDOWS
         else {
             "baseline": COMMON,

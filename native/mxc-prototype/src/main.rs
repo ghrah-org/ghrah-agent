@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! 单次合成验证。只接收场景名称和启动、停止信号，不接受用户命令。
+#[cfg(windows)]
+mod desktop;
 #[cfg(target_os = "linux")]
 mod linux;
 mod policy;
@@ -126,21 +128,39 @@ fn run() -> Result<Value, &'static str> {
         policy::request(&root, case, true)?,
     );
     #[cfg(windows)]
-    let req = if std::env::args().nth(2).as_deref() == Some("--native-control") {
-        policy::native_control(req)?
-    } else {
-        req
-    };
-    #[cfg(windows)]
-    {
+    let (req, mode, desktop) = {
+        let mut args = std::env::args().skip(2);
+        let (req, mode) = match (args.next().as_deref(), args.next()) {
+            (None, None) => (req, "strict"),
+            (Some("--native-control"), None) => (policy::native_control(req)?, "native-control"),
+            (Some("--pwsh-compat"), None) => (policy::pwsh_compat(req)?, "pwsh-compat"),
+            _ => return Err("invalid-mode"),
+        };
+        let desktop = (mode == "pwsh-compat")
+            .then(desktop::Desktop::create)
+            .transpose()?;
+        let mut req = req;
+        if let Some(d) = desktop.as_ref() {
+            req.environment
+                .as_mut()
+                .ok_or("environment")?
+                .push(("GHRAH_DESKTOP".into(), d.name.clone()));
+        }
         let probe = v1::probe(Some(&req)).map_err(|_| "probe-failed")?;
-        if probe.tier.is_none()
+        if probe.tier != Some("base-container")
             || probe.error.is_some()
-            || probe.needs_dacl_augmentation == Some(true)
+            || probe.needs_dacl_augmentation != Some(false)
         {
             return Err("unsupported-policy");
         }
-    }
+        if mode == "pwsh-compat" {
+            policy::check_ui(&probe.probes.ui_capabilities)?;
+        }
+        (req, mode, desktop)
+    };
+    #[cfg(windows)]
+    emit(json!({"ready": backend, "mode": mode, "desktop": desktop.as_ref().map(|d| &d.name)}))?;
+    #[cfg(not(windows))]
     emit(json!({"ready": backend}))?;
     if signal() != Some(b'G') {
         return Ok(json!({"state":"not-started"}));
