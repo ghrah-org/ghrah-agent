@@ -279,7 +279,7 @@ export const AgentBranches = defineComponent({
     }
 
     function picker(target?: DirectoryBranch) {
-      return branchItems.value.length > 0 && h("label", ["分支", h("select", {
+      return branchItems.value.length > 0 && h("label", { class: "ac-branch-picker" }, ["当前分支", h("select", {
         value: target?.branch_id ?? "",
         onChange: (event: Event) => {
           requestedNode.value = null;
@@ -320,45 +320,49 @@ export const AgentBranches = defineComponent({
       const currentDefault = roomDefault(target);
       const activeRooms = target.rooms.filter((room) => room.active);
       const room = selectedRoom(target);
-      return [
-        h("div", { class: "project-agent-session-controls" }, [
-          props.roomDefaultBranchEditable && !target.archived && activeRooms.length > 1 &&
-            h("label", ["设置默认分支的 Room", h("select", {
-              value: room?.roomId ?? "",
-              onChange: (event: Event) => { defaultRoomId.value = (event.target as HTMLSelectElement).value; },
-            }, activeRooms.map((entry) => h("option", { key: entry.roomId, value: entry.roomId }, entry.name)))]),
-          room && h("span", { role: "status" }, "Room 默认分支 · " +
-            (branchItems.value.find((row) => row.branch_id === room.defaultBranchId)?.name ?? "请加载对应分支")),
-          room && props.roomDefaultBranchEditable && !target.archived &&
-            h("button", {
-              type: "button",
-              disabled: savingDefault.value || room.defaultBranchId === target.branch_id || branches.loading.value,
-              onClick: () => setRoomDefault(target),
-            }, "设为 Room 默认分支"),
-          canUpdate && h("details", { class: "ac-branch-menu" }, [
-            h("summary", "分支操作"),
+      if (!room && !canUpdate) return null;
+      return h("details", { class: "ac-branch-manage", key: `manage:${target.branch_id}` }, [
+        h("summary", "管理分支"),
+        h("div", { class: "ac-branch-manage-panel" }, [
+          h("p", { class: "ac-muted" }, "设置 Room 默认分支，或重命名、归档当前分支。"),
+          (room || canUpdate) && h("div", { class: "project-agent-session-controls ac-branch-manage-row" }, [
+            props.roomDefaultBranchEditable && !target.archived && activeRooms.length > 1 &&
+              h("label", ["设置默认分支的 Room", h("select", {
+                value: room?.roomId ?? "",
+                onChange: (event: Event) => { defaultRoomId.value = (event.target as HTMLSelectElement).value; },
+              }, activeRooms.map((entry) => h("option", { key: entry.roomId, value: entry.roomId }, entry.name)))]),
+            room && h("span", { class: "ac-manage-note", role: "status" }, "Room 默认分支 · " +
+              (branchItems.value.find((row) => row.branch_id === room.defaultBranchId)?.name ?? "请加载对应分支")),
+            room && props.roomDefaultBranchEditable && !target.archived &&
+              h("button", {
+                type: "button",
+                disabled: savingDefault.value || room.defaultBranchId === target.branch_id || branches.loading.value,
+                onClick: () => setRoomDefault(target),
+              }, "设为 Room 默认分支"),
+            canUpdate && h("span", { class: "ac-branch-manage-actions" }, [
+              h("button", { type: "button", disabled: commands.busy.value,
+                onClick: () => { renaming.value = !renaming.value; archiving.value = false; } }, "重命名分支"),
+              h("button", { type: "button", disabled: commands.busy.value || currentDefault,
+                onClick: () => { archiving.value = !archiving.value; renaming.value = false; } }, "归档分支"),
+            ]),
+          ]),
+          renaming.value && canUpdate && h("form", { class: "project-agent-session-controls ac-branch-manage-form",
+            onSubmit: (event: Event) => submit(event, (data) => commands.run("project-agent-branch-update", {
+              ...address, name: fieldValue(data, "name"), expected_name: target.name,
+            }, (value) => { remember({ ...target, ...branchRecord(value, address) }); renaming.value = false; })),
+          }, [
+            h("label", ["新的分支名称", h("input", { name: "name", maxLength: 128, required: true, defaultValue: target.name })]),
+            h("button", { type: "submit", disabled: commands.busy.value }, "保存分支名称"),
+          ]),
+          archiving.value && canUpdate && !currentDefault && h("div", { class: "ac-branch-manage-confirm" }, [
+            h("p", "归档后保留分支历史，停止接收新消息。"),
             h("button", { type: "button", disabled: commands.busy.value,
-              onClick: () => { renaming.value = !renaming.value; archiving.value = false; } }, "重命名分支"),
-            h("button", { type: "button", disabled: commands.busy.value || currentDefault,
-              onClick: () => { archiving.value = !archiving.value; renaming.value = false; } }, "归档分支"),
+              onClick: () => commands.run("project-agent-branch-update", { ...address, archive: true },
+                (value) => { remember({ ...target, ...branchRecord(value, address) }); archiving.value = false; }),
+            }, "确认归档分支"),
           ]),
         ]),
-        renaming.value && canUpdate && h("form", { class: "project-agent-session-controls",
-          onSubmit: (event: Event) => submit(event, (data) => commands.run("project-agent-branch-update", {
-            ...address, name: fieldValue(data, "name"), expected_name: target.name,
-          }, (value) => { remember({ ...target, ...branchRecord(value, address) }); renaming.value = false; })),
-        }, [
-          h("label", ["新的分支名称", h("input", { name: "name", maxLength: 128, required: true, defaultValue: target.name })]),
-          h("button", { type: "submit", disabled: commands.busy.value }, "保存分支名称"),
-        ]),
-        archiving.value && canUpdate && !currentDefault && h("div", { class: "project-agent-session-controls" }, [
-          h("p", "归档后保留分支历史，停止接收新消息。"),
-          h("button", { type: "button", disabled: commands.busy.value,
-            onClick: () => commands.run("project-agent-branch-update", { ...address, archive: true },
-              (value) => { remember({ ...target, ...branchRecord(value, address) }); archiving.value = false; }),
-          }, "确认归档分支"),
-        ]),
-      ];
+      ]);
     }
 
     return () => {
@@ -385,7 +389,10 @@ export const AgentBranches = defineComponent({
             props.executingBranchId
               ? "当前有轮次正在执行"
               : "当前没有执行中的轮次。"),
-          h("button", { type: "button", disabled: branches.loading.value, onClick: refreshBranches }, "刷新 ActionChain"),
+          h("div", { class: "ac-toolbar-actions" }, [
+            h("button", { type: "button", disabled: branches.loading.value, onClick: refreshBranches }, "刷新 ActionChain"),
+            createButton,
+          ]),
         ]),
         h("div", { class: "ac-toolbar ac-branch-toolbar", "aria-label": "分支工具栏" }, [
           picker(target),
@@ -411,6 +418,7 @@ export const AgentBranches = defineComponent({
                 refresh: async () => { await props.refreshAgent?.(); await refreshBranches(); },
               }),
             ])]),
+          target && branchActions(target),
         ]),
         creating.value && props.contextEditable && h("form", { class: "project-agent-session-controls",
           onSubmit: (event: Event) => submit(event, (data) => commands.run("project-agent-branch-create", {
@@ -428,14 +436,16 @@ export const AgentBranches = defineComponent({
         notice(branches.error.value), notice(routeError.value), notice(commands.error.value),
         !target && h("p", branches.loading.value ? "正在读取分支目录…" : "该 Agent 暂无分支记录。"),
         target && address && [
-          ...branchActions(target),
           props.branchCompactionEnabled && h(BranchCompaction, {
             key: target.branch_id, api: props.api, scope: address, expectedHead: target.head_node_id,
             refreshVersion: refreshing.value, editable: canEdit && props.branchCompactionEditable,
             onSettled: refreshBranches,
           }),
           h("details", { class: "ac-visible" }, [
-            h("summary", `轨迹分支 · ${graphBranches.value.length} 条`),
+            h("summary", [
+              h("strong", `轨迹分支 · ${graphBranches.value.length} 条`),
+              h("span", { class: "ac-disclosure-note" }, "多分支轨迹显示设置"),
+            ]),
             h("label", ["排序依据", h("select", { value: order.value, onChange: (event: Event) => {
               order.value = (event.target as HTMLSelectElement).value as BranchOrder;
             } }, [
@@ -475,8 +485,11 @@ export const AgentBranches = defineComponent({
               void refreshBranches();
             },
           }),
-          h("details", { key: target.branch_id }, [
-            h("summary", "查看对话历史"),
+          h("details", { key: target.branch_id, class: "ac-history" }, [
+            h("summary", [
+              h("strong", "查看对话历史"),
+              h("span", { class: "ac-disclosure-note" }, "消息记录与恢复"),
+            ]),
             transcript(target, address),
           ]),
         ],

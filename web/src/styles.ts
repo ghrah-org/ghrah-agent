@@ -1,5 +1,6 @@
 import { agentCreationStyles } from "./agent-creation-styles.ts";
 import { agentAbilityStyles } from "./agent-ability-styles.ts";
+import { agentPanelStyles } from "./agent-panel-styles.ts";
 
 export const styles = `
 .subject-project {
@@ -1120,4 +1121,5 @@ export const styles = `
 .subject-project[data-borrowed] > .project-workspace { grid-area: 1 / 1; grid-template-rows: minmax(0, 1fr); margin: 0; border: none; border-radius: 0; }
 ${agentCreationStyles}
 ${agentAbilityStyles}
+${agentPanelStyles}
 `;
