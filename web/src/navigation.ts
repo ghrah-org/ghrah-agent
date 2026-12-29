@@ -17,6 +17,7 @@ export default defineComponent({
         target: props.scope.profileTarget,
         settingsTarget: props.scope.settingsTarget,
         appearance: props.scope.appearance,
+        setSettingsAccess: props.scope.setSettingsAccess,
       };
       return h("div", { class: "subject-navigation-contents" }, [
         h(RoomNavigation, { key: props.scope.project?.project_id, scope: props.scope }),

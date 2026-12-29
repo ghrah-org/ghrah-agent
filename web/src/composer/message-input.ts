@@ -14,13 +14,15 @@ export const MessageInput = defineComponent({
     send: { type: Function as PropType<() => Promise<void>>, required: true },
     addFiles: Function as PropType<(files: readonly File[]) => void>,
   },
-  setup(props, { slots }) {
+  setup(props, { slots, expose }) {
     const id = useId();
     const form = ref<HTMLFormElement | null>(null);
     const editor = ref<HTMLTextAreaElement | null>(null);
     const files = ref<HTMLInputElement | null>(null);
     let observer: ResizeObserver | undefined;
     let width = 0;
+
+    expose({ focus: () => editor.value?.focus() });
 
     function autosize() {
       const input = editor.value;

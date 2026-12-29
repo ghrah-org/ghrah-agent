@@ -13,6 +13,7 @@ from ghrah_kernel.provider import ProviderFault, ProviderResult
 
 from .model_assets import ReadBlock
 from .models import EndpointModel
+from .stream_parser import PreviewCallback
 
 LOGGER = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ async def generate_step(
     read_asset: ReadBlock,
     *,
     mapped: bool = False,
+    on_preview: PreviewCallback | None = None,
 ) -> ProviderResult:
     """在已验证的领取范围内执行单次模型调用。"""
     try:
@@ -44,7 +46,9 @@ async def generate_step(
         if structured:
             if not isinstance(model, EndpointModel):
                 raise ModelError("MODEL_TOOLS_UNSUPPORTED")
-            received = await model.generate_tool_step(inputs, tools, token, read_asset)
+            received = await model.generate_tool_step(
+                inputs, tools, token, read_asset, on_preview=on_preview
+            )
             result, usage, error, calls = (
                 received.text,
                 received.usage,
@@ -53,7 +57,9 @@ async def generate_step(
             )
             diagnostic = received.diagnostic
         elif isinstance(model, EndpointModel):
-            received = await model.generate_measured(messages, token, read_asset)
+            received = await model.generate_measured(
+                messages, token, read_asset, on_preview=on_preview
+            )
             result, usage, error = received.text, received.usage, received.error
             diagnostic = received.diagnostic
         elif any(message.blocks for message in messages):

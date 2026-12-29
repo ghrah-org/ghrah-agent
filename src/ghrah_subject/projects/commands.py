@@ -24,6 +24,23 @@ class ProjectCommands:
         )
         return Write(record.view(), changed)
 
+    def create_for_user(
+        self,
+        principal: str,
+        owner: dict,
+        /,
+        *,
+        request_id: str,
+        name: str,
+        description: str = "",
+    ) -> Write:
+        """幂等创建项目并绑定创建者为项目所有者。"""
+        name, description = text(name, 160), text(description, 1600, empty=True)
+        record, changed = self._writer.create_once_for_user(
+            principal, owner, request_key(request_id), Project(uuid4().hex, name, description)
+        )
+        return Write({**record.view(), "member_role": "owner"}, changed)
+
     def update(
         self,
         *,

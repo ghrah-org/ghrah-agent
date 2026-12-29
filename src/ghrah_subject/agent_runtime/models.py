@@ -29,6 +29,7 @@ from .endpoint_options import CHAT, MESSAGES, RESPONSES, model_parameters
 from .model_assets import MAX_MODEL_ASSET_BYTES, ReadBlock, model_content
 from .model_receipts import EndpointReply, read_usage
 from .settings import AgentSettings, ConfigurationError, resolve_endpoint
+from .stream_parser import PreviewCallback, parse_sse_reply
 
 ENDPOINTS = {
     CHAT: ("https://api.openai.com/v1", "/chat/completions"),
@@ -205,14 +206,19 @@ class EndpointModel:
         return (await self.generate_measured(messages, token, read)).require_text()
 
     async def generate_measured(
-        self, messages: tuple[Message, ...], token: str | None = None, read: ReadBlock | None = None
+        self,
+        messages: tuple[Message, ...],
+        token: str | None = None,
+        read: ReadBlock | None = None,
+        *,
+        on_preview: PreviewCallback | None = None,
     ) -> EndpointReply:
         """调用模型并保留计量，即使收到的输出无法用于当前轮次。"""
         body = self._request(messages)
         dialogue = body["input"] if self.format == RESPONSES else body["messages"]
         selected = (item for item in messages if self.format == CHAT or item.role != "system")
         await self._attach_assets(list(zip(dialogue, selected, strict=True)), token, read)
-        return await self._send(body)
+        return await self._send(body, on_preview=on_preview)
 
     async def generate_tool_step(
         self,
@@ -220,6 +226,8 @@ class EndpointModel:
         tools: tuple[ToolDefinition, ...],
         token: str | None,
         read: ReadBlock,
+        *,
+        on_preview: PreviewCallback | None = None,
     ) -> EndpointReply:
         """在已验证的 Chat Completions 或 Responses 端点续跑工具对话。"""
         if not self.supports_tool_calls:
@@ -238,7 +246,7 @@ class EndpointModel:
                 item for item in dialogue if item["role"] != "tool" and "tool_calls" not in item
             )
         await self._attach_assets(list(zip(targets, sources, strict=True)), token, read)
-        return await self._send(body)
+        return await self._send(body, on_preview=on_preview)
 
     async def _attach_assets(
         self, messages: list[tuple[dict, Message]], token: str | None, read: ReadBlock | None
@@ -270,7 +278,9 @@ class EndpointModel:
         mime = header.removeprefix("data:").removesuffix(";base64")
         return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
 
-    async def _send(self, body: dict) -> EndpointReply:
+    async def _send(
+        self, body: dict, *, on_preview: PreviewCallback | None = None
+    ) -> EndpointReply:
         body.update(self.parameters)
         if self.token_limits is not None:
             self.token_limits.cap_response(self.format, body)
@@ -287,22 +297,44 @@ class EndpointModel:
                     default=str,
                 ),
             )
+        attempts: list[dict] = []
+        if on_preview is not None:
+            if self.format == CHAT:
+                attempts.append({**body, "stream": True, "stream_options": {"include_usage": True}})
+                attempts.append({**body, "stream": True})
+            else:
+                attempts.append({**body, "stream": True})
+        attempts.append(body)
+
+        result: object = None
         try:
-            async with self.session.post(
-                self.url,
-                json=body,
-                headers=self.headers,
-                params=self.query,
-                timeout=self.timeout,
-                allow_redirects=False,
-            ) as response:
-                if response.status == 429:
-                    raise ModelError("MODEL_RATE_LIMITED")
-                if response.status in {401, 403}:
-                    raise ModelError("MODEL_ACCESS_DENIED")
-                if response.status != 200:
-                    raise ModelError("MODEL_REQUEST_FAILED")
-                result = await response.json()
+            for idx, payload in enumerate(attempts):
+                async with self.session.post(
+                    self.url,
+                    json=payload,
+                    headers=self.headers,
+                    params=self.query,
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                ) as response:
+                    if response.status == 400 and idx + 1 < len(attempts):
+                        continue
+                    if response.status == 429:
+                        raise ModelError("MODEL_RATE_LIMITED")
+                    if response.status in {401, 403}:
+                        raise ModelError("MODEL_ACCESS_DENIED")
+                    if response.status != 200:
+                        raise ModelError("MODEL_REQUEST_FAILED")
+                    content_type = (getattr(response, "content_type", "") or "").lower()
+                    if payload.get("stream") is True and content_type == "text/event-stream":
+                        return await parse_sse_reply(
+                            self.format,
+                            response.content.iter_any(),
+                            tools_enabled="tools" in body,
+                            on_preview=on_preview,
+                        )
+                    result = await response.json()
+                    break
         except TimeoutError as exc:
             raise ModelError("MODEL_TIMEOUT") from exc
         except ClientConnectionError as exc:

@@ -20,8 +20,10 @@ class Projects:
         self.queries = project_queries(db)
         commands = ProjectCommands(SQLiteProjectWriter(db))
         self.list = self.queries.list
+        self.list_for_user = self.queries.list_for_user
         self.get = self.queries.get
         self.create = commands.create
+        self.create_for_user = commands.create_for_user
         self.update = commands.update
         self.archive = commands.archive
         self.restore = commands.restore

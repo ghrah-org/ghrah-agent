@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.bootstrap.declarations import (
     LARGE_PAYLOADS,
     ROOM_PAYLOADS,
@@ -36,7 +38,6 @@ from ghrah_subject.routing.facades.templates import TemplateFacade
 from ghrah_subject.routing.routes import ROUTES
 from ghrah_subject.storage import open_database
 from ghrah_subject.template_protocol import ACTIONS as TEMPLATE_ACTIONS
-from jsonschema import Draft202012Validator
 
 PACKAGE = Path(__file__).resolve().parents[2]
 CTX = CallContext("observer", "/browser", "call", None)
@@ -77,7 +78,7 @@ def test_packaged_contract_covers_old_and_new_handlers_without_overlap(tmp_path)
             project.appearance.close()
             project.attachments.close()
     actions = index_routes(ROUTES).keys()
-    assert len(legacy) == 68
+    assert len(legacy) == 73
 
     def check(old=legacy, payloads=TEMPLATE_PAYLOADS):
         validate_contract(contract, SCHEMES, actions, old, payloads, LARGE_PAYLOADS)

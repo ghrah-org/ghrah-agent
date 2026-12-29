@@ -16,6 +16,7 @@ from .agent_access import ProjectAgentAccess
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
+    EDIT,
     REQUEST_WRITES,
     SHELL,
     WRITE,
@@ -91,7 +92,7 @@ def workspace_hosts(
     workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL))
     registrations = []
     if workspace.refs:
-        approvals = (WRITE,) if WRITE in refs else ()
+        approvals = tuple(ref for ref in (WRITE, EDIT) if ref in refs)
         requests = tuple(ref for ref in REQUEST_WRITES if ref in refs)
         registrations.append(
             HostRegistration(

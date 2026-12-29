@@ -108,16 +108,77 @@ export const projectRoomStyles = `
     background: var(--color-surface-2);
   }
 
-  .project-room-header > button {
+  .project-room-header-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--spacing-1);
+  }
+
+  .project-room-header-actions > button {
     border-color: transparent;
     background: transparent;
     color: var(--color-text-muted);
     font-size: var(--font-ui-note);
   }
 
-  .project-room-header > button:hover:not(:disabled) {
+  .project-room-header-actions > button:hover:not(:disabled) {
     background: var(--color-surface-2);
     color: var(--color-text);
+  }
+
+  .project-room-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: 0.5rem 1.25rem;
+    border-block-end: var(--ghrah-ui-border-width, 1px) solid var(--color-border);
+    background: var(--color-surface-2);
+  }
+
+  .project-room-search-input {
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    padding: var(--ghrah-ui-space-text-2, 0.25em) var(--ghrah-ui-space-text-5, 0.625em);
+    border: var(--ghrah-ui-border-width, 1px) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--font-ui-note);
+  }
+
+  .project-room-search-status {
+    color: var(--color-text-muted);
+    font-size: var(--ghrah-ui-font-size-caption, 0.75rem);
+  }
+
+  .project-room-search-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1);
+  }
+
+  .project-room-search-actions button {
+    border: var(--ghrah-ui-border-width, 1px) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    padding: var(--ghrah-ui-space-text-2, 0.25em) var(--ghrah-ui-space-text-4, 0.5em);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--ghrah-ui-font-size-caption, 0.75rem);
+    cursor: pointer;
+  }
+
+  .project-room-search-actions button:hover:not(:disabled) {
+    background: var(--color-surface-2);
+  }
+
+  .project-room-search-actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   :is(.project-room-header, .project-room-pager) button:focus-visible {
@@ -146,6 +207,63 @@ export const projectRoomStyles = `
   .project-room-column { padding-block: var(--spacing-3); }
   .project-room-entries { margin: 0; padding: 0; list-style: none; }
   .project-room-entries > li + li { margin-block-start: var(--spacing-3); }
+  .project-room-entries > li[data-search-hit] {
+    padding: 0.375rem;
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--ghrah-ui-color-highlight, #5b6ee1) 8%, transparent);
+  }
+  .project-room-entries > li[data-search-active] {
+    outline: 2px solid var(--ghrah-ui-color-highlight, #5b6ee1);
+    outline-offset: 2px;
+    background: color-mix(in srgb, var(--ghrah-ui-color-highlight, #5b6ee1) 14%, transparent);
+  }
+  .project-room-turn-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--spacing-1);
+    margin-block-start: var(--spacing-1);
+  }
+  .project-room-action-btn {
+    border: var(--ghrah-ui-border-width, 1px) solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: var(--ghrah-ui-space-text-1, 0.125em) var(--ghrah-ui-space-text-4, 0.5em);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--ghrah-ui-font-size-caption, 0.75rem);
+    cursor: pointer;
+  }
+  .project-room-action-btn:hover {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-2);
+    color: var(--color-text);
+  }
+  .project-room-jump-bottom {
+    position: absolute;
+    z-index: 2;
+    inset-block-end: 0.75rem;
+    inset-inline-end: max(1rem, calc((100% - var(--room-content-width)) / 2));
+    border: var(--ghrah-ui-border-width, 1px) solid var(--color-border-strong);
+    border-radius: 999px;
+    padding: 0.375rem 0.875rem;
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 12%);
+    font: inherit;
+    font-size: var(--ghrah-ui-font-size-caption, 0.75rem);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .project-room-jump-bottom:hover {
+    border-color: var(--ghrah-ui-color-highlight, #5b6ee1);
+    background: var(--color-surface-2);
+  }
+  :is(.project-room-search-actions, .project-room-turn-actions) button:focus-visible,
+  .project-room-jump-bottom:focus-visible {
+    outline: 2px solid var(--color-selected-line);
+    outline-offset: 2px;
+  }
 
   .project-room-pager, .project-room-empty {
     display: grid;

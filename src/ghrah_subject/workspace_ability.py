@@ -11,6 +11,7 @@ from .ability_hosts import CONTRACT
 __all__ = [
     "BUNDLED_REFS",
     "CONTRACT",
+    "EDIT",
     "FILE_REFS",
     "PAGED_READS",
     "READONLY",
@@ -24,19 +25,23 @@ __all__ = [
 
 READONLY = ("list_directory", "read_file", "search_files")
 _FS = "ghrah.fs"
-_COMPLETE = "0.4.0"
+_COMPLETE_VERSIONS = ("0.4.0", "0.5.0")
 WRITE = ToolRef(_FS, "0.1.0", "write_file")
+EDIT = ToolRef(_FS, "0.5.0", "edit_file")
 REQUEST_WRITE = ToolRef(_FS, "0.3.0", "write_file")
-REQUEST_WRITES = (REQUEST_WRITE, ToolRef(_FS, _COMPLETE, "write_file"))
+REQUEST_WRITES = (
+    REQUEST_WRITE,
+    *(ToolRef(_FS, version, "write_file") for version in _COMPLETE_VERSIONS),
+)
 SHELL = ToolRef("ghrah.shell", "0.1.0", "execute_command")
 PAGED_READS = tuple(
     ToolRef(_FS, version, member)
-    for version in ("0.2.0", _COMPLETE)
+    for version in ("0.2.0", *_COMPLETE_VERSIONS)
     for member in ("read_file", "search_files")
 )
 READS = (
     *(ToolRef(_FS, "0.1.0", member) for member in READONLY),
-    ToolRef(_FS, _COMPLETE, "list_directory"),
+    *(ToolRef(_FS, version, "list_directory") for version in _COMPLETE_VERSIONS),
     *PAGED_READS,
 )
 
@@ -52,7 +57,7 @@ def bundled_refs(root: Traversable) -> tuple[ToolRef, ...]:
             continue
         expected = tuple(
             ref
-            for ref in (*READS, WRITE, *REQUEST_WRITES, SHELL)
+            for ref in (*READS, WRITE, EDIT, *REQUEST_WRITES, SHELL)
             if ref.package == package and ref.version == version
         )
         if (
@@ -63,7 +68,11 @@ def bundled_refs(root: Traversable) -> tuple[ToolRef, ...]:
             or item.get("approvals", {})
             != {
                 ref.member: kind
-                for ref, kind in ((WRITE, "workspace_write"), (SHELL, "workspace_shell"))
+                for ref, kind in (
+                    (WRITE, "workspace_write"),
+                    (EDIT, "workspace_write"),
+                    (SHELL, "workspace_shell"),
+                )
                 if ref in expected
             }
         ):
