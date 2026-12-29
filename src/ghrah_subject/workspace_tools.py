@@ -13,6 +13,7 @@ from ghrah_kernel.provider import ProviderFault
 
 from .ability_hosts import HostRegistration, SubjectHosts
 from .agent_access import ProjectAgentAccess
+from .shell_execution import ShellRequest
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
@@ -35,14 +36,16 @@ class ShellHost:
         """仅提供受管 Shell。"""
         return HostOffer(CONTRACT, (SHELL,))
 
-    def plan(self, call: HostCall) -> dict:
+    async def plan(self, call: HostCall) -> dict:
         """向 Core 提供当前命令、沙箱范围及计划标识。"""
         owner, identity = self.workspace.prepare(call)
-        preview = self.workspace.effects.preview(
-            owner,
-            **identity,
-            command=call.arguments["command"],
-            working_dir=call.arguments.get("working_dir"),
+        preview = await self.workspace.effects.shell.plan(
+            ShellRequest(
+                owner,
+                **identity,
+                command=call.arguments["command"],
+                working_dir=call.arguments.get("working_dir"),
+            )
         )
         if preview["decision"] != "allow":
             reason = preview["reason"]
@@ -70,6 +73,7 @@ class ShellHost:
             **identity,
             **asdict(call.approval),
             call_id=call_id,
+            authorize=call.authorize,
             command=command,
             working_dir=call.arguments.get("working_dir"),
         )
