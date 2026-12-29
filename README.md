@@ -36,7 +36,13 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 新对话缺省使用“助手文件”，首次发送前选的目录随草稿保留。已有对话切换后立即记住选择，保留原模型、输入和历史。选择同一目录的对话可以看到彼此写入的文件。切换到别处不会删除文件，打开旧卡片须先切回原目录。已读入对话的文字会留在上下文中。
 
-回复期间可以撤销本对话的文件访问，之后仍可聊天。切换目录须等回复结束或停止回复。撤销不会回滚已经完成的操作。目录离线或身份变化时请重新选择，助手不会自行改用其他目录。
+回复期间可以撤销本对话的工作区访问，之后仍可聊天。切换目录须等回复结束或停止回复。撤销不会回滚已经完成的操作。目录离线或身份变化时请重新选择，助手不会自行改用其他目录。
+
+### 批准一次命令
+
+在装有 Bubblewrap 的 Linux 主机上，可直接请小九在当前目录运行命令。确认卡片会显示原始命令、工作目录、读取和写入范围及超时。批准只对这一次调用有效。命令在禁网沙箱内执行，只读选择不会获得写权限。批准可写命令后，命令可能修改或删除范围内的多个文件，不再逐个确认。拒绝不会启动命令。
+
+撤销本对话的工作区访问会停止这段对话内的在途命令，其他对话不受影响。已经写入的文件不会自动恢复。Windows 当前不开放私聊命令执行。隔离不可用时可以继续聊天和使用获准的文件工具。
 
 ### 组合与升级
 
@@ -48,7 +54,7 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 私聊目录查询和切换通过 `POST /api/subject/project/personal-chat-workspaces` 与 `POST /api/subject/project/personal-chat-switch` 发布。完整组合需要给 Observer 同时增加 `personal_chat_workspaces` 和 `personal_chat_switch`。已有对话发送时携带 `workspace_revision`，缺省仅与从未切换的工作区兼容。首次发送可带上经用户确认的 `directory`。客户端不能指定分支、Agent 或项目地址。
 
-发布 `POST /api/subject/project/personal-chat-files` 需要给 Observer 增加 `personal_chat_files`，同时允许挂载、读写工作区配置、成员查询与更新、Room 人工答复。使用 `ghrah.fs@0.4.0` 的目录列表、文件搜索、读取和写入，以及 `ghrah.skill@0.1.0` 的 `search_skills`、`load_skill`。本入口不授予 Shell 或脚本执行。
+发布 `POST /api/subject/project/personal-chat-files` 需要给 Observer 增加 `personal_chat_files`，同时允许挂载、读写工作区配置、成员查询与更新、Room 人工答复。使用 `ghrah.fs@0.4.0` 的目录列表、文件搜索、读取和写入，以及 `ghrah.skill@0.1.0` 的 `search_skills`、`load_skill`。获得完整文件和人工答复能力后，支持隔离的主机可另行绑定 `ghrah.shell@0.1.0` 的 `execute_command`。工具和界面需配套升级。工作区库以附加表 `shell_requests` 记录可以发起审批的投递。旧文件回执不授予命令权限，Skill 加载不授予脚本执行权限。
 
 [会议行动清单](src/ghrah_subject/personal_abilities/ability.yaml)随服务 wheel 交付。组合需为 Subject 到 Core 能力目录开放 `import_begin`、`import_append`、`import_finish`、`import_abort`，供服务导入固定的 `jiuxia.office@0.1.0`，随后按成员修订绑定 `meeting-notes`。只向模型提供已授权的内容。缺少导入授权或同版本内容冲突时，会议技能不可用，文件工具可以独立工作。
 
@@ -79,8 +85,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 23，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 20，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
+| ghrah-subject | 0.3.0-alpha.0 修订 24，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 24，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
@@ -100,7 +106,7 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 在 Agent 的“能力管理”中打开“工作区与文件权限”。选择“启用快捷设置”，勾选项目工作区，指定默认工作目录，核对区内外的权限后保存。预选档位允许工作区内读写、区外只读。也可以选择仅工作区内只读、内外只读或完全文件系统访问。区外包含未选中的本机目录，可能涉及个人资料。移出列表后按区外规则处理。如需禁止访问，请将该项设为禁止。
 
-文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。Shell 继续使用单独的显式路径授权。
+文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。项目 Shell 继续使用单独的显式路径授权。默认助手的私聊命令只使用当前投递对应的目录和一次审批，不写入 Agent 的全局命令授权。
 
 Windows 支持本机固定盘和可移动盘上的目录枚举、读取、搜索和受管写入。路径可相对工作目录，也可使用带盘符的绝对路径。区外授权覆盖本机磁盘，仍会排除禁止访问的目录。网络共享、设备路径、短名别名、备用数据流和重解析点（含目录联接）不可用。Windows 的命令沙箱仍未接入。
 

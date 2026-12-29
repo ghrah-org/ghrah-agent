@@ -17,6 +17,7 @@ from ghrah.legacy.errors import CoreError
 from ghrah_kernel.provider import ProviderFault, ProviderResult
 
 from .sandbox import (
+    Availability,
     PlanChangedError,
     PreparedProcess,
     ProcessReport,
@@ -47,6 +48,8 @@ class ShellRequest:
     instance_id: str
     command: str
     working_dir: str | None = None
+    personal_scope: Callable[[], Scope] | None = None
+    branch_id: str | None = None
 
     @property
     def key(self) -> Instance:
@@ -88,6 +91,8 @@ def _plan_view(base: dict, scope: Scope, spec: ProcessSpec, plan: PreparedProces
         "version": 3,
         "workspace_id": scope.workspace_id,
     }
+    if scope.personal_grant:
+        evidence["personal_grant"] = scope.personal_grant
     if plan.backend != "bubblewrap":
         if (
             not plan.engine_version
@@ -173,6 +178,12 @@ def _result(view: dict, call_id: str, report: ProcessReport) -> ProviderResult:
     )
 
 
+@dataclass(slots=True)
+class _ActiveShell:
+    branch: str | None
+    control: RunControl | None = None
+
+
 class ShellCoordinator:
     """按原调用重新试算，只有当前运行实例能启动已批准的计划。"""
 
@@ -186,7 +197,11 @@ class ShellCoordinator:
         self._runs = runs
         self._sandbox = sandbox
         self._timeout = timeout
-        self._active: dict[Instance, dict[asyncio.Task, RunControl | None]] = {}
+        self._active: dict[Instance, dict[asyncio.Task, _ActiveShell]] = {}
+
+    async def probe(self) -> Availability:
+        """仅用于装配提示，实际执行仍要再次准备沙箱。"""
+        return await self._sandbox.probe()
 
     def _base(self, request: ShellRequest) -> dict:
         text(request.command, 8192)
@@ -202,6 +217,14 @@ class ShellCoordinator:
         }
 
     def _scope(self, request: ShellRequest) -> Scope:
+        if request.personal_scope is not None or request.branch_id is not None:
+            if not request.branch_id or request.personal_scope is None:
+                raise SubjectError("ACCESS_DENIED", "缺少私聊授权范围")
+            self._runs.require(request.owner, *request.key)
+            scope = request.personal_scope()
+            if not scope.personal_grant:
+                raise SubjectError("ACCESS_DENIED", "缺少私聊投递凭据")
+            return scope
         return self._runs.scope(request.owner, *request.key, request.working_dir)
 
     def _spec(self, request: ShellRequest, scope: Scope) -> ProcessSpec:
@@ -229,28 +252,42 @@ class ShellCoordinator:
             return _denied(base, exc)
 
     @contextmanager
-    def _track(self, key: Instance) -> Iterator[asyncio.Task]:
+    def _track(self, request: ShellRequest) -> Iterator[_ActiveShell]:
         task = asyncio.current_task()
         assert task is not None
-        active = self._active.setdefault(key, {})
-        active[task] = None
+        active = self._active.setdefault(request.key, {})
+        active[task] = current = _ActiveShell(request.branch_id)
         try:
-            yield task
+            yield current
         finally:
             del active[task]
             if not active:
-                self._active.pop(key, None)
+                self._active.pop(request.key, None)
 
-    async def stop(self, key: Instance) -> None:
-        """停止该实例尚在准备和执行的任务，等待平台完成清理。"""
-        tasks = self._active.get(key, {}).copy()
-        for task, control in tasks.items():
-            if control is not None:
-                control.stop()
+    async def _cancel(self, tasks: dict[asyncio.Task, _ActiveShell]) -> None:
+        for task, active in tasks.items():
+            if active.control is not None:
+                active.control.stop()
             elif not task.cancelling():
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def stop(self, key: Instance) -> None:
+        """停止该实例尚在准备和执行的任务，等待平台完成清理。"""
+        await self._cancel(self._active.get(key, {}).copy())
+
+    async def stop_branch(self, project: str, agent: str, branch: str) -> None:
+        """撤销私聊目录时只停止该分支，不中断同一助手的其他对话。"""
+        await self._cancel(
+            {
+                task: active
+                for key, tasks in self._active.items()
+                if key[:2] == (project, agent)
+                for task, active in tasks.items()
+                if active.branch == branch
+            }
+        )
 
     async def _prepare(
         self, request: ShellRequest, base: dict
@@ -265,7 +302,7 @@ class ShellCoordinator:
     async def plan(self, request: ShellRequest) -> dict:
         """生成审批视图，等待用户期间不保留沙箱资源。"""
         base = self._base(request)
-        with self._track(request.key):
+        with self._track(request):
             try:
                 view, _, _ = await self._prepare(request, base)
                 return view
@@ -286,7 +323,7 @@ class ShellCoordinator:
         if type(expires_at) is not int or not isinstance(plan_id, str):
             raise SubjectError("INVALID_ARGUMENT", "Shell 审批凭据无效")
         base = self._base(request)
-        with self._track(request.key) as task:
+        with self._track(request) as active:
             try:
                 view, scope, plan = await self._prepare(request, base)
             except (ValueError, OSError, SandboxUnavailable) as exc:
@@ -310,10 +347,9 @@ class ShellCoordinator:
                         "APPROVAL_EXPIRED", "Shell 审批已经到期", effect="NO_EFFECT"
                     )
 
-            control = RunControl(
+            active.control = control = RunControl(
                 call_id, asyncio.get_running_loop().time() + self._timeout, confirm
             )
-            self._active[request.key][task] = control
             try:
                 report = await self._sandbox.run(plan, control)
                 if (

@@ -10,7 +10,7 @@ import { accepted, chatList, draftEndpoint, newId, restoreDraft, type Chat, type
 import { personalStyles } from "./personal-styles.ts";
 import { object } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget } from "./room/turn-data.ts";
-import { usePersonalHistory } from "./personal-history.ts";
+import { personalApproval, usePersonalHistory } from "./personal-history.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
@@ -349,8 +349,7 @@ export const PersonalChat = defineComponent({
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
               ...turns.value.map(t => {
                 const card = turnCard(t, name.value, history.preview(t));
-                const approval = t.state === "paused" && t.error === "WAITING_HUMAN_INPUT"
-                  && t.human_input?.kind === "workspace_write";
+                const approval = personalApproval(t);
                 return h("div", { key: t.delivery_id }, [
                   message(attachments.message(t), true),
                   chat && card ? h("div", { class: "pc-message" }, [
@@ -360,8 +359,8 @@ export const PersonalChat = defineComponent({
                         ? { ...card.activity, phase: "stale" } : card.activity,
                     }),
                   ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
-                  approval && t.human_input && h(WorkspaceApproval, {
-                    key: t.human_input.request_id, request: t.human_input,
+                  approval && h(WorkspaceApproval, {
+                    key: approval.request_id, request: approval,
                     canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
                     respond: (answer: ApprovalAnswer) => history.respond(t, answer),
                   }),

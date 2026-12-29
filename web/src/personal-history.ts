@@ -12,6 +12,12 @@ import { object } from "./room/attachment-data.ts";
 import type { ApprovalAnswer } from "./room/human-input-data.ts";
 import { isTurnControlTarget, sameTurn, type TurnData } from "./room/turn-data.ts";
 
+export function personalApproval(turn: TurnData) {
+  const request = turn.human_input;
+  if (turn.state !== "paused" || turn.error !== "WAITING_HUMAN_INPUT") return;
+  if (request?.kind === "workspace_write" || request?.kind === "workspace_shell") return request;
+}
+
 export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>) {
   const api = managementApi(host);
   const now = ref(Date.now());
@@ -123,10 +129,10 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   async function respond(target: TurnData, answers: ApprovalAnswer) {
     const chat = current.value;
     const turn = active.value;
-    const request = turn?.human_input;
+    const request = turn && personalApproval(turn);
     if (!chat || chat.archived || !canRespond.value || stopping.value || !turn || !sameTurn(turn, target)
-      || turn.room_id !== chat.room_id || turn.state !== "paused" || request?.kind !== "workspace_write"
-      || request.request_id !== target.human_input?.request_id) throw new Error("审批请求已失效");
+      || turn.room_id !== chat.room_id || !request
+      || request.kind !== target.human_input?.kind || request.request_id !== target.human_input.request_id) throw new Error("审批请求已失效");
     control = new AbortController();
     const { signal } = control;
     stopping.value = true;

@@ -182,3 +182,4 @@ class PersonalChatFilesOutputDTO:
     next_before: int | None = None
     data: str | None = None
     next_offset: int | None = None
+    shell_unavailable: str | None = None

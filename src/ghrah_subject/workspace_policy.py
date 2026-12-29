@@ -23,6 +23,7 @@ class Scope:
     direct_create: bool
     blocked_writes: tuple[Path, ...] = ()
     policy_revision: int | None = None
+    personal_grant: tuple[str, ...] = ()
 
 
 _MODES = ("workspace_read", "read_only", "workspace_write", "full_access")

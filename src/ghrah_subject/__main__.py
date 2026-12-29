@@ -254,6 +254,8 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 worker.caller,
                 ability_catalog,
                 personal_step,
+                shell=protocol.workspace_effects.shell,
+                shell_status=await protocol.workspace_effects.shell.probe(),
                 enabled=bool(personal and rooms.human_input and workspace_access == "write"
                     and {"workspace_attach", "personal_chat_files"} <= set(observer_actions)),
             )

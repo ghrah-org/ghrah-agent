@@ -190,7 +190,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
       !host.pickDirectory && globalThis.location?.host && h("small", ["九夏服务端 ", h("bdi", globalThis.location.host)]),
       dir ? [
         h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", dir.path)]),
-        h("p", "小九可以读取这个目录和子目录中的文件。"),
+        h("p", "小九可以读取这个目录和子目录中的文件。执行命令时会逐条请求批准。"),
         h("label", { class: "pc-grant" }, [
           h("input", { type: "checkbox", checked: write.value, disabled: busy || !dir.write,
             onChange(e: Event) { write.value = (e.target as HTMLInputElement).checked; } }),
@@ -204,7 +204,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
         ]),
       ] : [
         h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", item.path ?? item.name)]),
-        waiting.value && h("p", "回复结束后可以切换目录。撤销访问立即生效。"),
+        waiting.value && h("p", "回复结束后可以切换目录。撤销会停止本对话正在执行的命令，已写入的文件会保留。"),
         chat.value && !waiting.value && h("p", "切换后保留对话历史和草稿。"),
         !waiting.value && host.pickDirectory && h("button", {
           type: "button", class: "pc-send pc-pick-directory", disabled: locked, onClick: () => inspect(),
@@ -222,7 +222,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
           ...recent.value.map(p => h("button", { key: p, disabled: locked, onClick: () => inspect(p) }, h("bdi", p))),
         ]),
         chat.value && item.access !== "off" && h("button", { class: "pc-revoke", disabled: busy,
-          onClick: () => apply(true) }, "撤销本对话的文件访问"),
+          onClick: () => apply(true) }, "撤销本对话的工作区访问"),
       ],
       error.value && h("p", { role: "alert" }, error.value),
     ]);

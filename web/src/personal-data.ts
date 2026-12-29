@@ -162,7 +162,10 @@ export function filePage(value: unknown, before: number | null = null) {
     || !(value.next_before === null || (typeof value.next_before === "number"
       && Number.isSafeInteger(value.next_before) && value.next_before > 0
       && (!before || value.next_before < before)))) throw new TypeError("无法读取文件清单");
-  return { workspace: value.workspace, skill: value.skill, items: value.items, next: value.next_before };
+  const unavailable = value.shell_unavailable;
+  if (unavailable != null && typeof unavailable !== "string") throw new TypeError("无法读取命令隔离状态");
+  return { workspace: value.workspace, skill: value.skill, items: value.items, next: value.next_before,
+    shellUnavailable: unavailable ?? null };
 }
 
 export async function readArtifact(file: Artifact, fetchBlock: (offset: number) => Promise<unknown>) {

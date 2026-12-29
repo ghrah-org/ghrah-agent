@@ -77,14 +77,13 @@ class ShellHost:
             f"{address.turn_id}:{address.model_step}:{address.position}".encode()
         ).hexdigest()
         command = call.arguments["command"]
-        result = await self.workspace.effects.execute(
-            owner,
-            **identity,
+        result = await self.workspace.effects.shell.execute(
+            ShellRequest(
+                owner, **identity, command=command, working_dir=call.arguments.get("working_dir")
+            ),
             **asdict(call.approval),
             call_id=call_id,
             authorize=call.authorize,
-            command=command,
-            working_dir=call.arguments.get("working_dir"),
         )
         if result.reported_effect != "EFFECT_OCCURRED":
             raise ProviderFault("TOOL_EFFECT_UNKNOWN", "缺少 Shell 执行效果证据")

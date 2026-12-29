@@ -17,6 +17,7 @@ from .workspace_ability import (
     PAGED_READS,
     READS,
     REQUEST_WRITES,
+    SHELL,
     WRITE,
 )
 from .workspace_effects import WorkspaceEffects
@@ -44,7 +45,15 @@ class WorkspaceHost:
         address = call.address
         identity = asdict(self.access.for_instance(address.agent_id, address.instance_id))
         if self.personal and self.personal.owns(address.agent_id):
-            if call.ref not in self.refs or call.ref.version != "0.4.0":
+            if call.ref == SHELL:
+                personal = self.personal
+                project = identity["project_id"]
+                self.effects.prepare(owner, **identity)
+                identity.update(
+                    branch_id=address.branch_id,
+                    personal_scope=lambda: personal.shell_scope(call, project),
+                )
+            elif call.ref not in self.refs or call.ref.version != "0.4.0":
                 raise CoreError("ACCESS_DENIED", "助手文件未授权此操作")
         else:
             self.effects.prepare(owner, **identity)

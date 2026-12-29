@@ -6,6 +6,8 @@ import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
+import { personalApproval } from "../../src/personal-history.ts";
+import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
 import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, restoreDraft, type Send } from "../../src/personal-data.ts";
@@ -173,6 +175,7 @@ test("目录选择按宿主能力出现，等待回复时隐藏选择和输入�
   assert.match(desktop, /选择文件夹/);
   assert.match(desktop, /手动输入目录/);
   assert.doesNotMatch(await render(true, true), /选择文件夹|手动输入目录/);
+  assert.match(await render(true, true), /撤销会停止本对话正在执行的命令/);
 });
 
 test("状态栏显示完整工作区路径与权限，保留切换入口", async () => {
@@ -203,4 +206,23 @@ test("没有模型时可直接连接，有模型时只显示菜单入口", async
     assert.doesNotMatch(html, /模型设置|连接模型/);
     assert.ok(html.includes(model === "旧模型" ? "旧模型（不可用）" : model || "选择模型"));
   }
+});
+
+test("私聊文件列表兼容旧服务，显示当前主机的命令限制", () => {
+  const page = { workspace: "助手文件", skill: true, items: [], next_before: null };
+  assert.equal(filePage(page).shellUnavailable, null);
+  assert.equal(filePage({ ...page, shell_unavailable: "没有可用沙箱" }).shellUnavailable, "没有可用沙箱");
+  assert.throws(() => filePage({ ...page, shell_unavailable: true }));
+});
+
+test("私聊只响应等待人工输入的命令与文件审批", () => {
+  const input = { kind: "workspace_shell", request_id: "r", command: "pwd", cwd: "/work",
+    read_roots: ["/work"], write_roots: [], expires_at: 1234, timeout_ms: 300000 } as const;
+  const turn = { state: "paused", error: "WAITING_HUMAN_INPUT", human_input: input } as TurnData;
+  assert.equal(personalApproval(turn), input);
+  assert.equal(personalApproval({ ...turn, state: "completed" }), undefined);
+  assert.equal(personalApproval({ ...turn, error: "OTHER" }), undefined);
+  assert.equal(personalApproval({ ...turn, human_input: undefined }), undefined);
+  assert.equal(personalApproval({ ...turn, human_input: { kind: "ask", request_id: "r2",
+    expires_at: 1234, questions: [] } }), undefined);
 });

@@ -44,3 +44,18 @@ test("外部操作申请校验来源、影响和理由，以纯文本展示", as
   assert.match(html, /宿主限制.*已发布.*Agent 申请理由.*更新数据/);
   assert.match(html, /允许本次执行.*拒绝执行/);
 });
+
+test("单次 Shell 审批展示原始命令、工作目录、读写范围和禁网限制", async () => {
+  const request = { kind: "workspace_shell", request_id: "cmd", expires_at: 12345,
+    command: "printf '<hello>'", cwd: "/work/sub", read_roots: ["/work"], write_roots: [], timeout_ms: 300000 };
+  assert.ok(isHumanInput(request));
+  const render = (write_roots: string[], canRespond: boolean) => renderToString(createSSRApp(WorkspaceApproval,
+    { request: { ...request, write_roots }, canRespond, respond: async () => {} }));
+  const readonly = await render([], true);
+  assert.match(readonly, /&lt;hello&gt;.*工作目录.*\/work\/sub.*读取范围.*\/work.*可写范围.*无.*禁用网络.*300 秒.*仅本次有效/);
+  assert.match(readonly, /批准执行.*拒绝执行/);
+  assert.doesNotMatch(readonly, /删除文件/);
+  const archived = await render(["/work"], false);
+  assert.match(archived, /修改或删除文件/);
+  assert.doesNotMatch(archived, /批准执行|拒绝执行/);
+});

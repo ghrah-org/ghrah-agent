@@ -491,3 +491,38 @@ async def test_shell_approval_exact_encoded_budget(workspace):
     with pytest.raises(CoreError, match="4096"):
         await host.plan(call)
     assert not backend.starts
+
+
+@pytest.mark.parametrize("stage", ["prepare", "ready", "running"])
+async def test_personal_shell_revoke_only_its_own_branch(workspace, stage):
+    runs, request, *_ = workspace
+    backend = RecordingSandbox()
+    shell = WorkspaceEffects(runs, sandbox=backend).shell
+    scope = runs.scope(request.owner, *request.key, None)
+
+    def personal(branch):
+        return replace(
+            request,
+            branch_id=branch,
+            personal_scope=lambda: replace(scope, personal_grant=(branch, "delivery")),
+        )
+
+    left, right = personal("left"), personal("right")
+    first, other = await shell.plan(left), await shell.plan(right)
+    assert first["plan_id"] != other["plan_id"]
+    with pytest.raises(ProviderFault) as mismatch:
+        await execute(shell, right, first)
+    assert mismatch.value.code == "WORKSPACE_PLAN_CHANGED"
+    assert not backend.starts
+    backend.pause = stage
+    async with asyncio.timeout(3):
+        one = asyncio.create_task(execute(shell, left, first))
+        await backend.waiting.wait()
+        backend.waiting.clear()
+        two = asyncio.create_task(execute(shell, right, other))
+        await backend.waiting.wait()
+        await shell.stop_branch(request.project_id, request.agent_id, "left")
+        assert one.cancelled() and not two.done()
+        backend.resume.set()
+        assert (await two).reported_effect == "EFFECT_OCCURRED"
+    assert len(backend.starts) == 1 + int(stage == "running")

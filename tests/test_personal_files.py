@@ -11,6 +11,8 @@ from test_personal_chat import LIST, SEND, allow_personal
 from test_project_execution import _edition, _wait_delivery
 from test_project_managed_tools import _function, _reply
 
+from ghrah_subject.linux_sandbox import backend_available
+
 FILES = "project/personal-chat-files"
 PROMPT = "把会议记录整理成行动清单，保存成 Markdown。周五发布说明，负责人未定。"
 DOC = "# 会议行动清单\n\n|任务|负责人|截止时间|\n|---|---|---|\n|发布说明|待定|周五|\n"
@@ -22,6 +24,8 @@ EXPECTED = {
     "load_skill",
     "search_skills",
 }
+if backend_available():
+    EXPECTED.add("execute_command")
 
 
 def edition(root, port):

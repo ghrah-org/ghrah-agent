@@ -41,7 +41,7 @@ class Documents(Protocol):
     def workspaces(
         self, project: str | None, branch: str | None, path: str | None
     ) -> PersonalChatWorkspacesOutputDTO: ...
-    def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
+    async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     def files(self, request: PersonalChatFilesInputDTO) -> PersonalChatFilesOutputDTO: ...
 
 
@@ -128,7 +128,7 @@ class PersonalChat:
                     )
                 )
             self.store.membership(chat, assistant)
-            return PersonalChatSwitchOutputDTO(self.documents.switch(address, request), True)
+            return PersonalChatSwitchOutputDTO(await self.documents.switch(address, request), True)
 
     async def _project(self, ctx: CallContext) -> Assistant:
         a = self.store.assistant()
