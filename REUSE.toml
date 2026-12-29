@@ -6,6 +6,7 @@ version = 1
 path = [
     ".gitignore", "*.md", "*.toml", "ghrah/*.toml",
     "uv-build-constraints.txt", "services/*.toml", "tools/**", "tests/**",
+    "native/mxc-prototype/Cargo.toml", "native/mxc-prototype/Cargo.lock",
     "src/ghrah_subject/**", "protocol/subject/**", "web/prepare-package.mts",
     "web/*.json", "web/pnpm-lock.yaml", "web/ghrah/*.toml", "web/tests/**", "web/src/**.ts",
 ]

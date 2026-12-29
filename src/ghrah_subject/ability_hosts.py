@@ -1,7 +1,7 @@
 """在一个受信 Subject 服务内组合多个宿主并发布完整成员集合。"""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 
@@ -29,7 +29,7 @@ class HostRegistration:
     """本地宿主、计划类型和效果约定。效果成员须由宿主确认已发生效果后才返回成功。"""
 
     host: AbilityHost
-    plan: Callable[[HostCall], dict] | None = None
+    plan: Callable[[HostCall], dict | Awaitable[dict]] | None = None
     approvals: tuple[ToolRef, ...] = ()
     requests: tuple[ToolRef, ...] = ()
     effectful: tuple[ToolRef, ...] = ()
@@ -237,7 +237,11 @@ class SubjectHosts:
         )
         if action == PLAN:
             assert item.plan is not None
-            return ProviderResult(item.plan(call), "NO_EFFECT")
+            plan = item.plan(call)
+            if isinstance(plan, Awaitable):
+                plan = await plan
+                authorize()
+            return ProviderResult(plan, "NO_EFFECT")
         value = await item.host.invoke(call)
         if ref in item.effectful:
             return ProviderResult(value, "EFFECT_OCCURRED")
