@@ -24,7 +24,7 @@ SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
 path = [
-    "web/src/icons/manifest.json", "web/src/icons/project.svg",
+    "web/src/icons/manifest.json", "web/src/icons/project.svg", "web/src/personal-greeting.svg",
     "web/icon-archive/xiaojiu-indigo.svg", "web/icon-archive/xiaojiu-vermilion.svg",
 ]
 precedence = "closest"

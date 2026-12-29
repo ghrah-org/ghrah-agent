@@ -5,7 +5,8 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, type PropType } from "vue";
 import { managementApi } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
-import { avatar, greeting } from "./personal-art.ts";
+import avatar from "./icons/project.svg";
+import greeting from "./personal-greeting.svg";
 import { accepted, chatList, draftEndpoint, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
 import { personalStyles } from "./personal-styles.ts";
 import { object } from "./room/attachment-data.ts";
@@ -285,7 +286,7 @@ export const PersonalChat = defineComponent({
     onMounted(() => { select(null); void loadList(); void refreshModels(); });
     onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
 
-    function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
+    function face() { return h("img", { class: "pc-avatar", src: avatar, alt: "", draggable: false }); }
     function message(value: string | ReturnType<typeof attachments.message>, mine = false) {
       return h("div", { class: ["pc-message", mine && "pc-mine"] }, [
         !mine && face(), h("div", { class: "pc-bubble" }, value),
@@ -293,7 +294,7 @@ export const PersonalChat = defineComponent({
     }
     function opening() {
       return h("div", { class: "pc-greeting" }, [
-        h("div", { innerHTML: greeting }),
+        h("img", { class: "illustration", src: greeting, alt: "", draggable: false }),
         message("嗨，我是" + name.value + "！\n想聊点什么？也可以直接把任务发给我。"),
         !text.value && h("div", { class: "pc-prompts" }, ["整理会议记录", "一起写点东西", "制定学习计划"].map(label =>
           h("button", { disabled: busy.value, onClick: () => { edit(label === "整理会议记录" ? "请把下面的会议记录整理成行动清单，保存为 Markdown 文件。\n\n" : label + "，"); focus(); } }, label))),
