@@ -25,9 +25,12 @@ from ghrah.legacy.agents.service.model_tool_wire import (
 from ghrah.legacy.chat.actor import Message, ModelError, TextModel
 from ghrah.project_runtime.endpoint_token_budget import FALLBACK_OUTPUT_TOKENS, EndpointTokenLimits
 
-from .endpoint_options import CHAT, MESSAGES, RESPONSES, model_parameters
+from .chat_stream import read_chat_stream
+from .endpoint_options import CHAT, MESSAGES, PREVIEW_FORMATS, RESPONSES, model_parameters
 from .model_assets import MAX_MODEL_ASSET_BYTES, ReadBlock, model_content
 from .model_receipts import EndpointReply, read_usage
+from .model_stream import Draft, current_draft
+from .responses_stream import read_responses_stream
 from .settings import AgentSettings, ConfigurationError, resolve_endpoint
 
 ENDPOINTS = {
@@ -187,9 +190,11 @@ class EndpointModel:
         if result.get("status", "completed") != "completed":
             raise ModelError("MODEL_INCOMPLETE")
         return "\n".join(
-            _texts(item["content"], "output_text")
+            part["text"] if part["type"] == "output_text" else part["refusal"]
             for item in result["output"]
             if item.get("type") == "message"
+            for part in item["content"]
+            if part.get("type") in ("output_text", "refusal")
         )
 
     async def generate(self, messages: tuple[Message, ...]) -> str:
@@ -270,8 +275,54 @@ class EndpointModel:
         mime = header.removeprefix("data:").removesuffix(";base64")
         return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
 
+    async def _post(self, body: dict, draft: Draft | None) -> dict:
+        while True:
+            async with self.session.post(
+                self.url,
+                json=body,
+                headers=self.headers,
+                params=self.query,
+                timeout=self.timeout,
+                allow_redirects=False,
+            ) as response:
+                if response.status == 429:
+                    raise ModelError("MODEL_RATE_LIMITED")
+                if response.status in {401, 403}:
+                    raise ModelError("MODEL_ACCESS_DENIED")
+                if response.status in (400, 422) and draft is not None:
+                    # 仅在端点明确拒绝流式字段时降级，不重放已接收的流或其他失败。
+                    try:
+                        failure = await response.json(content_type=None)
+                    except ValueError:
+                        failure = None
+                    error = failure.get("error") if isinstance(failure, dict) else None
+                    param = error.get("param") if isinstance(error, dict) else None
+                    if (
+                        param in ("stream_options", "stream_options.include_usage")
+                        and "stream_options" in body
+                    ):
+                        del body["stream_options"]
+                        continue
+                    if param == "stream":
+                        body.pop("stream_options", None)
+                        del body["stream"]
+                        draft = None
+                        continue
+                if response.status != 200:
+                    raise ModelError("MODEL_REQUEST_FAILED")
+                if draft is not None and response.content_type == "text/event-stream":
+                    if self.format == RESPONSES:
+                        return await read_responses_stream(response.content, draft)
+                    return await read_chat_stream(response.content, draft)
+                return await response.json()
+
     async def _send(self, body: dict) -> EndpointReply:
         body.update(self.parameters)
+        draft = current_draft.get() if self.format in PREVIEW_FORMATS else None
+        if draft is not None:
+            body["stream"] = True
+            if self.format == CHAT:
+                body["stream_options"] = {"include_usage": True}
         if self.token_limits is not None:
             self.token_limits.cap_response(self.format, body)
         if os.environ.get("GHRAH_MODEL_REQUEST_LOG"):
@@ -288,21 +339,7 @@ class EndpointModel:
                 ),
             )
         try:
-            async with self.session.post(
-                self.url,
-                json=body,
-                headers=self.headers,
-                params=self.query,
-                timeout=self.timeout,
-                allow_redirects=False,
-            ) as response:
-                if response.status == 429:
-                    raise ModelError("MODEL_RATE_LIMITED")
-                if response.status in {401, 403}:
-                    raise ModelError("MODEL_ACCESS_DENIED")
-                if response.status != 200:
-                    raise ModelError("MODEL_REQUEST_FAILED")
-                result = await response.json()
+            result = await self._post(body, draft)
         except TimeoutError as exc:
             raise ModelError("MODEL_TIMEOUT") from exc
         except ClientConnectionError as exc:
@@ -351,6 +388,8 @@ class EndpointModel:
                     f"status={result.get('status')} output={type(output).__name__} "
                     f"tool_calls={len(calls)}"
                 )
+                if result.get("status") == "failed":
+                    raise ModelError("MODEL_REQUEST_FAILED")
                 if result.get("status", "completed") != "completed":
                     raise ModelError("MODEL_INCOMPLETE")
                 if calls:

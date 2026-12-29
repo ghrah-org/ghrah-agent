@@ -34,8 +34,10 @@ from ghrah_kernel.payloads import decode_payload, encode_payload
 from ghrah_kernel.provider import Provider, ProviderFault, ProviderResult
 from ghrah_kernel.worker import connect_worker
 
+from .endpoint_options import PREVIEW_FORMATS
 from .model_assets import download_asset
 from .model_results import ModelResults
+from .model_stream import WorkerPreviews
 from .models import EndpointModel, ProjectModels
 from .project_model import generate_step
 from .settings import ConfigurationError
@@ -165,6 +167,7 @@ async def run() -> None:
         mapping_windows = False
         result_windows = worker.caller.supports_mapping_windows
         results = ModelResults()
+        previews = WorkerPreviews()
 
         def open_resource(context: ProviderContext, path: str) -> dict:
             if ready is None or path != "/" or provider.bound[context.scheme_id]["name"] != SCHEME:
@@ -190,6 +193,8 @@ async def run() -> None:
                 if context.provider_object_id != ready["instance_id"]:
                     raise ProviderFault("ACCESS_DENIED", "模型句柄不属于本实例", effect="NO_EFFECT")
 
+                if "read_preview" in arguments:
+                    return ProviderResult(previews.read(context, arguments), "NO_EFFECT")
                 if "release_model_result" in arguments:
                     call_id = arguments["release_model_result"]
                     if arguments.keys() != {"release_model_result"} or not isinstance(call_id, str):
@@ -198,6 +203,7 @@ async def run() -> None:
                         )
                     results.release(context, call_id)
                     return ProviderResult({}, "NO_EFFECT")
+                preview = arguments.pop("preview_token", None)
                 mapped = arguments.pop("result_windows", False)
                 if type(mapped) is not bool or (mapped and not result_windows):
                     raise ProviderFault("NOT_SUPPORTED", "模型结果映射不可用", effect="NO_EFFECT")
@@ -234,10 +240,20 @@ async def run() -> None:
                         "MODEL_CONFIGURATION_UNAVAILABLE", str(exc), effect="NO_EFFECT"
                     ) from exc
                 limits = model.token_limits if isinstance(model, EndpointModel) else None
+                streaming = isinstance(model, EndpointModel) and model.format in PREVIEW_FORMATS
+                if preview is not None and (
+                    not streaming
+                    or not isinstance(preview, str)
+                    or len(preview) != 32
+                    or arguments["purpose"] != "dialogue"
+                    or "messages" not in arguments
+                ):
+                    raise ProviderFault("INVALID_ARGUMENT", "模型预览参数无效", effect="NO_EFFECT")
                 if "messages" not in arguments:
                     return ProviderResult(
                         {
                             "revision": revision,
+                            "preview_v1": streaming,
                             "supports_attachments": callable(
                                 getattr(model, "generate_with_assets", None)
                             ),
@@ -259,9 +275,10 @@ async def run() -> None:
                     )
                 try:
                     async with asyncio.timeout_at(context.deadline):
-                        result = await generate_step(
-                            model, endpoint, arguments, read_asset, mapped=mapped
-                        )
+                        with previews.capture(context, arguments["call_id"], preview):
+                            result = await generate_step(
+                                model, endpoint, arguments, read_asset, mapped=mapped
+                            )
                 except TimeoutError as exc:
                     raise ProviderFault(
                         "MODEL_TIMEOUT", "模型步骤超时", effect="NO_EFFECT"

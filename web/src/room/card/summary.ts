@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { h } from "vue";
+import { toolIcon } from "./activity.ts";
 import type { VNode } from "vue";
 import {
   formatCacheRate,
@@ -11,7 +12,7 @@ import {
 } from "./model.ts";
 import type { Phase, Translate, turnStats } from "./model.ts";
 import type { compactMetrics } from "./nodes.ts";
-import type { RoomActivity, TurnCardView } from "./types.ts";
+import type { ActionNode, RoomActivity, TurnCardView } from "./types.ts";
 
 interface Header {
   id: string;
@@ -21,6 +22,7 @@ interface Header {
   live?: RoomActivity;
   activity?: RoomActivity;
   phase: Phase;
+  activeTool?: ActionNode;
   name: string;
   trigger: string;
   stamp: string;
@@ -63,7 +65,7 @@ export function activityHeader(
         ),
       label &&
         h("span", { class: "tc-activity" }, [
-          h("span", {
+          view.activeTool ? toolIcon(view.activeTool, true) : h("span", {
             class: ["tc-phase-dot", `tc-phase--${view.phase.kind}`],
             "aria-hidden": "true",
           }),

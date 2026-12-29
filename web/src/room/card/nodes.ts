@@ -9,6 +9,31 @@ export type AbilityClass =
   ActionChainAbilityClass | "think" | "execute" | "tool" | "spawn" | "compact";
 export type NodeClass = AbilityClass | "diagnose";
 
+const managed = new Map<string, [string, AbilityClass, string]>([
+  ["list_directory", ["ghrah.fs", "read", "浏览目录"]],
+  ["search_files", ["ghrah.fs", "read", "查找文件"]],
+  ["read_file", ["ghrah.fs", "read", "读取文件"]],
+  ["write_file", ["ghrah.fs", "write", "写入文件"]],
+  ["search_skills", ["ghrah.skill", "read", "搜索技能"]],
+  ["load_skill", ["ghrah.skill", "read", "加载技能"]],
+  ["execute_command", ["ghrah.shell", "execute", "执行命令"]],
+]);
+
+/** 有能力引用时以绑定为准。旧历史只匹配已知的完整工具名。 */
+export function managedAction(name: string, target?: { package: string; member: string } | null) {
+  // load_skill 的目标是被加载的 Skill 本身。转发调用的目标才是待执行工具。
+  if (name === "load_skill") return name;
+  const key = target ? target.member : name;
+  const tool = managed.get(key);
+  return tool && (!target || target.package === tool[0]) ? key : "";
+}
+
+export function actionOf(node: ActionNode) {
+  const name = typeof node.metadata.action === "string" ? node.metadata.action : node.ability_names[0] ?? "";
+  const tool = managed.get(name);
+  return { name, kind: tool?.[1] ?? "tool", label: tool?.[2] ?? "调用工具" };
+}
+
 function classifyAbilityName(name: string): ActionChainAbilityClass {
   const n = name.toLowerCase();
   if (
@@ -67,12 +92,13 @@ const PRIORITY: Record<AbilityClass, number> = {
 export function nodeClass(node: ActionNode): NodeClass {
   if (node.metadata.node_kind === "incomplete") return "diagnose";
   if (isCompactNode(node)) return "compact";
+  if (node.metadata.node_kind === "managed_tool") return actionOf(node).kind;
   let best: AbilityClass = "unknown";
   for (const name of node.ability_names) {
     const cls = classifyNodeAbilityName(name);
     if (PRIORITY[cls] > PRIORITY[best]) best = cls;
   }
-  return best === "unknown" && node.metadata.node_kind === "managed_tool" ? "tool" : best;
+  return best;
 }
 
 export function chainToken(cls: NodeClass): string {

@@ -16,7 +16,8 @@ import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
 import type { ApprovalAnswer } from "./room/human-input-data.ts";
 import { PersonalModelMenu } from "./personal-model-menu.ts";
-import { attachmentErrors } from "./room/project-room.ts";
+import { RoomCard, roomCardStyles } from "./room/room-card.ts";
+import { attachmentErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
 import { PersonalOptions } from "./personal-options.ts";
 import type { ChatConnectionsScope } from "./settings-contract.ts";
@@ -307,7 +308,7 @@ export const PersonalChat = defineComponent({
       const missing = !checking.value && !modelError.value && (unavailable || !models.value.length);
       const confirm = problem.value === "START_REQUIRED";
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
-        h("style", personalStyles),
+        h("style", roomCardStyles + personalStyles),
         files.dialog(),
         folders.panel(),
         h("aside", [
@@ -340,24 +341,33 @@ export const PersonalChat = defineComponent({
               onRefresh: () => void refreshChat(),
             }),
           ]),
-          h("div", { class: "pc-history", ref: log }, [
+          h("div", { class: "pc-history room-card-surface", ref: log }, [
             h("div", { class: "pc-width", role: "log" }, [
               !chat && opening(),
               history.before.value && h("button", { class: "pc-earlier", disabled: reading.value,
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
-              ...turns.value.map(t => h("div", { key: t.delivery_id }, [
-                message(attachments.message(t), true),
-                t.state === "paused" && t.error === "WAITING_HUMAN_INPUT" && t.human_input?.kind === "workspace_write"
-                  ? h(WorkspaceApproval, {
+              ...turns.value.map(t => {
+                const card = turnCard(t, name.value, history.preview(t));
+                const approval = t.state === "paused" && t.error === "WAITING_HUMAN_INPUT"
+                  && t.human_input?.kind === "workspace_write";
+                return h("div", { key: t.delivery_id }, [
+                  message(attachments.message(t), true),
+                  chat && card ? h("div", { class: "pc-message" }, [
+                    face(), h(RoomCard, {
+                      ...card, roomId: chat.room_id, projectId: chat.project_id, direct: true,
+                      now: history.now.value, activity: history.failed.value && card.activity
+                        ? { ...card.activity, phase: "stale" } : card.activity,
+                    }),
+                  ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
+                  approval && t.human_input && h(WorkspaceApproval, {
                     key: t.human_input.request_id, request: t.human_input,
                     canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
                     respond: (answer: ApprovalAnswer) => history.respond(t, answer),
-                  }) : message(t.reply?.text || (t.error && attachmentErrors[t.error] ? attachmentErrors[t.error]!
-                  : t.error === "TURN_ABORTED" ? "已停止回复"
-                  : t.state === "processing" ? "正在回复…" : t.state === "pending" ? "等待回复…" : deliveryLabel(t))),
-                files.cards(t.delivery_id),
-              ])),
+                  }),
+                  files.cards(t.delivery_id),
+                ]);
+              }),
               reading.value && !turns.value.length && h("small", "正在读取对话…"),
               history.failed.value && h("button", { onClick: () => history.read() }, "暂时无法读取回复，点击重试"),
             ]),

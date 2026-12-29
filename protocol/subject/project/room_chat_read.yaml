@@ -4,10 +4,23 @@ scheme: project
 contract: ghrah.projects/v1
 action: room_chat_read
 kind: query
-description: 按项目和 Room 读取历史页、摘要或详情块。
-semantics: 按项目和 Room 读取普通页、摘要页或指定投递的版本化详情块。
+description: 按项目和 Room 读取历史页、摘要、详情块或当前回复草稿。
+semantics: 按项目和 Room 读取历史、版本化详情或当前执行代次的临时正文。
 input:
   $defs:
+    ActivityTarget:
+      properties:
+        agent_id: {title: Agent Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
+        branch_id: {title: Branch Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
+        turn_id: {title: Turn Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
+        delivery_id: {title: Delivery Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
+        instance_id: {title: Instance Id, type: string, minLength: 1, maxLength: 256}
+        generation: {title: Generation, type: integer, minimum: 1}
+        after: {default: '', title: After, type: string, maxLength: 32}
+      required: [agent_id, branch_id, turn_id, delivery_id, instance_id, generation]
+      title: ActivityTarget
+      type: object
+      additionalProperties: false
     DeliveryDetail:
       properties:
         agent_id: {title: Agent Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
@@ -70,25 +83,56 @@ input:
       - {type: 'null'}
       default: null
       title: Detail
+    activity:
+      anyOf:
+      - {$ref: '#/$defs/ActivityTarget'}
+      - {type: 'null'}
+      default: null
   required: [project_id, room_id]
   title: RoomChatReadInputDTO
   type: object
   additionalProperties: false
-  if:
-    required: [detail]
-    properties:
-      detail: {type: object}
-  then:
-    properties:
-      summary: {const: false}
-      before: {type: 'null'}
-constraints: [单室句柄可省略路径标识。游标和归档边界为十进制字符串，保留原页顺序。, 详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，非首块沿用原版本和字节偏移。, 查询不建立新的投递或轮次关联。]
+  allOf:
+  - if:
+      required: [detail]
+      properties:
+        detail: {type: object}
+    then:
+      properties:
+        summary: {const: false}
+        before: {type: 'null'}
+        activity: {type: 'null'}
+  - if:
+      required: [activity]
+      properties:
+        activity: {type: object}
+    then:
+      properties:
+        summary: {const: false}
+        before: {type: 'null'}
+        detail: {type: 'null'}
+constraints: [单室句柄可省略路径标识。游标和归档边界为十进制字符串，保留原页顺序。, 详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，非首块沿用原版本和字节偏移。, 活动读取单独使用。after
+    传上次 revision，未变化时 text 为空，空版本要求撤回草稿。, 草稿仅保留最近 8192 字节的可见正文，最终结果以历史为准。, 查询不建立新的投递或轮次关联。]
 http:
 - {feature: abilities, route: room-chat-read, resource: /browser, method: POST, path: /api/project-room/transcript,
   action: room_chat_read}
 example: {project_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, room_id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, summary: true}
 output:
   $defs:
+    ActivitySnapshot:
+      properties:
+        delivery_id: {title: Delivery Id, type: string, pattern: '^[0-9a-f]{32}$', maxLength: 32}
+        revision: {title: Revision, type: string}
+        text:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+          title: Text
+        truncated: {title: Truncated, type: boolean}
+      required: [delivery_id, revision, text, truncated]
+      title: ActivitySnapshot
+      type: object
+      additionalProperties: false
     Ask:
       properties:
         request_id: {title: Request Id, type: string}
@@ -552,6 +596,7 @@ output:
   - {$ref: '#/$defs/HistoryPage'}
   - {$ref: '#/$defs/SummaryPage'}
   - {$ref: '#/$defs/DetailBlock'}
-errors: {INVALID_ARGUMENT: 历史参数无效。, NOT_FOUND: 室内未找到目标。, ACCESS_DENIED: 入口未授权。, CORE_UNAVAILABLE: 历史未确认。,
-  STALE_REFERENCE: 详情版本已变化。, STORAGE_UNAVAILABLE: 读取失败。}
+  - {$ref: '#/$defs/ActivitySnapshot'}
+errors: {INVALID_ARGUMENT: 历史参数无效。, TURN_NOT_FOUND: 活动投递与原室不符。, NOT_FOUND: 室内未找到目标。, ACCESS_DENIED: 入口未授权。,
+  CORE_UNAVAILABLE: 历史未确认。, STALE_REFERENCE: 详情版本已变化。, STORAGE_UNAVAILABLE: 读取失败。}
 retry: 版本失效时丢弃旧块，从偏移 0 取得新版本。

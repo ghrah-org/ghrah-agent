@@ -48,6 +48,7 @@ export function deliveryLabel(turn: TurnData): string {
 }
 
 interface RoomToolCall {
+  readonly target_ref?: { readonly package: string; readonly version: string; readonly member: string } | null;
   readonly call_id: string;
   readonly name: string;
   readonly state: NodeStatus;
@@ -56,7 +57,10 @@ interface RoomToolCall {
 
 function isRoomToolCall(input: unknown): input is RoomToolCall {
   return object(input) && typeof input.call_id === "string" && typeof input.name === "string"
-    && isNodeStatus(input.state) && optionalText(input.error);
+    && isNodeStatus(input.state) && optionalText(input.error)
+    && (input.target_ref == null || (object(input.target_ref)
+      && typeof input.target_ref.package === "string" && typeof input.target_ref.version === "string"
+      && typeof input.target_ref.member === "string"));
 }
 
 function optionalText(input: unknown): input is string | null {

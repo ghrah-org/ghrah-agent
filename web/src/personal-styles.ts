@@ -87,6 +87,44 @@ export const personalStyles = `
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: 86%; line-height: 1.8; font-size: 1.06em }
 .subject-direct .pc-mine { justify-content: flex-end }
 .subject-direct .pc-mine .pc-bubble { background: color-mix(in srgb,var(--pc-bg),var(--pc-accent) 17%); border-radius: 16px 4px 16px 16px }
+.subject-direct .turn-card.tc-direct {
+  min-width: 0; max-width: min(94%, calc(100% - 48px)); line-height: 1.8;
+  background: var(--pc-faint); border-radius: 4px 16px 16px; padding: 11px 16px;
+  font-size: 1.06em; overflow-wrap: anywhere;
+}
+.tc-direct .tc-reply { margin: 0 }
+.tc-direct .markdown-body > :first-child { margin-block-start: 0 }
+.tc-direct .markdown-body > :last-child { margin-block-end: 0 }
+.tc-direct .tc-progress {
+  display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center;
+  font-size: .9em; color: var(--pc-muted); font-variant-numeric: tabular-nums;
+}
+.tc-direct .tc-current { display: inline-flex; gap: 7px; align-items: center; color: var(--color-text) }
+.tc-trail, .tc-trail > span { display: inline-flex; align-items: center }
+.tc-trail > span + span::before { content: ""; width: 7px; border-top: 1px solid var(--pc-line); margin: 0 2px }
+.tc-direct .tc-trail svg { width: 15px; height: 15px }
+.tc-trail [data-status="queued"], .tc-trail [data-status="skipped"] { opacity: .5 }
+.tc-direct .tc-trail :is([data-status="failed"],[data-status="unknown"]) svg { color: var(--color-danger) }
+@container (width < 670px) { .tc-trail { display: none } }
+.tc-direct .tc-problem { color: var(--color-danger) }
+.tc-direct button.tc-process { display: inline-flex; align-items: center; gap: 5px; color: var(--pc-accent); padding: 0 4px }
+.tc-direct .tc-process span { font-size: 1.2em; line-height: 1; margin-top: -.35em }
+.tc-direct .tc-process[aria-expanded="true"] span { transform: rotate(180deg); margin-top: .35em }
+.tc-direct .tc-body:not([hidden]) { padding: 12px 0 0 }
+.tc-direct .node { grid-template-columns: 20px minmax(0,1fr); gap: 6px; line-height: 1.55 }
+.tc-direct .node-rail { position: relative }
+.tc-direct .node:not(:last-child) .node-rail::after { content: ""; position: absolute;
+  inset: 19px auto -5px 50%; border-left: 1px solid var(--pc-line) }
+.tc-direct .node-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px }
+.tc-direct .node-main .node-title { color: var(--pc-muted); font: .91em ui-monospace,monospace; overflow-wrap: anywhere }
+.tc-direct .node-meta { margin-left: auto }
+.tc-direct .node-error { width: 100% }
+.tc-direct .tc-draft { white-space: pre-wrap }
+.tc-direct .tc-draft::after { content: ""; display: inline-block; vertical-align: middle; margin-left: 3px;
+  width: 2px; height: 1em; background: var(--pc-accent) }
+.tc-direct .tc-progress ~ :is(.tc-draft,.tc-reply) {
+  border-top: 1px solid var(--pc-line); padding-top: 9px; margin-top: 9px;
+}
 .subject-direct .pc-prompts { margin-left: 48px; display: flex; flex-wrap: wrap; gap: 8px }
 .subject-direct .pc-prompts button { border: 1px solid var(--pc-line); border-radius: 99px; font-size: .93em }
 .subject-direct .pc-bottom { padding: 8px 0 clamp(8px,1.6vh,16px) }

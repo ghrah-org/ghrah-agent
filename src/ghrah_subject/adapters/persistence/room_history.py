@@ -38,6 +38,24 @@ class SQLiteHistoryReader:
             raise StorageError("无法读取 Room 状态") from exc
         return (row[0], bool(row[1])) if row else None
 
+    def active(self, project_id: str, room_id: str, agent_id: str) -> bool:
+        """只允许读取活动成员在当前房间内的草稿。"""
+        try:
+            return (
+                self.db.execute(
+                    """SELECT 1 FROM rooms r JOIN projects p USING(project_id)
+                   JOIN room_members m USING(room_id)
+                   JOIN project_agents a ON a.project_id=r.project_id AND a.agent_id=m.agent_id
+                   WHERE r.project_id=? AND r.room_id=? AND m.agent_id=? AND m.active=1
+                     AND r.archived=0 AND p.archived=0 AND a.archived=0
+                     AND NOT EXISTS(SELECT 1 FROM agent_deletions d WHERE d.agent_id=m.agent_id)""",
+                    (project_id, room_id, agent_id),
+                ).fetchone()
+                is not None
+            )
+        except sqlite3.Error as exc:
+            raise StorageError("无法读取活动成员") from exc
+
     def name(self, project_id: str, agent_id: str) -> str | None:
         """保留已退室、归档和已删除收件人的历史名称。"""
         try:

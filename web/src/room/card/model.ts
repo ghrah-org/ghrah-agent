@@ -54,20 +54,10 @@ export function derivePhase(
     case "waiting_human_input":
       return { kind: "waiting_human_input" };
     case "open": {
-      let running: ActionNode | undefined;
-      let lastStep: ActionNode | undefined;
-      for (const node of nodes) {
-        const status = node.metadata.status;
-        if (status === "running") running = node;
-        else if (status === "completed" || status === "failed") lastStep = node;
-      }
-      if (running) {
-        return {
-          kind: "acting",
-          abilityClass: nodeClass(lastStep ?? running),
-          step: turn.stats.steps,
-        };
-      }
+      const step = nodes.findIndex(node => node.metadata.status === "running");
+      if (step >= 0) return {
+        kind: "acting", abilityClass: nodeClass(nodes[step]!), step: step + 1,
+      };
       return { kind: "idle" };
     }
     default:

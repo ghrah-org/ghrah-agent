@@ -5,6 +5,7 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import { computed, nextTick, onUnmounted, ref, shallowRef, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { mergeHistory, newId, type Chat } from "./personal-data.ts";
+import { usePreviews } from "./room/previews.ts";
 import { decodeTranscript } from "./room/project-room.ts";
 import { readTurnDetail } from "./room/room-turn-detail.ts";
 import { object } from "./room/attachment-data.ts";
@@ -13,6 +14,7 @@ import { isTurnControlTarget, sameTurn, type TurnData } from "./room/turn-data.t
 
 export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>) {
   const api = managementApi(host);
+  const now = ref(Date.now());
   const log = ref<HTMLElement>();
   const turns = shallowRef<readonly TurnData[]>([]);
   const active = computed(() => turns.value.find(t =>
@@ -27,7 +29,10 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   const stopFailed = ref(false);
   const canRespond = ref(false);
   const readOnly = ref(false);
+  const preview = usePreviews(host, () => current.value?.archived || failed.value || readOnly.value
+    || stopping.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
   let timer: number | undefined;
+  let compactPage = false;
   let reader: AbortController | undefined;
   let control: AbortController | undefined;
 
@@ -63,6 +68,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (cursor && page.next_before && BigInt(page.next_before) >= BigInt(cursor)) {
         throw new TypeError("历史游标没有前进");
       }
+      if (!earlier) compactPage = !page.turns.some(row => row.detail_pending);
       const rows = await Promise.all(page.turns.map(row => row.detail_pending
         ? readTurnDetail(host, scope, row, signal) : row));
       if (signal.aborted) return;
@@ -73,6 +79,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       const height = el?.scrollHeight ?? 0;
       const bottom = follow || !turns.value.length || height - top - (el?.clientHeight ?? 0) < 60;
       const merged = mergeHistory(turns.value, rows, earlier, before.value, page.next_before);
+      now.value = Date.now();
       turns.value = merged.turns;
       before.value = merged.before;
       await nextTick();
@@ -84,7 +91,9 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     } finally {
       if (!signal.aborted) {
         reading.value = older.value = false;
-        if (!failed.value && waiting.value) timer = window.setTimeout(() => void read(), 1200);
+        if (!failed.value && waiting.value) timer = window.setTimeout(() => void read(),
+          !compactPage || document.hidden ? 1200 : !active.value ? 250
+            : active.value.state === "processing" && !preview(active.value) ? 500 : 1200);
       }
     }
   }
@@ -132,6 +141,6 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (!signal.aborted) stopping.value = false;
     }
   }
-  return { log, turns, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
+  return { log, now, turns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
     stopping, stopFailed, readOnly, reset, read, stop };
 }

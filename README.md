@@ -6,11 +6,17 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 在启用完整 Agent 能力的组合中，首次打开应用即可输入。只有一个模型时自动选中，有多个时在发送按钮旁选择。没有模型时，点发送按钮旁的“连接模型”打开 AgentConf Client。选供应商，按需填写连接信息并启用模型。点“返回对话”后自动刷新列表，草稿和输入焦点保留。已有模型时，展开模型菜单，点底部的“模型设置”即可打开连接页。已发出的对话沿用原模型，端点失效时可重连或选择其他模型。首次发送时才会装配助手和分支。超时后用原消息重试可取回同一次投递的回执。助手被手动停用后，需要明确选择“启动并发送”。
 
+使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 10 和 Web 修订 17 验证实时预览。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
+
 ## 发送附件
 
 点击输入框左下角的「+」多选文件，也可以拖入文件或粘贴图片。每条消息最多 7 个附件，单个文件不能是空文件，最大 8 MiB。上传完成后，可以只发附件，也可以附上要求，例如“把这份会议记录整理成行动清单”。历史消息支持预览图片和下载原文件。能否理解图片或读取某种文件取决于模型和运行方式。文本附件建议使用不超过 64 KiB 的 UTF-8 文件。
 
 选中文件后会立即上传到当前实例。新对话会以首个有效文件名准备独立的 Room，发送前不会出现在最近对话里。上传失败时可重试。点「×」只从待发消息中移除附件，已上传的文件仍保存在实例中。添加附件不会授权助手访问文件所在的目录。
+
+## 查看执行过程
+
+私聊直接显示 Markdown 答复。有工具调用时，点「查看过程」可按顺序查看 Skill、读写文件等操作和结果。收起过程仍能阅读完整答复、查看文件和处理审批。图标随实际工具状态更新，短操作可能直接显示完成。
 
 ## 继续一段对话
 
@@ -73,8 +79,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 13，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 15，导出 `subject` | 私聊附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 7 |
+| ghrah-subject | 0.3.0-alpha.0 修订 15，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 17，导出 `subject` | 私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 7 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |

@@ -57,7 +57,7 @@ function renderSteps(view: BodyView) {
   return h("div", { class: "tc-empty" }, t("room.card.emptyNodes"));
 }
 
-function renderReply(entry: TranscriptEntryView, t: Translate) {
+export function renderReply(entry: TranscriptEntryView, t: Translate) {
   const blocks = entry.blocks;
   const content =
     blocks?.length &&

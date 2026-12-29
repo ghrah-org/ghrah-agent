@@ -3,10 +3,12 @@
 
 import { h, nextTick } from "vue";
 import type { VNodeChild } from "vue";
+import { toolIcon } from "./activity.ts";
 import { entryContent } from "./content.ts";
 import { firstLine, formatClock, formatTokens, nodeSummary } from "./model.ts";
 import type { injectedSummary, Translate } from "./model.ts";
 import {
+  actionOf,
   chainToken,
   compactMetrics,
   compactWarnings,
@@ -62,6 +64,7 @@ function renderNode(
   const messages = metrics
     ? (node.messages_snapshot ?? [])
     : node.messages_delta;
+  const tool = node.metadata.node_kind === "managed_tool" && locale.startsWith("zh") ? actionOf(node) : null;
   const title = metrics ? "" : nodeSummary(node);
   const detailId = `${idPrefix}-node-${node.id}`;
   return h(
@@ -75,13 +78,13 @@ function renderNode(
     },
     [
       h("span", { class: "node-rail", "aria-hidden": "true" }, [
-        h("span", {
+        tool ? toolIcon(node) : h("span", {
           class: "node-dot",
           style: { background: chainToken(kind) },
         }),
       ]),
       h("div", { class: "node-main" }, [
-        h("span", { class: "node-verb" }, t(`room.verb.${kind}`)),
+        h("span", { class: "node-verb" }, tool?.label ?? t(`room.verb.${kind}`)),
         title && h("span", { class: "node-title" }, title),
         (meta || status) &&
           h("span", { class: "node-meta" }, [

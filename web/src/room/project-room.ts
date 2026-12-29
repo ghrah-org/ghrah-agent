@@ -17,7 +17,8 @@ import type { ViewportPosition } from "./room-viewport.ts";
 import { useRoomViewport } from "./room-viewport.ts";
 import { readTurnDetail } from "./room-turn-detail.ts";
 import { RoomCard, roomCardStyles } from "./room-card.ts";
-import type { ActionNode, RoomActivity, TranscriptEntryView, TurnCardView } from "./room-card.ts";
+import { usePreviews } from "./previews.ts";
+import { turnCard } from "./turn-card.ts";
 import type { TurnData } from "./turn-data.ts";
 import { isTurnControlTarget, isTurnData, sameTurn, turnSequence, turnStateLabels } from "./turn-data.ts";
 import { TurnControls, turnControlErrors } from "./turn-controls.ts";
@@ -78,39 +79,12 @@ function active(turn: Turn) {
   return ["pending", "processing", "pausing", "resume_queued"].includes(turn.state);
 }
 
-function entry(
-  entry_id: string, author: string, author_type: "human" | "agent", content: string, timestamp: number,
-): TranscriptEntryView {
-  return { entry_id, author, author_type, content, timestamp, targets: [], deliveries: [] };
-}
-
-export const attachmentErrors: Readonly<Record<string, string>> = {
-  MODEL_IMAGE_UNSUPPORTED: "当前模型不支持图像输入",
-  MODEL_FILE_UNSUPPORTED: "当前模型只能读取不超过 64 KiB 的 UTF-8 文本附件",
-  MODEL_ATTACHMENT_UNSUPPORTED: "当前模型运行方式不支持附件",
-  MODEL_ATTACHMENT_UNAVAILABLE: "附件读取失败",
-};
-
-const toolErrors: Readonly<Record<string, string>> = {
-  ABILITY_DENIED: "工具授权不可用",
-  ACCESS_DENIED: "路径或工具授权不可用",
-  APPROVAL_DENIED: "审批已拒绝",
-  APPROVAL_EXPIRED: "审批已到期",
-  INVALID_TOOL_ARGUMENTS: "工具参数无效",
-  TOOL_INTERRUPTED: "工具调用中断",
-  TOOL_EFFECT_UNKNOWN: "工具执行结果待确认",
-  WORKSPACE_PLAN_CHANGED: "执行计划已改变",
-};
-
 function turnRow(
-  row: Turn, scope: ProjectRoomAddress, now: number, host: ObserverHost, attachmentsEnabled: boolean,
+  row: Turn, scope: ProjectRoomAddress, now: number, host: ObserverHost, preview: string | undefined, attachmentsEnabled: boolean,
   controls: ReturnType<typeof h> | null, humanInput: ReturnType<typeof h> | null,
   detail: ReturnType<typeof h> | null,
 ) {
   const submitted = Date.parse(row.submitted_at ?? "");
-  const started = Date.parse(row.started_at ?? "");
-  const finished = Date.parse(row.finished_at ?? "");
-  const opener = entry(row.message_id, "你", "human", row.text, submitted);
   const time = row.submitted_at ? formatClock(row.submitted_at, "zh-CN") : "";
   const address = { key: row.delivery_id, "data-room-delivery": row.delivery_id, "data-room-turn": row.turn_id };
   const content = [
@@ -133,51 +107,21 @@ function turnRow(
     ]),
     detail,
   ];
-  if (!row.turn_id || row.position) {
+  const card = turnCard(row, row.agent_name, preview);
+  if (!card) {
     const label = row.position ? "已补充到本轮" : row.error
       ? turnControlErrors[row.error] ?? row.error : turnStateLabels[row.state];
     return h("li", address, [...content,
       h("p", { class: "project-room-turn-status", role: "status" }, row.agent_name + " · " + label),
     ]);
   }
-  const reply = row.reply && entry(row.reply.message_id, row.agent_name, "agent", row.reply.text, finished);
-  const status = row.state === "paused" && row.error === "WAITING_HUMAN_INPUT" ? "waiting_human_input"
-    : active(row) || row.state === "paused" ? "open"
-    : row.state === "completed" ? "closed"
-    : row.state === "failed" ? "failed"
-    : row.error === "TURN_ABORTED" ? "aborted" : "interrupted";
-  const nodes: ActionNode[] = (row.tool_calls ?? []).map((call) => ({
-    id: call.call_id,
-    metadata: {
-      node_kind: "managed_tool",
-      status: call.state,
-      error: call.error && (toolErrors[call.error] ?? call.error),
-    },
-    ability_names: [call.name],
-    messages_delta: [],
-    action_results: [],
-  }));
-  const turn: TurnCardView = {
-    turn_id: row.turn_id, agent_name: row.agent_name, branch_id: row.branch_id,
-    status, turn_index: Number(row.sequence), opened_at: row.submitted_at ?? "",
-    abort_reason: row.error && (attachmentErrors[row.error] ?? turnControlErrors[row.error] ?? row.error), stats: {
-      node_count: nodes.length, steps: nodes.length,
-      duration_ms: Number.isFinite(finished - started) ? Math.max(0, finished - started) : null,
-      token_input: null, token_output: null, cache_hit_rate: null,
-    },
-  };
-  const activity: RoomActivity | undefined = row.state === "pending" || row.state === "processing" ? {
-    phase: row.state === "pending" ? "queued" : "generating",
-    startedAt: Number.isFinite(started) ? started : submitted, steps: nodes.length,
-  } : undefined;
   return h("li", address, [...content,
     h(RoomCard, {
-      ...scope, turn, opener, replies: reply ? [reply] : [], activity, now,
-      detail: { turn, nodes },
+      ...scope, ...card, now,
     }, {
       ...(humanInput ? { waits: () => humanInput } : {}),
       turnControls: () => [
-        status !== "waiting_human_input" && ["pausing", "paused", "resume_queued"].includes(row.state) && h("p", {
+        card.turn.status !== "waiting_human_input" && ["pausing", "paused", "resume_queued"].includes(row.state) && h("p", {
           class: "project-room-turn-status", role: "status",
         }, [turnStateLabels[row.state], row.error ? " · " + (turnControlErrors[row.error] ?? row.error) : ""]),
         controls,
@@ -210,6 +154,8 @@ export default defineComponent({
     const { position, restore, onScroll, resize } = useRoomViewport(history);
     const column = useConversationWidth(flow, resize);
     const issue = ref("");
+    const preview = usePreviews(host, () => verified.value && !issue.value && !snapshot.value?.read_only
+      ? snapshot.value : null, turns, history, () => void refresh());
     const olderIssue = ref("");
     const loadingDetails = ref<ReadonlySet<string>>(new Set());
     const detailErrors = ref<ReadonlySet<string>>(new Set());
@@ -346,7 +292,7 @@ export default defineComponent({
         pending = undefined;
         if (!lifetime.signal.aborted) {
           now.value = Date.now();
-          timer = window.setTimeout(refresh, turns.value.some(active) ? 350 : 1500);
+          timer = window.setTimeout(refresh, turns.value.some(t => active(t) && !preview(t)) ? 350 : 1500);
         }
       });
       return pending;
@@ -513,7 +459,7 @@ export default defineComponent({
               ]),
               current && !turns.value.length && h("p", { class: "project-room-empty" }, "暂无消息。"),
               h("ol", { class: "project-room-entries", role: "list" },
-                (current ? turns.value : []).map((row) => turnRow(row, address, now.value, host,
+                (current ? turns.value : []).map((row) => turnRow(row, address, now.value, host, preview(row),
                   current?.attachments_enabled === true,
                   props.scope.turnControlEnabled && verified.value && current && !current.read_only && isTurnControlTarget(row)
                     ? h(TurnControls, {
