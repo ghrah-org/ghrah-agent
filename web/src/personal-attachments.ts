@@ -85,7 +85,10 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
     if (!enabled.value) return null;
     return [
       h("button", { type: "button", class: "pc-add", title: "添加附件", "aria-label": "添加附件",
-        disabled: disabled || preparing.value, onClick: () => input.value?.click() }, "+"),
+        disabled: disabled || preparing.value, onClick: () => input.value?.click() },
+      h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+        "stroke-width": 2, "stroke-linecap": "round", "aria-hidden": "true" },
+      h("path", { d: "M12 5v14M5 12h14" }))),
       h("input", { type: "file", hidden: true, multiple: true, ref: input, "aria-label": "选择附件",
         onChange(e: Event) {
           const field = e.currentTarget as HTMLInputElement;

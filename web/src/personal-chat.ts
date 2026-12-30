@@ -39,6 +39,34 @@ function code(error: unknown) {
   return object(error) && typeof error.code === "string" ? error.code : "";
 }
 
+function sendIcon() {
+  return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M12 19V5M6 11l6-6 6 6" }),
+  ]);
+}
+
+function stopIcon() {
+  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, [
+    h("rect", { x: 5.5, y: 5.5, width: 13, height: 13, rx: 2.6 }),
+  ]);
+}
+
+function retryIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2.1, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M21 12a9 9 0 1 1-2.64-6.36" }),
+    h("path", { d: "M21 3v6h-6" }),
+  ]);
+}
+
+function spinnerIcon() {
+  return h("svg", { class: "pc-spin", width: 15, height: 15, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", "stroke-width": 2.2, "stroke-linecap": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M21 12a9 9 0 1 1-6.22-8.56" }),
+  ]);
+}
+
 const errors: Record<string, string> = {
   ATTACHMENT_NOT_FOUND: "此对话的附件不可用，请移除后重新添加。",
   WORKSPACE_UNAVAILABLE: "工作目录无法使用，请重新选择。消息已保留。",
@@ -198,13 +226,21 @@ export const PersonalChat = defineComponent({
       try { writeDraft(host, key(), JSON.stringify(draft)); }
       catch { /* 禁用存储时仍可在当前页面重试。 */ }
     }
+    function resizeInput() {
+      const el = input.value;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 168) + "px";
+    }
     function edit(value: string) {
       text.value = value;
       attempt = null;
       problem.value = "";
       save();
+      void nextTick(resizeInput);
     }
-    function focus() { void nextTick(() => input.value?.focus()); }
+    function focus() { void nextTick(() => { resizeInput(); input.value?.focus(); }); }
+    watch([text, busy], () => void nextTick(resizeInput));
 
     async function loadList() {
       if (listing.value) return;
@@ -677,7 +713,7 @@ export const PersonalChat = defineComponent({
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
         h("style", roomCardStyles + personalStyles),
         files.dialog(),
-        folders.panel(),
+        folders.panel(files.shellUnavailable.value),
         h("aside", [
           h("button", { class: "pc-new", disabled: busy.value || !chat, onClick: () => select(null) }, "＋  新对话"),
           h("select", { "aria-label": "对话列表", value: archived.value ? "archive" : "recent", disabled: busy.value,
@@ -907,8 +943,8 @@ export const PersonalChat = defineComponent({
             }, [
               ...attachments.tray(),
               h("textarea", {
-                ref: input, rows: 3, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
-                placeholder: inFlight.value ? name.value + "正在回复，可继续输入并按 Enter 排队…" : "给" + name.value + "发消息…",
+                ref: input, rows: 1, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
+                placeholder: inFlight.value ? "继续输入，回复完成后自动发送…" : "给" + name.value + "发消息…",
                 onInput: (e: Event) => edit((e.target as HTMLTextAreaElement).value),
                 onPaste(e: ClipboardEvent) {
                   if (!attachments.enabled.value || e.clipboardData?.getData("text/plain")) return;
@@ -924,37 +960,48 @@ export const PersonalChat = defineComponent({
                 },
               }),
               h("footer", [
-                attachments.button(busy.value || configuring.value),
-                h(PersonalModelMenu, {
-                  key: chat?.chat_id ?? "new", model, models: models.value,
-                  disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
-                  checking: checking.value, failed: modelError.value,
-                  onConfigure() { settingsReady.value = false; configuring.value = true; },
-                  onChoose(name: string) {
-                    endpoint.value = name;
-                    if (current.value) {
-                      const q = queueOf(current.value.chat_id);
-                      if (q.items.length) setQueue(current.value.chat_id, clearQueuedRequests(q));
-                    }
-                    edit(text.value);
-                    focus();
-                  },
-                }),
-                inFlight.value ? [
-                  h("button", {
-                    type: "button", class: "pc-queue-add", key: "enqueue",
-                    disabled: !canQueue(), onClick: enqueue,
-                  }, "加入队列"),
-                  h("button", { class: "pc-send", key: "stop",
-                    disabled: !isTurnControlTarget(target) || history.stopping.value,
-                    onClick: () => target && stopCurrentTurn(target) },
-                  history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…"),
-                ] :
-                h("button", { class: "pc-send", key: "send", disabled: !canSend(model) || confirm, onClick: () => send() },
-                  busy.value ? "正在发送…" : attempt ? "重试" : "发送 ↑"),
+                h("div", { class: "pc-compose-left" }, [
+                  attachments.button(busy.value || configuring.value),
+                  folders.statusBar(busy.value || configuring.value),
+                ]),
+                h("div", { class: "pc-compose-right" }, [
+                  h(PersonalModelMenu, {
+                    key: chat?.chat_id ?? "new", model, models: models.value,
+                    disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
+                    checking: checking.value, failed: modelError.value,
+                    onConfigure() { settingsReady.value = false; configuring.value = true; },
+                    onChoose(name: string) {
+                      endpoint.value = name;
+                      if (current.value) {
+                        const q = queueOf(current.value.chat_id);
+                        if (q.items.length) setQueue(current.value.chat_id, clearQueuedRequests(q));
+                      }
+                      edit(text.value);
+                      focus();
+                    },
+                  }),
+                  inFlight.value ? [
+                    canQueue() && h("button", {
+                      type: "button", class: "pc-queue-add pc-icon-btn", key: "enqueue",
+                      "aria-label": "排队发送", title: "回复完成后自动发送 (Enter)",
+                      onClick: enqueue,
+                    }, sendIcon()),
+                    h("button", {
+                      type: "button", class: "pc-stop pc-icon-btn", key: "stop",
+                      "aria-label": history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                      title: history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                      disabled: !isTurnControlTarget(target) || history.stopping.value,
+                      onClick: () => target && stopCurrentTurn(target),
+                    }, history.stopping.value ? spinnerIcon() : stopIcon()),
+                  ] : h("button", {
+                    type: "button", class: "pc-send pc-icon-btn", key: "send",
+                    "aria-label": busy.value ? "正在发送…" : attempt ? "重试发送" : "发送",
+                    title: busy.value ? "正在发送…" : attempt ? "重试发送" : "发送 (Enter)",
+                    disabled: !canSend(model) || confirm, onClick: () => send(),
+                  }, busy.value ? spinnerIcon() : attempt ? retryIcon() : sendIcon()),
+                ]),
               ]),
             ]),
-            folders.statusBar(busy.value || configuring.value),
           ]),
         ]),
       ]);

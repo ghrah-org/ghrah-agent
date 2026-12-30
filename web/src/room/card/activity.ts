@@ -96,7 +96,8 @@ export function directProgress(
     unknown && (unknown + " 项结果未知"),
     failed.length && (firstFailReason ? `${failed.length} 项失败（${firstFailReason}）` : `${failed.length} 项失败`),
   ];
-  return { label, icon: draft ? null : icon, draft, issues: issues.filter(Boolean).join(" · "), trail };
+  const draftIcon = h("span", { class: "tc-live-dot", "aria-hidden": "true" });
+  return { label, icon: draft ? draftIcon : icon, draft, issues: issues.filter(Boolean).join(" · "), trail };
 }
 
 export function progressLine(

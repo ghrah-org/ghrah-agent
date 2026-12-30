@@ -6,6 +6,7 @@ import test from "node:test";
 import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { RoomCard } from "../../src/room/room-card.ts";
+import { closeStreamingMarkdown } from "../../src/room/card/content.ts";
 import { initialWorkspace, startsInChat } from "../../src/workspace-tabs.ts";
 import { turnCard } from "../../src/room/turn-card.ts";
 import { isTurnData, type TurnData } from "../../src/room/turn-data.ts";
@@ -48,10 +49,11 @@ test("动作按绑定分类，未知包同名工具不冒充文件操作", async
   assert.equal(isTurnData({ ...row, tool_calls: [{ ...write, target_ref: { member: false } }] }), false);
 });
 
-test("只有正在生成的公开预览按纯文本渲染，终态折叠时也只显示完整 Markdown 回复", async () => {
+test("正在生成的公开预览实时渲染安全 Markdown，终态折叠时也只显示完整回复", async () => {
   assert.match(await render(), /等待模型响应/);
   const draft = await render({}, "<img>**正文**");
-  assert.match(draft, /&lt;img&gt;\*\*正文\*\*/);
+  assert.match(draft, /&lt;img&gt;<strong>正文<\/strong>/);
+  assert.doesNotMatch(draft, /<img/);
   const text = "完整".repeat(160);
   const html = await render({ state: "completed", tool_calls: [read],
     reply: { text: "**结论**\n\n" + text, message_id: "r" } }, "过期片段");
@@ -59,6 +61,15 @@ test("只有正在生成的公开预览按纯文本渲染，终态折叠时也�
   assert.match(html, /<strong>结论<\/strong>/);
   assert.equal(html.split(text).length, 2);
   assert.doesNotMatch(html, /过期片段|tc-draft|tc-moving/);
+});
+
+test("流式 Markdown 补全未闭合语法，避免半截标记裸露", () => {
+  assert.equal(closeStreamingMarkdown("1. **虚拟内存"), "1. **虚拟内存**");
+  assert.equal(closeStreamingMarkdown("1. **虚拟内存*"), "1. **虚拟内存**");
+  assert.equal(closeStreamingMarkdown("1. **"), "1. ");
+  assert.equal(closeStreamingMarkdown("示例 `code"), "示例 `code`");
+  assert.equal(closeStreamingMarkdown("```ts\nconst x = 1"), "```ts\nconst x = 1\n```");
+  assert.equal(closeStreamingMarkdown("```ts\nconst x = **1**\n```"), "```ts\nconst x = **1**\n```");
 });
 
 test("审批或终止时停止动画，未知结果保持可见，补充投递不再建卡", async () => {
@@ -74,7 +85,7 @@ test("审批或终止时停止动画，未知结果保持可见，补充投递�
   assert.equal(turnCard({ ...row, turn_id: null, state: "pending" }, "小九"), null);
 });
 
-test("私聊和正式 Room 同步显示可撤回的纯文本草稿，终态不采纳迟到快照", async () => {
+test("私聊和正式 Room 同步显示流式安全 Markdown 草稿，终态不采纳迟到快照", async () => {
   const card = turnCard(row, "小九", "首段\n<em>后续</em>")!;
   assert.equal(card.activity?.phase, "drafting");
   for (const direct of [true, false]) {
@@ -82,7 +93,8 @@ test("私聊和正式 Room 同步显示可撤回的纯文本草稿，终态不�
       ...card, direct, roomId: "r", projectId: "p", now: Date.parse(opened) + 1200,
     }));
     assert.match(html, /tc-draft/);
-    assert.equal(html.match(/首段\n&lt;em&gt;后续&lt;\/em&gt;/g)?.length, 1);
+    assert.match(html, /首段<br>\n?&lt;em&gt;后续&lt;\/em&gt;/);
+    assert.doesNotMatch(html, /<em>/);
   }
   assert.equal(turnCard({ ...row, state: "completed" }, "小九", "迟到")!.activity, undefined);
 });

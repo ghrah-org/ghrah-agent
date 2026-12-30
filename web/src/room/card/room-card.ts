@@ -5,6 +5,7 @@ import { computed, defineComponent, h, ref, useId, watch } from "vue";
 import type { PropType } from "vue";
 import { directProgress, progressLine } from "./activity.ts";
 import { cardBody, renderReply } from "./body.ts";
+import { streamingParagraph } from "./content.ts";
 import { AbortControl, cardButton } from "./controls.ts";
 import { cardLabels } from "./labels.ts";
 import {
@@ -279,7 +280,7 @@ export const RoomCard = defineComponent({
             loading: false, earlierBusy: false, earlierFailed: false, inserts: inserts.value,
             waits: [], locale, t: labels, loadEarlier,
           }),
-          state.draft && !answers.value.length && h("div", { class: "tc-draft", "aria-live": "off" }, state.draft),
+          state.draft && !answers.value.length && streamingParagraph(state.draft),
           ...directAnswers.value,
         ]);
       }
@@ -368,7 +369,7 @@ export const RoomCard = defineComponent({
                 )
               : null,
             turn?.status === "open" && phase.value.kind === "drafting" && live.value?.preview && !answers.value.length
-              ? h("div", { class: "tc-draft", "aria-live": "off" }, live.value.preview)
+              ? streamingParagraph(live.value.preview)
               : !expanded.value && summary && h("p", { class: "tc-last" }, summary),
             turn &&
               cardBody({

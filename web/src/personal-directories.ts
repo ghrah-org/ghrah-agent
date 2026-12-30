@@ -176,7 +176,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
     ]);
   }
 
-  function panel() {
+  function panel(shellNote?: string | null) {
     const item = current.value;
     const dir = candidate.value;
     const busy = applying.value || checking.value || loading.value;
@@ -188,6 +188,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
         h("button", { type: "button", disabled: busy, "aria-label": "关闭工作区选择", onClick: () => dialog.value?.close() }, "×"),
       ]),
       !host.pickDirectory && globalThis.location?.host && h("small", ["九夏服务端 ", h("bdi", globalThis.location.host)]),
+      shellNote && h("small", { class: "pc-shell-note", role: "status" }, shellNote),
       dir ? [
         h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", dir.path)]),
         h("p", "小九可以读取这个目录和子目录中的文件。执行命令时会逐条请求批准。"),

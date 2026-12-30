@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { h, nextTick, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
+import { computed, h, nextTick, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { filePage, readArtifact, type Artifact, type Chat } from "./personal-data.ts";
 import { object } from "./room/attachment-data.ts";
@@ -105,14 +105,15 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
       ]));
   }
 
+  const shellUnavailable = computed(() => page.value?.shellUnavailable ?? null);
+
   function status(showName: boolean) {
     if (failed.value) return h("button", { class: "pc-place", onClick: () => refresh() }, "文件暂不可用 · 重试");
     if (!page.value) return null;
-    const { workspace, next, shellUnavailable } = page.value;
-    if (!showName && !next && !shellUnavailable) return null;
+    const { workspace, next } = page.value;
+    if (!showName && !next) return null;
     return h("small", { class: "pc-place" }, [
       showName ? workspace ?? "文件暂不可用" : "",
-      shellUnavailable && h("span", { role: "status" }, shellUnavailable),
       next && h("button", { disabled: loading.value, onClick: () => refresh(next) }, "加载更早的文件"),
     ]);
   }
@@ -132,5 +133,5 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
     reset();
     void refresh();
   }
-  return { cards, status, dialog, changed };
+  return { cards, status, dialog, changed, shellUnavailable };
 }

@@ -38,7 +38,8 @@ export const personalStyles = `
 .subject-direct .pc-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
 .subject-direct header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--pc-line) }
 .subject-direct strong { flex: none; font-size: 1.1em }
-.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 36px; height: 36px; flex: none }
+.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 32px; height: 32px; flex: none }
+.subject-direct header .pc-avatar { width: 34px; height: 34px }
 .subject-direct .pc-options { margin-inline-start: auto; flex: none }
 .subject-direct dialog {
   width: min(390px,92%); padding: 24px; border: 1px solid var(--pc-line); border-radius: 18px;
@@ -130,9 +131,15 @@ export const personalStyles = `
 .subject-direct dialog footer button:nth-last-child(2) { margin-inline-start: auto }
 .subject-direct dialog button:disabled { opacity: .5 }
 .subject-direct .pc-earlier { display: block; margin: 0 auto; font-size: .93em; color: var(--pc-muted) }
-.subject-direct aside select { min-width: 0; font-size: .93em; align-self: start; background: transparent; color: var(--pc-muted) }
-.subject-direct .pc-actions { margin: -6px 0 12px 44px; color: var(--pc-muted); font-size: .9em }
-.subject-direct .pc-actions button { padding: 4px 8px }
+.subject-direct aside select {
+  min-width: 0; font-size: .92em; align-self: start; background: transparent; color: var(--pc-muted);
+  appearance: none; -webkit-appearance: none; padding: 5px 24px 5px 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23656d84' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 8px center; background-size: 12px 12px; background-repeat: no-repeat;
+}
+.subject-direct .pc-actions { margin: -8px 0 10px 44px; color: var(--pc-muted); font-size: .88em; opacity: .72; transition: opacity .15s ease }
+.subject-direct .pc-actions:is(:hover, :focus-within) { opacity: 1 }
+.subject-direct .pc-actions button { padding: 3px 8px }
 .subject-direct .pc-pending { display: block; text-align: right; margin: -8px 0 14px }
 .subject-direct button.pc-jump {
   position: sticky; bottom: 0; align-self: center; z-index: 1; flex: none;
@@ -187,30 +194,53 @@ export const personalStyles = `
   border: 1px solid var(--pc-line); font: .86em/1.55 ui-monospace,monospace;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
 }
-.tc-direct .tc-draft { white-space: pre-wrap }
-.tc-direct .tc-draft::after { content: ""; display: inline-block; vertical-align: middle; margin-left: 3px;
-  width: 2px; height: 1em; background: var(--pc-accent) }
+.tc-direct .tc-draft.markdown-body > :first-child { margin-block-start: 0 }
+.tc-direct .tc-draft.markdown-body > :last-child { margin-block-end: 0 }
+.tc-direct .tc-draft.markdown-body > :last-child:not(pre):not(ul):not(ol):not(table)::after,
+.tc-direct .tc-draft.markdown-body > :is(ul, ol):last-child > li:last-child:not(:has(> p))::after,
+.tc-direct .tc-draft.markdown-body > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+.tc-direct .tc-draft.markdown-body > pre:last-child code::after {
+  content: ""; display: inline-block; vertical-align: -2px; margin-left: 3px;
+  width: 2px; height: 1em; border-radius: 1px; background: var(--pc-accent);
+}
 .tc-direct .tc-progress ~ :is(.tc-draft,.tc-reply) {
   border-top: 1px solid var(--pc-line); padding-top: 9px; margin-top: 9px;
 }
-.subject-direct .pc-prompts { margin-left: 48px; display: flex; flex-wrap: wrap; gap: 8px }
+.subject-direct .pc-prompts { margin-left: 44px; display: flex; flex-wrap: wrap; gap: 8px }
 .subject-direct .pc-prompts button { border: 1px solid var(--pc-line); border-radius: 99px; font-size: .93em }
-.subject-direct .pc-bottom { padding: 8px 0 clamp(8px,1.6vh,16px) }
-.subject-direct .pc-compose { padding: 14px; border: 1px solid var(--pc-line); border-radius: 20px; box-shadow: 0 5px 24px #35438410 }
-.subject-direct .pc-compose:focus-within { border-color: color-mix(in srgb,var(--pc-accent),var(--pc-bg) 40%) }
-.subject-direct textarea { display: block; width: 100%; outline: none; resize: none; font-size: 1.06em }
+.subject-direct .pc-bottom { padding: 6px 0 clamp(8px,1.6vh,16px) }
+.subject-direct .pc-compose {
+  padding: 12px 14px 10px; border: 1px solid var(--pc-line); border-radius: 18px;
+  box-shadow: 0 4px 20px #35438410; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.subject-direct .pc-compose:focus-within {
+  border-color: color-mix(in srgb,var(--pc-accent),var(--pc-bg) 42%);
+  box-shadow: 0 4px 22px #35438418;
+}
+.subject-direct textarea {
+  display: block; width: 100%; outline: none; resize: none; font-size: 1.03em; line-height: 1.55;
+  min-height: 28px; max-height: 168px; overflow-y: auto; padding: 2px 2px 0;
+}
 .subject-direct footer { display: flex; justify-content: space-between; align-items: center; gap: 8px }
-.subject-direct .pc-compose footer { position: relative; margin-top: 8px; justify-content: flex-end; gap: 8px }
+.subject-direct .pc-compose footer { position: relative; margin-top: 10px; justify-content: space-between; align-items: center; gap: 8px }
+.subject-direct .pc-compose-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 }
+.subject-direct .pc-compose-right { display: flex; align-items: center; gap: 6px; flex: none }
 .subject-direct .pc-directory {
-  display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 5px; padding: 5px 12px;
-  color: var(--pc-muted); font-size: .92em;
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; max-width: min(240px, 100%);
+  padding: 0 10px; border-radius: 99px; color: var(--pc-muted); font-size: .88em; min-width: 0;
 }
 .subject-direct .pc-directory:enabled:hover { color: inherit; background: var(--pc-faint) }
 .subject-direct .pc-directory svg, .subject-direct .pc-access { flex: none }
 .subject-direct .pc-path {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
 }
-.subject-direct .pc-access { margin-inline-start: auto }
+.subject-direct .pc-access {
+  padding: 1px 6px; border-radius: 99px; background: var(--pc-faint); font-size: .84em;
+}
+.subject-direct .pc-shell-note {
+  display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  background: var(--pc-faint); color: var(--pc-muted); font-size: .88em; line-height: 1.5;
+}
 .subject-direct dialog.pc-directories { width: min(468px,94%); overflow-wrap: anywhere }
 .subject-direct .pc-directory-title, .subject-direct .pc-current-path, .subject-direct .pc-grant {
   display: flex; align-items: center; gap: 10px;
@@ -230,9 +260,11 @@ export const personalStyles = `
 .subject-direct .pc-recent-dirs small { display: block; margin-block-start: 4px }
 .subject-direct .pc-revoke { margin-top: 10px; color: var(--pc-muted) }
 .subject-direct .pc-add {
-  width: 34px; height: 34px; flex: none; padding: 0; margin-inline-end: auto; font: 23px/1 system-ui;
-  border-radius: 50%; border: 1px solid var(--pc-line); color: var(--pc-muted);
+  width: 34px; height: 34px; flex: none; padding: 0; border-radius: 50%;
+  border: 1px solid var(--pc-line); color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
 }
+.subject-direct .pc-add:enabled:hover { color: inherit; background: var(--pc-faint) }
 .subject-direct .pc-uploads { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px }
 .subject-direct .pc-upload {
   display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 12px;
@@ -245,13 +277,15 @@ export const personalStyles = `
 .subject-direct .pc-upload .room-attachment-view { flex: none }
 .subject-direct .pc-mine .room-attachment-view { white-space: normal; margin-block: 3px }
 .subject-direct .pc-mine .room-attachment-view button { text-align: start; padding: 3px 0; color: var(--pc-accent) }
-.subject-direct .pc-model { position: relative; display: flex; justify-content: flex-end; flex: 1; min-width: 0 }
+.subject-direct .pc-model { position: relative; display: flex; justify-content: flex-end; flex: none; min-width: 0 }
 .subject-direct .pc-model-trigger {
-  position: relative; padding-inline: 10px 29px; max-width: min(20rem,100%); font-size: .93em;
+  position: relative; height: 32px; padding: 0 26px 0 10px; max-width: min(16rem, 100%);
+  font-size: .9em; border-radius: 99px; color: var(--pc-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.subject-direct .pc-model-trigger:enabled:hover { color: inherit; background: var(--pc-faint) }
 .subject-direct .pc-model-trigger::after {
-  content: ""; position: absolute; right: 12px; top: calc(50% - 5px); width: 6px; height: 6px;
+  content: ""; position: absolute; right: 11px; top: calc(50% - 4.5px); width: 5.5px; height: 5.5px;
   transform: rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; pointer-events: none;
 }
 .subject-direct .pc-model-trigger[aria-expanded=true] { background: var(--pc-faint) }
@@ -273,14 +307,33 @@ export const personalStyles = `
 .subject-direct .pc-model-menu bdi { flex: 1; overflow-wrap: anywhere }
 .subject-direct .pc-connect { background: var(--pc-faint); font-size: .94em }
 .subject-direct .pc-config { display: flex; align-items: center; flex-wrap: wrap }
-.subject-direct .pc-send { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white); flex: none; font-weight: 600 }
-.subject-direct .pc-send:enabled:hover { background: var(--pc-accent); filter: brightness(1.12) }
-.subject-direct .pc-send:disabled { opacity: .55 }
-.subject-direct .pc-queue-add {
-  background: var(--pc-faint); border: 1px solid var(--pc-line); color: inherit;
-  flex: none; font-weight: 550;
+@keyframes pc-spin { to { transform: rotate(360deg) } }
+.subject-direct .pc-spin { animation: pc-spin .9s linear infinite }
+.subject-direct .pc-icon-btn {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color .15s ease, color .15s ease, opacity .15s ease, transform .1s ease;
 }
-.subject-direct .pc-queue-add:disabled { opacity: .45 }
+.subject-direct .pc-icon-btn:enabled:active { transform: scale(.94) }
+.subject-direct .pc-send { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white); flex: none; font-weight: 600 }
+.subject-direct .pc-send:enabled:hover { background: var(--pc-accent); filter: brightness(1.1) }
+.subject-direct .pc-send:disabled { opacity: .38 }
+.subject-direct .pc-stop {
+  background: light-dark(#242840, #ececf6);
+  color: light-dark(#fff, #191b24);
+}
+.subject-direct .pc-stop:enabled:hover {
+  background: light-dark(#151828, #ffffff);
+  color: light-dark(#fff, #12141c);
+}
+.subject-direct .pc-stop:disabled { opacity: .4 }
+.subject-direct .pc-queue-add {
+  background: var(--pc-faint); border: 1px solid var(--pc-line); color: var(--pc-accent);
+}
+.subject-direct .pc-queue-add:enabled:hover {
+  background: var(--pc-accent); border-color: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight, white);
+}
+.subject-direct .pc-queue-add:disabled { opacity: .4 }
 .subject-direct .pc-queue {
   margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--pc-line);
   border-radius: 14px; background: var(--pc-faint);

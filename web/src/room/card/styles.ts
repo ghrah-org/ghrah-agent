@@ -10,9 +10,14 @@ ${surfaceStyles}
 @keyframes tc-sketch { 0%,100% { transform: translate(-2px,1px) } 55% { transform: translate(2px,-1px) } }
 @keyframes tc-rotate { to { transform: rotate(360deg) } }
 @keyframes tc-blink { 50% { opacity: .25 } }
+@keyframes tc-pulse { 0%,100% { transform: scale(.82); opacity: .45 } 50% { transform: scale(1.1); opacity: 1 } }
 @keyframes tc-peek { 50% { transform: translate(3px,2px) } }
 @scope (.room-card-surface) {
 .tc-symbol { width: 1.15rem; height: 1.15rem; flex: none; vertical-align: middle; align-self: center }
+.tc-live-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--pc-accent, var(--color-action, #555ccb));
+}
 .tc-symbol[data-action="read"], .tc-symbol[data-action="search"] { color: var(--chain-read) }
 .tc-symbol[data-action="write"] { color: var(--chain-write) }
 .tc-symbol[data-action="warn"] { color: var(--color-danger) }
@@ -24,9 +29,14 @@ ${surfaceStyles}
   .tc-moving[data-action="write"] .tc-motion { animation: tc-sketch 1s ease-in-out infinite }
   .tc-moving[data-action="search"] .tc-motion { animation: tc-peek 1.2s ease-in-out infinite }
   .tc-moving[data-action="tool"] .tc-motion { transform-origin: center; animation: tc-rotate 1s linear infinite }
-  .tc-moving[data-action="execute"] .tc-motion, .tc-moving circle:not(:only-of-type), .tc-draft::after {
+  .tc-moving[data-action="execute"] .tc-motion, .tc-moving circle:not(:only-of-type),
+  .tc-draft.markdown-body > :last-child:not(pre):not(ul):not(ol):not(table)::after,
+  .tc-draft.markdown-body > :is(ul, ol):last-child > li:last-child:not(:has(> p))::after,
+  .tc-draft.markdown-body > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+  .tc-draft.markdown-body > pre:last-child code::after {
     animation: tc-blink 1.4s ease-in-out infinite
   }
+  .tc-live-dot { animation: tc-pulse 1.5s ease-in-out infinite }
   .tc-moving circle:nth-child(2) { animation-delay: .18s }
   .tc-moving circle:nth-child(3) { animation-delay: .36s }
 }
@@ -72,7 +82,8 @@ ${surfaceStyles}
   }
 }
 
-.turn-card .tc-draft, .tc-model-step p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-card .tc-draft { overflow-wrap: anywhere; }
+.tc-model-step p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tc-model-step { min-width: 0; line-height: 1.6; }
 .tc-model-step p { margin: .25rem 0; }
 .tc-thought {
