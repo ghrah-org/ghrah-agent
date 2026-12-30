@@ -12,7 +12,12 @@ export interface Chat {
   revision: number | null;
   archived: boolean;
 }
-export type DirectoryGrant = { path: string; token: string; write: boolean };
+export type DirectoryGrant = { path: string; token: string; write: boolean; preset_revision?: number | null };
+export type Preset = { directory: DirectoryGrant; revision: number };
+export function preset(value: unknown): value is Preset {
+  return object(value) && directoryGrant(value.directory) && typeof value.revision === "number"
+    && Number.isSafeInteger(value.revision) && value.revision > 0;
+}
 export type ChatWorkspace = {
   name: string;
   revision: number;
@@ -23,6 +28,8 @@ export type ChatWorkspace = {
 
 export function directoryGrant(value: unknown): value is DirectoryGrant {
   return object(value) && typeof value.path === "string" && !!value.path
+    && (value.preset_revision == null || (typeof value.preset_revision === "number"
+      && Number.isSafeInteger(value.preset_revision) && value.preset_revision > 0))
     && typeof value.token === "string" && /^[a-f0-9]{64}$/.test(value.token) && typeof value.write === "boolean";
 }
 
@@ -120,6 +127,14 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
     }
   } catch { /* 忽略损坏的暂存内容。 */ }
   return empty;
+}
+
+/** 兼容旧版只有草稿、没有选中记录的页面。发送结果未确认时保留原请求。 */
+export function openingSelection(saved: string | null, draft: ReturnType<typeof restoreDraft>) {
+  if (saved === "new" || (saved && /^new-[a-f0-9]{64}$/.test(saved))) return { draftId: saved, resume: false };
+  const chatId = valid(saved) ? saved : null;
+  const resume = !draft.attempt && (!!chatId || !(draft.text || draft.attachments || draft.directory || draft.endpoint));
+  return { draftId: "new", chatId, resume };
 }
 
 /** 仅为新草稿预选唯一可用模型，不替换旧会话或待核对的发送目标。 */

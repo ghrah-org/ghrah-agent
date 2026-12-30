@@ -59,8 +59,9 @@ class Documents(Protocol):
         self, project: str, room: str, delivery: str, item: Attachment
     ) -> str | None: ...
     def workspaces(
-        self, project: str | None, branch: str | None, path: str | None
+        self, project: str | None, branch: str | None, request: PersonalChatWorkspacesInputDTO
     ) -> PersonalChatWorkspacesOutputDTO: ...
+    def register(self, project: str, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     def files(self, request: PersonalChatFilesInputDTO) -> ArtifactPage: ...
 
@@ -184,7 +185,7 @@ class PersonalChat:
         if not self.documents or not self.directory_selection:
             raise SubjectError("NOT_SUPPORTED", "当前组合未启用工作区选择")
         branch = self._confirmed(request.chat_id).branch_id if request.chat_id is not None else None
-        return self.documents.workspaces(self.store.personal_project(), branch, request.path)
+        return self.documents.workspaces(self.store.personal_project(), branch, request)
 
     async def switch(
         self, ctx: CallContext, request: PersonalChatSwitchInputDTO
@@ -193,6 +194,15 @@ class PersonalChat:
         if not self.documents or not self.directory_selection:
             raise SubjectError("NOT_SUPPORTED", "当前组合未启用工作区选择")
         async with self._sending, self.lifecycle:
+            if request.register:
+                if request.chat_id is not None or request.revoke or not request.directory:
+                    raise SubjectError("INVALID_ARGUMENT", "登记工作区不能修改对话")
+                self.store.reserve_assistant()
+                assistant = await self._project(ctx)
+                result = self.documents.register(resource_id(assistant.project_id), request)
+                return PersonalChatSwitchOutputDTO(result, True)
+            if request.chat_id is None:
+                raise SubjectError("INVALID_ARGUMENT", "缺少对话标识")
             chat = self._confirmed(request.chat_id)
             assistant = self.store.assistant()
             self.store.membership(chat, assistant)
@@ -445,11 +455,16 @@ class PersonalChat:
             if (req.directory or req.workspace_revision) and not self.directory_selection:
                 raise SubjectError("ACCESS_DENIED", "未启用工作区选择")
             if req.directory:
-                candidate = self.workspaces(
-                    PersonalChatWorkspacesInputDTO(path=req.directory.path)
-                ).candidate
+                page = self.workspaces(PersonalChatWorkspacesInputDTO(path=req.directory.path))
+                candidate = page.candidate
                 if not candidate or candidate.token != req.directory.token:
                     raise SubjectError("WORKSPACE_UNAVAILABLE", "目录已改变，请重新核对")
+                if req.directory.preset_revision is not None and not any(
+                    preset.revision == req.directory.preset_revision
+                    and preset.directory == replace(req.directory, preset_revision=None)
+                    for preset in page.presets
+                ):
+                    raise SubjectError("REVISION_CONFLICT", "工作区的新会话权限已改变")
                 if req.directory.write and not candidate.write:
                     raise SubjectError("ACCESS_DENIED", "此目录只读")
             cursor = None

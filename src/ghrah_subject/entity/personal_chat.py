@@ -86,6 +86,7 @@ class DirectoryGrant:
     path: str
     token: str
     write: bool
+    preset_revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +102,21 @@ class ChatWorkspace:
 class PersonalChatWorkspacesInputDTO:
     chat_id: str | None = None
     path: str | None = None
+    chat_ids: tuple[str, ...] = ()
+    after: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceGroup:
+    chat_id: str
+    path: str | None
+    revoked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspacePreset:
+    directory: DirectoryGrant
+    revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,14 +124,18 @@ class PersonalChatWorkspacesOutputDTO:
     current: ChatWorkspace
     recent: tuple[str, ...]
     candidate: DirectoryGrant | None = None
+    groups: tuple[WorkspaceGroup, ...] = ()
+    presets: tuple[WorkspacePreset, ...] = ()
+    next_after: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class PersonalChatSwitchInputDTO:
-    chat_id: str
+    chat_id: str | None
     expected_revision: int
     directory: DirectoryGrant | None = None
     revoke: bool = False
+    register: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,11 +6,12 @@ import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, 
 import { managementApi } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
 import { avatar, greeting } from "./personal-art.ts";
-import { accepted, chatList, draftEndpoint, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
+import { accepted, chatList, draftEndpoint, newId, openingSelection, restoreDraft, type Chat, type DirectoryGrant, type Send } from "./personal-data.ts";
 import { personalStyles } from "./personal-styles.ts";
 import { object } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget } from "./room/turn-data.ts";
 import { personalInput, usePersonalHistory } from "./personal-history.ts";
+import { useWorkspaceSidebar } from "./personal-sidebar.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
@@ -33,6 +34,7 @@ const errors: Record<string, string> = {
   ATTACHMENT_NOT_FOUND: "此对话的附件不可用，请移除后重新添加。",
   WORKSPACE_UNAVAILABLE: "工作目录无法使用，请重新选择。消息已保留。",
   WORKSPACE_CHANGED: "工作区已经改变，请核对当前目录后再发送。",
+  PRESET_CHANGED: "新会话权限已更新。请点击左侧工作区的 ＋，核对权限后再发送。草稿已保留。",
   START_REQUIRED: "助手已停用。要重新启动并发送这条消息吗？",
   MODEL_CHANGED: "对话的模型已变更，请核对模型后再发送。",
   REVISION_CONFLICT: "对话已在其他窗口修改，请核对后重试。",
@@ -60,6 +62,9 @@ export const PersonalChat = defineComponent({
     let selection: AbortController | undefined;
     const listError = ref(false);
     const current = shallowRef<Chat | null>(null);
+    const restoring = ref(true);
+    const selectionKey = "ghrah.personal.v1.selected";
+    let lastChat: string | null = null;
     const models = shallowRef<readonly string[]>([]);
     const endpoint = ref("");
     const checking = ref(false);
@@ -72,7 +77,9 @@ export const PersonalChat = defineComponent({
     const history = usePersonalHistory(host, current);
     const { log, turns, reading, waiting, active } = history;
     const files = usePersonalFiles(host, current, turns, log);
-    const nav = ref<HTMLElement>();
+    const sidebar = useWorkspaceSidebar(host, current, archived, select);
+    const { nav, drawer } = sidebar;
+    let draftId = "new";
     const text = ref("");
     const busy = ref(false);
     const problem = ref("");
@@ -82,15 +89,28 @@ export const PersonalChat = defineComponent({
       edit(text.value);
       if (current.value) files.changed();
       focus();
+    }, {
+      locate: sidebar.locate, remember: sidebar.remember, preset: sidebar.preset,
+      refresh: () => showList(archived.value),
+      registered(dir, revision, start) {
+        sidebar.remember(dir, revision);
+        if (start || (!current.value && folders.draft.value?.path === dir.path)) {
+          select(null, { ...dir, preset_revision: revision });
+        }
+      },
     });
 
-    function key() { return "ghrah.personal.v1." + (current.value?.chat_id ?? "new"); }
+    function key() { return "ghrah.personal.v1." + (current.value?.chat_id ?? draftId); }
     function save() {
       const draft = { text: text.value, attempt, attachments: attachments.draft.value, directory: folders.draft.value, endpoint: endpoint.value, base: current.value?.endpoint };
       try { writeDraft(host, key(), JSON.stringify(draft)); }
       catch { /* 禁用存储时仍可在当前页面重试。 */ }
     }
     function edit(value: string) {
+      restoring.value = false;
+      if (!current.value) {
+        try { writeDraft(host, selectionKey, draftId); } catch { /* 禁用存储时仅保留当前输入。 */ }
+      }
       text.value = value;
       attempt = null;
       problem.value = "";
@@ -110,15 +130,31 @@ export const PersonalChat = defineComponent({
         name.value = page.name;
         skillsEnabled.value = page.skills;
         attachments.enabled.value = page.attachments;
+        const items = [...page.items];
+        let saved = items.find(c => c.chat_id === lastChat && !c.archived);
+        if (restoring.value && !saved && page.next && lastChat) {
+          const older = chatList(await api.call("personal-chat-list", { chat_id: lastChat }, pending));
+          if (pending.aborted) return;
+          saved = older.items.find(c => c.chat_id === lastChat && !c.archived);
+          if (saved) items.push(saved);
+        }
+        await sidebar.load(items, pending, before.value === null);
+        if (pending.aborted) return;
         const ids = new Set(list.value.map(c => c.chat_id));
-        list.value = list.value.concat(page.items.filter(c => !ids.has(c.chat_id)));
+        list.value = list.value.concat(items.filter(c => !ids.has(c.chat_id)));
         before.value = page.next;
+        if (restoring.value) {
+          restoring.value = false;
+          const resume = saved ?? items.find(c => !c.archived);
+          if (resume) select(resume);
+        }
       } catch {
         if (!pending.aborted) listError.value = true;
       } finally { if (!pending.aborted) listing.value = false; }
     }
 
     function showList(archive: boolean) {
+      restoring.value = false;
       directory?.abort();
       listing.value = false;
       archived.value = archive;
@@ -189,7 +225,9 @@ export const PersonalChat = defineComponent({
       },
     };
 
-    function select(chat: Chat | null) {
+    function select(chat: Chat | null, directory?: DirectoryGrant, initial = false) {
+      drawer.value = false;
+      if (!initial) draftId = directory ? "new-" + directory.token : "new";
       selection?.abort();
       history.reset();
       if (!chat && archived.value) showList(false);
@@ -197,13 +235,20 @@ export const PersonalChat = defineComponent({
       problem.value = "";
       let raw = null;
       try { raw = readDraft(host, key()); } catch { /* 存储不可用。 */ }
-      const draft = restoreDraft(raw, chat);
-      folders.reset(draft.directory);
+      const draft = restoreDraft(initial && restoring.value ? null : raw, chat);
+      if (!initial) {
+        restoring.value = false;
+        try { writeDraft(host, selectionKey, chat?.chat_id ?? draftId); } catch { /* 存储不可用。 */ }
+      }
+      const folder = draft.attempt ? draft.directory : directory ?? draft.directory;
+      folders.reset(folder);
+      if (!chat) sidebar.folded.value.delete(folder?.path ?? "default");
       attachments.reset(draft.attachments);
       text.value = draft.text;
       attempt = draft.attempt;
       endpoint.value = chat ? draft.endpoint || chat.endpoint : draftEndpoint(models.value, draft.endpoint, attempt);
       if (attempt) problem.value = "UNKNOWN";
+      if (directory) save();
       if (chat) {
         void history.read();
         void refreshChat("");
@@ -268,11 +313,14 @@ export const PersonalChat = defineComponent({
         if (problem.value === "MODEL_CHANGED" || problem.value === "ROOM_READ_ONLY") {
           await refreshChat(problem.value);
         } else if (problem.value === "REVISION_CONFLICT" || problem.value === "WORKSPACE_UNAVAILABLE") {
-          if (problem.value === "REVISION_CONFLICT") problem.value = "WORKSPACE_CHANGED";
+          if (problem.value === "REVISION_CONFLICT") {
+            problem.value = !current.value && request.directory?.preset_revision ? "PRESET_CHANGED" : "WORKSPACE_CHANGED";
+          }
           attempt = null;
           save();
           await folders.load();
           if (current.value) files.changed();
+          else if (problem.value === "PRESET_CHANGED") showList(false);
         } else if (problem.value === "CHAT_BUSY") {
           await history.read();
         } else if (problem.value === "MODEL_UNAVAILABLE") {
@@ -283,7 +331,17 @@ export const PersonalChat = defineComponent({
       finally { busy.value = false; focus(); }
     }
 
-    onMounted(() => { select(null); void loadList(); void refreshModels(); });
+    onMounted(() => {
+      let saved = null, raw = null;
+      try { saved = readDraft(host, selectionKey); raw = readDraft(host, key()); } catch { /* 无暂存时打开最近对话。 */ }
+      const initial = openingSelection(saved, restoreDraft(raw, null));
+      lastChat = initial.chatId ?? null;
+      draftId = initial.draftId;
+      restoring.value = initial.resume;
+      select(null, undefined, true);
+      void loadList();
+      void refreshModels();
+    });
     onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
 
     function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
@@ -308,19 +366,29 @@ export const PersonalChat = defineComponent({
       const unavailable = !!model && !models.value.includes(model);
       const missing = !checking.value && !modelError.value && (unavailable || !models.value.length);
       const confirm = problem.value === "START_REQUIRED";
+      const navigating = busy.value || folders.applying.value || configuring.value;
+      function add(folder?: string) {
+        restoring.value = false;
+        folders.open(true, folder);
+      }
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
         h("style", roomCardStyles + personalStyles),
         files.dialog(),
         folders.panel(),
-        h("aside", [
-          h("button", { class: "pc-new", disabled: busy.value || !chat, onClick: () => select(null) }, "＋  新对话"),
+        drawer.value && h("button", { class: "pc-curtain", "aria-label": "关闭侧栏", onClick: () => { drawer.value = false; } }),
+        h("aside", { class: drawer.value && "pc-open", onKeydown(e: KeyboardEvent) {
+          if (e.key === "Escape") drawer.value = false;
+        } }, [
+          h("button", { class: "pc-new", disabled: navigating, onClick: () => select(null) }, "＋  新会话"),
+          sidebar.supported.value && h("button", { class: "pc-create", disabled: navigating || folders.loading.value,
+            onClick: () => add() }, "＋  新建工作区"),
           h("select", { "aria-label": "对话列表", value: archived.value ? "archive" : "recent", disabled: busy.value,
             onChange(e: Event) { showList((e.target as HTMLSelectElement).value === "archive"); } }, [
             h("option", { value: "recent" }, "最近对话"), h("option", { value: "archive" }, "已归档"),
           ]),
           h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "最近对话" }, [
-            ...list.value.map(c => h("button", { key: c.chat_id, title: c.title, disabled: busy.value,
-              "aria-current": chat?.chat_id === c.chat_id, onClick: () => select(c) }, c.title)),
+            sidebar.failed.value && h("button", { onClick: () => showList(archived.value) }, "重试读取工作区分组"),
+            ...sidebar.render(list.value, folders.draft.value?.path, navigating, add, () => folders.open()),
             !list.value.length && !listing.value && !listError.value && h("small", archived.value ? "暂无归档对话" : "发出消息后，对话会保存在这里"),
             (before.value || listError.value) && h("button", { disabled: listing.value, onClick: loadList },
               listError.value ? "重试读取对话" : "加载更多"),
@@ -328,7 +396,10 @@ export const PersonalChat = defineComponent({
           h("button", { disabled: busy.value, onClick: () => emit("workbench") }, "项目工作台  ↗"),
         ]),
         h("div", { class: "pc-main" }, [
-          h("header", [face(), h("strong", name.value), chat && h("small", chat.title),
+          h("header", [
+            h("button", { class: "pc-sidebar-toggle", "aria-label": "工作区和会话", "aria-expanded": drawer.value,
+              onClick: () => { drawer.value = !drawer.value; } }, "☰"),
+            face(), h("strong", name.value), chat && h("small", chat.title),
             chat && files.status(!folders.enabled.value || !!readOnly),
             skillsEnabled.value && h(PersonalSkills, { host, disabled: busy.value || configuring.value }),
             chat && h(PersonalOptions, { key: chat.chat_id, host, chat, disabled: busy.value || configuring.value,
@@ -345,7 +416,7 @@ export const PersonalChat = defineComponent({
           ]),
           h("div", { class: "pc-history room-card-surface", ref: log }, [
             h("div", { class: "pc-width", role: "log" }, [
-              !chat && opening(),
+              !chat && (restoring.value && listing.value ? h("small", "正在读取最近对话…") : opening()),
               history.before.value && h("button", { class: "pc-earlier", disabled: reading.value,
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
@@ -382,7 +453,10 @@ export const PersonalChat = defineComponent({
           ]),
           readOnly ? h("div", { class: "pc-width pc-bottom" }, [
             h("small", chat?.archived ? "这段对话已归档。恢复后可继续发送消息。" : "当前对话只读。"),
-          ]) : h("div", { class: "pc-width pc-bottom" }, [
+          ]) : h("div", { class: "pc-width pc-bottom",
+            onPointerdown: () => { restoring.value = false; },
+            onKeydown: () => { restoring.value = false; },
+          }, [
             history.stopFailed.value && target && h("div", { role: "alert" }, "未能确认停止，请查看回复状态后重试。"),
             chat && model !== chat.endpoint && !missing && h("div", { role: "status" },
               "从下一条消息起，此对话将使用 " + model + "。"),
@@ -445,7 +519,8 @@ export const PersonalChat = defineComponent({
                   busy.value ? "正在发送…" : attempt ? "重试" : "发送 ↑"),
               ]),
             ]),
-            folders.statusBar(busy.value || configuring.value),
+            folders.failed.value && h("button", { onClick: folders.load }, "重试读取工作区"),
+            folders.statusBar(),
           ]),
         ]),
       ]);
