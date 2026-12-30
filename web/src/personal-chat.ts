@@ -13,6 +13,7 @@ import { object } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget } from "./room/turn-data.ts";
 import { personalApproval, usePersonalHistory } from "./personal-history.ts";
 import { useWorkspaceSidebar } from "./personal-sidebar.ts";
+import { PersonalToolbar, toolbarIcon, type ChatOrder, type ChatFilter } from "./personal-toolbar.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
@@ -57,7 +58,10 @@ export const PersonalChat = defineComponent({
     const list = shallowRef<Chat[]>([]);
     const before = ref<number | null>(null);
     const listing = ref(false);
-    const archived = ref(false);
+    const archived = ref<boolean | null>(false);
+    const order = ref<ChatOrder>("recent");
+    const query = ref("");
+    let searchTimer: ReturnType<typeof setTimeout> | undefined;
     let directory: AbortController | undefined;
     let selection: AbortController | undefined;
     const listError = ref(false);
@@ -77,7 +81,7 @@ export const PersonalChat = defineComponent({
     const history = usePersonalHistory(host, current);
     const { log, turns, reading, waiting, active } = history;
     const files = usePersonalFiles(host, current, turns, log);
-    const sidebar = useWorkspaceSidebar(host, current, archived, select);
+    const sidebar = useWorkspaceSidebar(host, current, archived, select, query);
     const { nav, drawer } = sidebar;
     let draftId = "new";
     const text = ref("");
@@ -125,7 +129,11 @@ export const PersonalChat = defineComponent({
       listing.value = true;
       listError.value = false;
       try {
-        const page = chatList(await api.call("personal-chat-list", { before: before.value, archived: archived.value }, pending));
+        const page = chatList(await api.call("personal-chat-list", {
+          before: before.value, archived: archived.value,
+          ...(order.value !== "recent" && { order: order.value }),
+          ...(query.value.trim() && { query: query.value.trim() }),
+        }, pending));
         if (pending.aborted) return;
         name.value = page.name;
         skillsEnabled.value = page.skills;
@@ -138,7 +146,8 @@ export const PersonalChat = defineComponent({
           saved = older.items.find(c => c.chat_id === lastChat && !c.archived);
           if (saved) items.push(saved);
         }
-        await sidebar.load(items, pending, before.value === null);
+        const refreshPresets = before.value === null && (!query.value.trim() || !sidebar.supported.value || sidebar.failed.value);
+        if (items.length || refreshPresets) await sidebar.load(items, pending, refreshPresets);
         if (pending.aborted) return;
         const ids = new Set(list.value.map(c => c.chat_id));
         list.value = list.value.concat(items.filter(c => !ids.has(c.chat_id)));
@@ -153,20 +162,31 @@ export const PersonalChat = defineComponent({
       } finally { if (!pending.aborted) listing.value = false; }
     }
 
-    function showList(archive: boolean) {
+    function showList(archive: boolean | null, delay = false) {
       restoring.value = false;
+      clearTimeout(searchTimer);
       directory?.abort();
-      listing.value = false;
+      listing.value = delay;
+      listError.value = false;
       archived.value = archive;
       before.value = null;
       list.value = [];
-      void loadList();
+      if (delay) searchTimer = setTimeout(() => { listing.value = false; void loadList(); }, 180);
+      else void loadList();
+    }
+
+    function search(value: string) {
+      if (query.value === value) return;
+      query.value = value;
+      showList(archived.value, !!value.trim());
     }
 
     function update(chat: Chat) {
       if (chat.chat_id !== current.value?.chat_id) return;
+      const previous = current.value;
       current.value = chat;
-      if (archived.value !== chat.archived) showList(chat.archived);
+      if (previous.archived !== chat.archived && archived.value !== null) showList(chat.archived);
+      else if (previous.title !== chat.title && (query.value.trim() || order.value === "title")) showList(archived.value);
       else list.value = list.value.map(c => c.chat_id === chat.chat_id ? chat : c);
     }
 
@@ -230,7 +250,10 @@ export const PersonalChat = defineComponent({
       if (!initial) draftId = directory ? "new-" + directory.token : "new";
       selection?.abort();
       history.reset();
-      if (!chat && archived.value) showList(false);
+      if (!chat && (archived.value || query.value)) {
+        query.value = "";
+        showList(archived.value === true ? false : archived.value);
+      }
       current.value = chat;
       problem.value = "";
       let raw = null;
@@ -294,8 +317,9 @@ export const PersonalChat = defineComponent({
           chat.title = draft.title;
         }
         attachments.remove(request.attachment_ids ?? []);
-        if (archived.value) showList(false);
-        list.value = [chat, ...list.value.filter(c => c.chat_id !== chat.chat_id)];
+        if (archived.value || query.value.trim() || order.value !== "recent") {
+          showList(archived.value === true ? false : archived.value);
+        } else list.value = [chat, ...list.value.filter(c => c.chat_id !== chat.chat_id)];
         const continuing = !!current.value;
         if (continuing) current.value = chat;
         else {
@@ -342,7 +366,7 @@ export const PersonalChat = defineComponent({
       void loadList();
       void refreshModels();
     });
-    onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
+    onUnmounted(() => { clearTimeout(searchTimer); life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
 
     function face() { return h("img", { class: "pc-avatar", src: avatar, alt: "", draggable: false }); }
     function message(value: string | ReturnType<typeof attachments.message>, mine = false) {
@@ -379,17 +403,19 @@ export const PersonalChat = defineComponent({
         h("aside", { class: drawer.value && "pc-open", onKeydown(e: KeyboardEvent) {
           if (e.key === "Escape") drawer.value = false;
         } }, [
-          h("button", { class: "pc-new", disabled: navigating, onClick: () => select(null) }, "＋  新会话"),
-          sidebar.supported.value && h("button", { class: "pc-create", disabled: navigating || folders.loading.value,
-            onClick: () => add() }, "＋  新建工作区"),
-          h("select", { "aria-label": "对话列表", value: archived.value ? "archive" : "recent", disabled: busy.value,
-            onChange(e: Event) { showList((e.target as HTMLSelectElement).value === "archive"); } }, [
-            h("option", { value: "recent" }, "最近对话"), h("option", { value: "archive" }, "已归档"),
-          ]),
-          h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "最近对话" }, [
+          h("button", { class: "pc-new", disabled: navigating, onClick: () => select(null) }, [toolbarIcon("plus"), "新会话"]),
+          h(PersonalToolbar, {
+            filter: archived.value === null ? "all" : archived.value ? "archive" : "active",
+            order: order.value, query: query.value, supported: sidebar.supported.value,
+            disabled: navigating || folders.loading.value, onCreate: () => add(), onSearch: search,
+            onOrder(value: ChatOrder) { order.value = value; showList(archived.value); },
+            onFilter(value: ChatFilter) { showList(value === "all" ? null : value === "archive"); },
+          }),
+          h("nav", { ref: nav, "aria-label": "会话列表", "aria-busy": listing.value }, [
             sidebar.failed.value && h("button", { onClick: () => showList(archived.value) }, "重试读取工作区分组"),
             ...sidebar.render(list.value, folders.draft.value?.path, navigating, add, () => folders.open()),
-            !list.value.length && !listing.value && !listError.value && h("small", archived.value ? "暂无归档对话" : "发出消息后，对话会保存在这里"),
+            !list.value.length && !listError.value && h("small", { role: "status" }, listing.value ? "正在读取会话…"
+              : query.value.trim() ? "未找到匹配的会话" : archived.value ? "暂无归档会话" : "发出消息后，会话会保存在这里"),
             (before.value || listError.value) && h("button", { disabled: listing.value, onClick: loadList },
               listError.value ? "重试读取对话" : "加载更多"),
           ]),

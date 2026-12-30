@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { h, ref, shallowRef, type Ref } from "vue";
+import { h, ref, shallowRef, watch, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { preset as isPreset, type Chat, type DirectoryGrant, type ChatWorkspace, type Preset } from "./personal-data.ts";
 import { folderIcon } from "./personal-directories.ts";
@@ -43,12 +43,14 @@ export function workspaceGroups(chats: Chat[], paths: ReadonlyMap<string, string
   return [...groups.values()];
 }
 
-export function useWorkspaceSidebar(host: ObserverHost, current: Ref<Chat | null>, archived: Ref<boolean>,
-  select: (chat: Chat | null, folder?: DirectoryGrant) => void) {
+export function useWorkspaceSidebar(host: ObserverHost, current: Ref<Chat | null>, archived: Ref<boolean | null>,
+  select: (chat: Chat | null, folder?: DirectoryGrant) => void, query = ref("")) {
   const api = managementApi(host);
   const presets = shallowRef<Preset[]>([]);
   const paths = ref(new Map<string, string>());
   const folded = ref(new Set<string>());
+  const searchFolded = ref(new Set<string>());
+  watch(query, () => searchFolded.value.clear());
   const drawer = ref(false);
   const failed = ref(false);
   const supported = ref(false);
@@ -104,20 +106,27 @@ export function useWorkspaceSidebar(host: ObserverHost, current: Ref<Chat | null
   function render(chats: Chat[], draftPath: string | undefined, disabled: boolean,
     add: (path?: string) => void, manage: () => void) {
     const active = current.value ? paths.value.get(current.value.chat_id) ?? assistant : draftPath ?? assistant;
-    const groups = workspaceGroups(chats, paths.value, presets.value, active, archived.value);
+    const searching = !!query.value.trim();
+    const collapsed = searching ? searchFolded.value : folded.value;
+    const groups = workspaceGroups(chats, paths.value, presets.value, active, !!archived.value);
+    function titleOf(c: Chat) {
+      const title = c.title || "未命名";
+      return c.archived && archived.value === null ? "已归档 · " + title : title;
+    }
     if (failed.value || !supported.value) {
       return chats.map(chat => h("button", { key: chat.chat_id, disabled, title: chat.title,
-        "aria-current": current.value?.chat_id === chat.chat_id, onClick: () => select(chat) }, chat.title || "未命名"));
+        "aria-current": current.value?.chat_id === chat.chat_id, onClick: () => select(chat) }, titleOf(chat)));
     }
     return groups.map(({ key, label, items }) => {
-      const expanded = !folded.value.has(key);
+      if (searching && !items.length) return null;
+      const expanded = !collapsed.has(key);
       const entry = preset(key);
       const title = key === assistant || key === revoked ? label : key;
       const action = "在“" + label + "”中新建会话";
       return h("section", { key, class: "pc-group", "aria-label": title }, [
         h("div", { class: ["pc-group-row", active === key && "pc-here"] }, [
           h("button", { class: "pc-fold", title, "aria-expanded": expanded,
-            onClick: () => expanded ? folded.value.add(key) : folded.value.delete(key) }, [
+            onClick: () => expanded ? collapsed.add(key) : collapsed.delete(key) }, [
             h("span", { "aria-hidden": true }, expanded ? "⌄" : "›"), folderIcon(), h("bdi", label),
           ]),
           !archived.value && entry && h("button", { class: "pc-icon", disabled,
@@ -129,12 +138,12 @@ export function useWorkspaceSidebar(host: ObserverHost, current: Ref<Chat | null
               : key === assistant ? select(null) : add(key) }, "＋"),
         ]),
         expanded && h("div", { class: "pc-children" }, [
-          !current.value && !archived.value && key === active && h("div", { class: "pc-blank", "aria-current": true }, "新会话"),
+          !searching && !current.value && !archived.value && key === active && h("div", { class: "pc-blank", "aria-current": true }, "新会话"),
           ...items.map(c => {
             const selected = current.value?.chat_id === c.chat_id;
             return h("div", { key: c.chat_id, class: "pc-chat-row" }, [
               h("button", { class: "pc-title", disabled, title: c.title, "aria-current": selected,
-                onClick: () => select(c) }, c.title || "未命名"),
+                onClick: () => select(c) }, titleOf(c)),
               selected && !c.archived && supported.value && h("button", { class: "pc-icon", disabled,
                 "aria-label": "管理本对话的工作区", title: "管理本对话的工作区", onClick: manage }, "•••"),
             ]);

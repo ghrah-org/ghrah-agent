@@ -20,6 +20,7 @@ from ..entity.personal_chat import (
     PersonalChatDraftOutputDTO,
     PersonalChatFilesInputDTO,
     PersonalChatFilesOutputDTO,
+    PersonalChatListInputDTO,
     PersonalChatListOutputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSendOutputDTO,
@@ -69,9 +70,7 @@ class Store(Protocol):
     def reserve_assistant(self) -> bool: ...
     def setup_done(self, agent_id: str, step: str) -> bool: ...
     def finish_setup(self, agent_id: str, step: str) -> None: ...
-    def recent(
-        self, before: int | None, archived: bool, chat_id: str | None
-    ) -> PersonalChatListOutputDTO: ...
+    def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO: ...
     def draft(self, chat_id: str, title: str) -> Conversation: ...
     def attachment(self, chat_id: str, attachment_id: str) -> Attachment: ...
     def receipt(self, req: PersonalChatSendInputDTO) -> Accepted | None: ...
@@ -102,16 +101,17 @@ class PersonalChat:
         self.lifecycle = lifecycle
         self._sending = asyncio.Lock()
 
-    def recent(
-        self, before: int | None, archived: bool, chat_id: str | None
-    ) -> PersonalChatListOutputDTO:
+    def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO:
         """列表查询不创建助手或发送请求。"""
+        before = request.before
+        if len(request.query) > 256:
+            raise SubjectError("INVALID_ARGUMENT", "搜索内容过长")
         if before is not None and not 0 < before < 2**63:
             raise SubjectError("INVALID_ARGUMENT", "会话游标无效")
-        if chat_id is not None:
-            resource_id(chat_id)
+        if request.chat_id is not None:
+            resource_id(request.chat_id)
         return replace(
-            self.store.recent(before, archived, chat_id),
+            self.store.recent(request),
             attachments_enabled=self.attachments_enabled,
             skills_enabled=self.skills_enabled,
         )
@@ -169,7 +169,7 @@ class PersonalChat:
         )
 
     def _confirmed(self, chat_id: str) -> Conversation:
-        if not self.recent(None, False, chat_id).items:
+        if not self.recent(PersonalChatListInputDTO(chat_id=chat_id)).items:
             raise SubjectError("NOT_FOUND", "没有此对话")
         return self.store.chat(chat_id)
 
