@@ -76,11 +76,11 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 ## 离线构建
 
-在 Linux x86_64 准备 Python 3.15.2、uv、Node 26、pnpm 12、mei 和 Bubblewrap。将 `python3.15` 与 `mei` 加入 PATH。预热 [Python 构建依赖](uv-build-constraints.txt)和 [Web 锁](web/pnpm-lock.yaml)对应的离线缓存。在本目录从干净检出运行以下命令，输出目录须尚未创建。
+在 Linux x86_64 准备 Python 3.15.2、uv、Node 26、pnpm 12、mei、MXC 1.3.0 的 `lxc-exec` 和 Bubblewrap。将 `python3.15`、`mei` 和 `lxc-exec` 加入 PATH。预热 [Python 构建依赖](uv-build-constraints.txt)和 [Web 锁](web/pnpm-lock.yaml)对应的离线缓存。在本目录从干净检出运行以下命令，输出目录须尚未创建。
 
 ```sh
-mei recipe build . --out dist/service
-mei recipe build web --out dist/web
+mei recipe build . --target linux-x86_64 --out dist/service
+mei recipe build web --target linux-x86_64 --out dist/web
 ```
 
 [服务配方](ghrah/recipe.toml)可单独运行，无需 Node。[Web 配方](web/ghrah/recipe.toml)可单独运行，无需安装服务。构建时用独立的宿主类型归档，共享运行中的 Observer 提供的 Vue。依赖目录和项目之间保留两级路径，避免 esbuild 写入的模块注释改变已有归档。
