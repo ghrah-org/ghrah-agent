@@ -40,15 +40,31 @@ function code(error: unknown) {
 }
 
 function sendIcon() {
-  return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
     "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
     h("path", { d: "M12 19V5M6 11l6-6 6 6" }),
   ]);
 }
 
 function stopIcon() {
-  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, [
-    h("rect", { x: 5.5, y: 5.5, width: 13, height: 13, rx: 2.6 }),
+  return h("svg", { width: 12, height: 12, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, [
+    h("rect", { x: 4.5, y: 4.5, width: 15, height: 15, rx: 3 }),
+  ]);
+}
+
+function newChatIcon() {
+  return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" }),
+    h("path", { d: "M18.375 2.625a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z" }),
+  ]);
+}
+
+function workbenchIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("rect", { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }),
+    h("path", { d: "M9 4v16M14 10h4M14 14h4" }),
   ]);
 }
 
@@ -690,8 +706,9 @@ export const PersonalChat = defineComponent({
     }
     function opening() {
       return h("div", { class: "pc-greeting" }, [
-        h("div", { innerHTML: greeting }),
-        message("嗨，我是" + name.value + "！\n想聊点什么？也可以直接把任务发给我。"),
+        h("div", { class: "pc-greeting-art", innerHTML: greeting }),
+        h("h2", { class: "pc-greeting-title" }, "嗨，我是" + name.value),
+        h("p", { class: "pc-greeting-sub" }, "想聊点什么？也可以直接把任务发给我。"),
         !text.value && h("div", { class: "pc-prompts" }, ["整理会议记录", "一起写点东西", "制定学习计划"].map(label =>
           h("button", { disabled: busy.value, onClick: () => { edit(label === "整理会议记录" ? "请把下面的会议记录整理成行动清单，保存为 Markdown 文件。\n\n" : label + "，"); focus(); } }, label))),
       ]);
@@ -715,10 +732,17 @@ export const PersonalChat = defineComponent({
         files.dialog(),
         folders.panel(files.shellUnavailable.value),
         h("aside", [
-          h("button", { class: "pc-new", disabled: busy.value || !chat, onClick: () => select(null) }, "＋  新对话"),
-          h("select", { "aria-label": "对话列表", value: archived.value ? "archive" : "recent", disabled: busy.value,
-            onChange(e: Event) { showList((e.target as HTMLSelectElement).value === "archive"); } }, [
-            h("option", { value: "recent" }, "最近对话"), h("option", { value: "archive" }, "已归档"),
+          h("div", { class: "pc-aside-actions" }, [
+            h("button", { type: "button", class: "pc-nav-item pc-new", disabled: busy.value || !chat, onClick: () => select(null) },
+              [newChatIcon(), h("span", "新对话")]),
+            skillsEnabled.value && h(PersonalSkills, { host, disabled: busy.value || configuring.value }),
+          ]),
+          h("div", { class: "pc-aside-section" }, [
+            h("span", archived.value ? "已归档" : "最近"),
+            h("button", {
+              type: "button", class: "pc-archive-toggle", disabled: busy.value,
+              onClick: () => showList(!archived.value),
+            }, archived.value ? "返回最近" : "已归档"),
           ]),
           h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "最近对话" }, [
             ...list.value.map(c => h("button", { key: c.chat_id, title: c.title, disabled: busy.value,
@@ -727,12 +751,17 @@ export const PersonalChat = defineComponent({
             (before.value || listError.value) && h("button", { disabled: listing.value, onClick: loadList },
               listError.value ? "重试读取对话" : "加载更多"),
           ]),
-          h("button", { disabled: busy.value, onClick: () => emit("workbench") }, "项目工作台  ↗"),
+          h("div", { class: "pc-aside-foot" }, [
+            h("button", { type: "button", class: "pc-nav-item", disabled: busy.value, onClick: () => emit("workbench") },
+              [workbenchIcon(), h("span", "项目工作台")]),
+          ]),
         ]),
         h("div", { class: "pc-main" }, [
-          h("header", [face(), h("strong", name.value), chat && h("small", chat.title),
+          h("header", [
+            face(),
+            chat ? h("span", { class: "pc-header-title", title: chat.title }, chat.title)
+              : h("span", { class: "pc-header-title" }, name.value),
             chat && files.status(!folders.enabled.value || !!readOnly),
-            skillsEnabled.value && h(PersonalSkills, { host, disabled: busy.value || configuring.value }),
             chat && h(PersonalOptions, { key: chat.chat_id, host, chat, disabled: busy.value || configuring.value,
               waiting: waiting.value || !!attempt || reading.value || history.failed.value,
               onUpdated(c: Chat) {

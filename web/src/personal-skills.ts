@@ -40,6 +40,16 @@ export function skillStatus(item: Skill): string {
   return item.can_enable ? "未启用" : "暂不可用";
 }
 
+function skillsIcon() {
+  return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.6 }),
+    h("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.6 }),
+    h("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.6 }),
+    h("path", { d: "M17.5 14v7M14 17.5h7" }),
+  ]);
+}
+
 export const PersonalSkills = defineComponent({
   props: { host: { type: Object as PropType<ObserverHost>, required: true }, disabled: Boolean },
   setup(props) {
@@ -104,12 +114,12 @@ export const PersonalSkills = defineComponent({
       const items = page.value?.items.filter(row =>
         [row.title, ...row.descriptions].some(text => text.toLocaleLowerCase().includes(term)));
       return h("div", { class: "pc-skills" }, [
-        h("button", { type: "button", "aria-haspopup": "dialog", disabled: props.disabled, onClick() {
+        h("button", { type: "button", class: "pc-nav-item", "aria-haspopup": "dialog", disabled: props.disabled, onClick() {
           query.value = "";
           page.value = undefined;
           dialog.value?.showModal();
           void refresh();
-        } }, "技能"),
+        } }, [skillsIcon(), h("span", "技能")]),
         h("dialog", { ref: dialog, "aria-label": "助手技能", onClose() {
           operation?.abort();
           pending.value = "";

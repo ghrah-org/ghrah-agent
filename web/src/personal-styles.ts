@@ -3,195 +3,293 @@
 
 export const personalStyles = `
 .subject-direct {
-  --pc-bg: var(--ghrah-ui-color-surface, light-dark(#fff,#191b24));
-  --pc-faint: color-mix(in srgb, var(--pc-bg), #7883c7 9%);
-  --pc-line: color-mix(in srgb, var(--pc-bg), #8892b2 24%);
-  --pc-muted: var(--ghrah-ui-color-text-muted, light-dark(#656d84,#afb3c6));
-  --pc-accent: var(--ghrah-ui-color-highlight, #555ccb);
+  --pc-bg: var(--ghrah-ui-color-surface, light-dark(#ffffff, #17171a));
+  --pc-sidebar: light-dark(#f7f7f8, #1d1d21);
+  --pc-faint: light-dark(#f3f3f5, #26262b);
+  --pc-hover: light-dark(rgba(0,0,0,.045), rgba(255,255,255,.065));
+  --pc-active: light-dark(rgba(0,0,0,.07), rgba(255,255,255,.10));
+  --pc-line: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.10));
+  --pc-line-strong: light-dark(rgba(0,0,0,.13), rgba(255,255,255,.16));
+  --pc-ink: light-dark(#18181b, #f4f4f5);
+  --pc-muted: light-dark(#6b7280, #a1a1aa);
+  --pc-subtle: light-dark(#9ca3af, #71717a);
+  --pc-accent: light-dark(#18181b, #f4f4f5);
+  --pc-on-accent: light-dark(#ffffff, #18181b);
+  --pc-link: light-dark(#2563eb, #60a5fa);
   color-scheme: var(--ghrah-ui-color-scheme, light dark);
-  color: var(--ghrah-ui-color-text, light-dark(#242840,#ececf6));
+  color: var(--pc-ink);
   background: var(--pc-bg); height: 100%; min-width: 0;
-  font: var(--ghrah-ui-font-size-body, 14px)/1.6 var(--ghrah-ui-font-family,system-ui,sans-serif);
-  display: grid; grid-template-columns: clamp(190px,22%,276px) minmax(0,1fr);
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  display: grid; grid-template-columns: clamp(204px, 23%, 256px) minmax(0,1fr);
   grid-template-rows: minmax(0,1fr); container-type: size;
+  -webkit-font-smoothing: antialiased;
 }
 .subject-direct * { box-sizing: border-box }
 .subject-direct :is(button,textarea,select) {
-  font: inherit; color: inherit; border: none; background: transparent; border-radius: 10px;
+  font: inherit; color: inherit; border: none; background: transparent; border-radius: 8px;
 }
-.subject-direct :is(button,select) { cursor: pointer; padding: 7px 12px }
-.subject-direct :is(button,select):enabled:hover { background: var(--pc-line) }
+.subject-direct :is(button,select) { cursor: pointer; padding: 6px 10px }
+.subject-direct :is(button,select):enabled:hover { background: var(--pc-hover) }
 .subject-direct button:disabled { cursor: default }
-.subject-direct small { color: var(--pc-muted); font-size: .92em }
+.subject-direct small { color: var(--pc-muted); font-size: 12.5px }
+
+/* 侧边栏（对标 Codex 扁平无框导航） */
 .subject-direct aside {
-  background: var(--pc-faint); border-inline-end: 1px solid var(--pc-line);
-  display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px 12px;
+  background: var(--pc-sidebar); border-inline-end: 1px solid var(--pc-line);
+  display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 12px 8px 10px;
 }
-.subject-direct aside small { display: block; padding: 0 10px }
-.subject-direct aside > small { margin-top: 12px }
-.subject-direct aside > button { text-align: start }
-.subject-direct .pc-new { background: var(--pc-bg); border: 1px solid var(--pc-line); font-weight: 600 }
-.subject-direct nav { overflow: auto; flex: 1 }
-.subject-direct nav button { width: 100%; display: block; text-align: start; margin-bottom: 4px }
-.subject-direct :is(nav button,header small,footer small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.subject-direct [aria-current=true] { background: var(--pc-bg); font-weight: 600 }
-.subject-direct .pc-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
-.subject-direct header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--pc-line) }
-.subject-direct strong { flex: none; font-size: 1.1em }
-.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 32px; height: 32px; flex: none }
-.subject-direct header .pc-avatar { width: 34px; height: 34px }
+.subject-direct .pc-aside-actions { display: flex; flex-direction: column; gap: 2px }
+.subject-direct .pc-nav-item {
+  width: 100%; height: 34px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px; text-align: start;
+  font-size: 13.5px; font-weight: 500; color: var(--pc-ink);
+}
+.subject-direct .pc-nav-item svg { flex: none; color: var(--pc-muted) }
+.subject-direct .pc-nav-item:enabled:hover { background: var(--pc-hover) }
+.subject-direct .pc-nav-item:enabled:hover svg { color: var(--pc-ink) }
+.subject-direct .pc-nav-item:disabled { opacity: .68 }
+.subject-direct .pc-aside-section {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 10px 4px; font-size: 12px; color: var(--pc-subtle); font-weight: 500;
+}
+.subject-direct .pc-archive-toggle {
+  padding: 2px 6px; font-size: 12px; color: var(--pc-muted); border-radius: 6px;
+}
+.subject-direct .pc-archive-toggle:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct aside small { display: block; padding: 8px 10px; color: var(--pc-subtle) }
+.subject-direct nav { overflow: auto; flex: 1; padding-top: 2px }
+.subject-direct nav button {
+  width: 100%; height: 34px; padding: 0 10px; display: block; text-align: start;
+  margin-bottom: 1px; border-radius: 8px; font-size: 13.5px; color: var(--pc-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct [aria-current=true] { background: var(--pc-active); font-weight: 500 }
+.subject-direct .pc-aside-foot {
+  margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--pc-line);
+}
+
+/* 主区与极简顶栏 */
+.subject-direct .pc-main {
+  min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  grid-template-columns: minmax(0,1fr); background: var(--pc-bg);
+}
+.subject-direct header {
+  display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 20px;
+  border-bottom: 1px solid var(--pc-line);
+}
+.subject-direct .pc-header-title {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 550; color: var(--pc-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct strong { flex: none; font-size: 14.5px; font-weight: 600 }
+.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 26px; height: 26px; flex: none }
+.subject-direct header .pc-avatar { width: 24px; height: 24px }
 .subject-direct .pc-options { margin-inline-start: auto; flex: none }
+.subject-direct .pc-options > button {
+  height: 30px; min-width: 30px; padding: 0 8px; border-radius: 8px; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-options > button:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct dialog {
-  width: min(390px,92%); padding: 24px; border: 1px solid var(--pc-line); border-radius: 18px;
-  color: inherit; background: var(--pc-bg); box-shadow: 0 16px 60px #191b2420;
+  width: min(400px,92%); padding: 22px; border: 1px solid var(--pc-line-strong); border-radius: 14px;
+  color: inherit; background: var(--pc-bg); box-shadow: 0 18px 50px rgba(0,0,0,.14);
 }
 .subject-direct .pc-place {
-  flex: none; max-width: 44%; margin-inline-start: auto; background: var(--pc-faint);
-  border-radius: 8px; padding: 4px 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  flex: none; max-width: 40%; background: var(--pc-faint); border-radius: 6px;
+  padding: 3px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-.subject-direct .pc-place + .pc-options { margin-inline-start: 0 }
+
+/* 文件卡、审批卡与桌面操作计划卡 */
 .subject-direct .pc-file, .subject-direct .room-human-input {
-  margin: 10px 0 14px 44px; padding: 14px 18px; border: 1px solid var(--pc-line);
-  border-radius: 14px; background: var(--pc-faint); overflow-wrap: anywhere;
+  margin: 10px 0 14px 36px; padding: 12px 14px; border: 1px solid var(--pc-line-strong);
+  border-radius: 12px; background: var(--pc-bg); overflow-wrap: anywhere;
+  box-shadow: 0 1px 3px rgba(0,0,0,.03);
 }
 .subject-direct .pc-file {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: start;
-  width: min(340px,calc(100% - 44px));
+  width: min(340px,calc(100% - 36px));
 }
 .subject-direct .pc-file small { display: block }
-.subject-direct .pc-file > span:last-child { flex: none; color: var(--pc-accent) }
+.subject-direct .pc-file > span:last-child { flex: none; color: var(--pc-link); font-size: 13px }
 .subject-direct .room-human-input p { margin: 6px 0 }
-.subject-direct .room-human-input button { background: var(--pc-bg); margin-inline-end: 8px }
-.subject-direct .pc-context-tag { display: block; margin-top: 4px; font-size: .82em; opacity: .78 }
+.subject-direct .room-human-input button {
+  background: var(--pc-bg); border: 1px solid var(--pc-line-strong); margin-inline-end: 8px;
+}
+.subject-direct .pc-context-tag { display: block; margin-top: 4px; font-size: 11.5px; color: var(--pc-muted) }
 .subject-direct .pc-desktop-plan {
-  margin: 10px 0 14px 44px; padding: 14px 16px; border: 1px solid var(--pc-line);
-  border-radius: 14px; background: var(--pc-faint); overflow-wrap: anywhere;
+  margin: 8px 0 14px 36px; padding: 12px 14px; border: 1px solid var(--pc-line-strong);
+  border-radius: 12px; background: var(--pc-bg); overflow-wrap: anywhere;
+  box-shadow: 0 1px 4px rgba(0,0,0,.03);
 }
-.subject-direct .pc-desktop-plan.is-executed { background: color-mix(in srgb, var(--pc-faint), var(--pc-bg) 40%) }
-.subject-direct .pc-desktop-plan.is-failed { border-color: color-mix(in srgb, var(--color-danger, #c43d3d), var(--pc-line) 55%) }
-.subject-direct .pc-desktop-plan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
-.subject-direct .pc-desktop-plan-head strong { flex: 1; min-width: 0; font-size: 1em }
+.subject-direct .pc-desktop-plan.is-executed { background: var(--pc-sidebar) }
+.subject-direct .pc-desktop-plan.is-failed { border-color: color-mix(in srgb, var(--color-danger, #dc2626), var(--pc-line) 50%) }
+.subject-direct .pc-desktop-plan-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.subject-direct .pc-desktop-plan-head strong { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600 }
 .subject-direct .pc-desktop-plan-status {
-  flex: none; padding: 2px 8px; border-radius: 99px; background: var(--pc-bg);
-  border: 1px solid var(--pc-line); color: var(--pc-muted); font-size: .84em;
+  flex: none; padding: 2px 8px; border-radius: 99px; background: var(--pc-faint);
+  color: var(--pc-muted); font-size: 12px;
 }
-.subject-direct .pc-desktop-plan-toggle { padding: 2px 8px; font-size: .86em; color: var(--pc-accent) }
+.subject-direct .pc-desktop-plan-toggle { padding: 2px 8px; font-size: 12.5px; color: var(--pc-muted) }
+.subject-direct .pc-desktop-plan-toggle:enabled:hover { color: var(--pc-ink) }
 .subject-direct .pc-desktop-plan-steps {
-  list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px;
+  list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px;
 }
 .subject-direct .pc-desktop-step {
   display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px;
-  border-radius: 10px; background: var(--pc-bg); border: 1px solid var(--pc-line);
+  border-radius: 8px; background: var(--pc-sidebar); border: 1px solid var(--pc-line);
 }
-.subject-direct .pc-desktop-step-main { flex: 1; min-width: 0; display: grid; gap: 3px }
-.subject-direct .pc-desktop-step-title { font-weight: 550 }
+.subject-direct .pc-desktop-step-main { flex: 1; min-width: 0; display: grid; gap: 2px }
+.subject-direct .pc-desktop-step-title { font-weight: 500; font-size: 13px }
 .subject-direct .pc-desktop-step-args {
-  font: .85em/1.5 ui-monospace,monospace; color: var(--pc-muted); overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, monospace; color: var(--pc-muted); overflow-wrap: anywhere;
 }
-.subject-direct .pc-desktop-step-text summary { cursor: pointer; color: var(--pc-accent); font-size: .88em }
+.subject-direct .pc-desktop-step-text summary { cursor: pointer; color: var(--pc-muted); font-size: 12.5px }
 .subject-direct .pc-desktop-step-text pre {
-  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-faint);
-  white-space: pre-wrap; max-height: 180px; overflow: auto; font: .86em/1.6 ui-monospace,monospace;
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line); white-space: pre-wrap; max-height: 180px; overflow: auto;
+  font: 12.5px/1.55 ui-monospace, SFMono-Regular, monospace;
 }
-.subject-direct .pc-desktop-risk { color: var(--color-danger, #c43d3d); font-weight: 550 }
-.subject-direct .pc-desktop-step-btn { flex: none; padding: 4px 10px; font-size: .86em; background: var(--pc-faint) }
+.subject-direct .pc-desktop-risk { color: var(--color-danger, #dc2626); font-weight: 500 }
+.subject-direct .pc-desktop-step-btn {
+  flex: none; padding: 4px 10px; font-size: 12.5px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line-strong);
+}
 .subject-direct .pc-desktop-plan-actions {
-  margin-top: 12px; display: flex; gap: 8px; justify-content: flex-start; flex-wrap: wrap;
+  margin-top: 10px; display: flex; gap: 8px; justify-content: flex-start; flex-wrap: wrap;
 }
-.subject-direct .pc-desktop-plan-actions button:not(.pc-send) { background: var(--pc-bg); border: 1px solid var(--pc-line) }
-.subject-direct .pc-skills { flex: none; margin-inline-start: auto }
-.subject-direct .pc-skills > button { background: var(--pc-faint); font-weight: 550 }
-.subject-direct .pc-skills + .pc-options, .subject-direct .pc-place + .pc-skills { margin-inline-start: 0 }
+.subject-direct .pc-desktop-plan-actions button { height: 30px; padding: 0 12px; font-size: 13px; border-radius: 8px }
+.subject-direct .pc-desktop-plan-actions button:not(.pc-send) {
+  background: var(--pc-bg); border: 1px solid var(--pc-line-strong); color: var(--pc-ink);
+}
+
+/* 技能面板（归属侧边栏导航项） */
+.subject-direct .pc-skills { width: 100% }
 .subject-direct .pc-skills dialog { width: min(492px,94%); max-height: 86dvh; overflow: auto; overflow-wrap: anywhere }
 .subject-direct .pc-skills .pc-skill-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px }
-.subject-direct .pc-skills .pc-skill-heading button { padding: 0 8px; font-size: 21px }
-.subject-direct .pc-skills p { color: var(--pc-muted); margin: 6px 0 14px; white-space: normal }
+.subject-direct .pc-skills .pc-skill-heading button { padding: 0 8px; font-size: 20px; color: var(--pc-muted) }
+.subject-direct .pc-skills p { color: var(--pc-muted); margin: 6px 0 14px; white-space: normal; font-size: 13px }
 .subject-direct .pc-skills ul { padding: 0; list-style: none; margin: 0 }
-.subject-direct .pc-skills li { margin-top: 12px; padding: 14px; border-radius: 14px; border: 1px solid var(--pc-line) }
+.subject-direct .pc-skills li { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--pc-line) }
 .subject-direct .pc-skills .pc-skill-actions { display: flex; gap: 8px; justify-content: end; align-items: center; flex-wrap: wrap }
 .subject-direct .pc-skills small { flex: none; max-width: 100%; white-space: normal }
-.subject-direct .pc-skills .pc-skill-enable { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white) }
-.subject-direct .pc-skills .pc-skill-enable:enabled:hover { background: var(--pc-accent); filter: brightness(1.1) }
+.subject-direct .pc-skills .pc-skill-enable { background: var(--pc-accent); color: var(--pc-on-accent) }
+.subject-direct .pc-skills .pc-skill-enable:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .88 }
 .subject-direct .pc-skills .pc-skill-disable { background: var(--pc-faint) }
-.subject-direct .pc-skills .pc-skill-on { color: var(--pc-accent); font-weight: 600 }
-.subject-direct .pc-skill-status:not(:empty), .subject-direct .pc-skills [role=alert] { margin-top: 12px }
+.subject-direct .pc-skills .pc-skill-on { color: var(--pc-ink); font-weight: 550 }
+.subject-direct .pc-skill-status:not(:empty), .subject-direct .pc-skills [role=alert] { margin-top: 10px }
+
+/* 弹窗通用 */
 .subject-direct dialog.pc-preview { width: min(720px,92%); overflow-wrap: anywhere }
 .subject-direct .pc-preview pre, .subject-direct .room-human-input pre {
-  white-space: pre-wrap; max-height: 54vh; overflow: auto; background: var(--pc-faint);
-  padding: 16px; border-radius: 10px; font: 14px/1.8 ui-monospace,monospace;
+  white-space: pre-wrap; max-height: 54vh; overflow: auto; background: var(--pc-sidebar);
+  border: 1px solid var(--pc-line); padding: 14px; border-radius: 10px;
+  font: 13px/1.7 ui-monospace, SFMono-Regular, monospace;
 }
-.subject-direct .pc-preview a { color: var(--pc-accent) }
+.subject-direct .pc-preview a { color: var(--pc-link) }
 .subject-direct .pc-preview button { margin-inline-start: auto }
-.subject-direct dialog::backdrop { background: #191b244d }
-.subject-direct dialog form { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr) }
+.subject-direct dialog::backdrop { background: rgba(0,0,0,.32) }
+.subject-direct dialog form { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr) }
 .subject-direct dialog input {
-  width: 100%; font: inherit; color: inherit; background: var(--pc-faint); padding: 10px 12px;
-  border: 1px solid var(--pc-line); border-radius: 10px; outline-color: var(--pc-accent);
+  width: 100%; font: inherit; color: inherit; background: var(--pc-bg); padding: 8px 11px;
+  border: 1px solid var(--pc-line-strong); border-radius: 8px; outline: none;
 }
+.subject-direct dialog input:focus { border-color: var(--pc-ink) }
 .subject-direct dialog footer button:nth-last-child(2) { margin-inline-start: auto }
-.subject-direct dialog button:disabled { opacity: .5 }
-.subject-direct .pc-earlier { display: block; margin: 0 auto; font-size: .93em; color: var(--pc-muted) }
-.subject-direct aside select {
-  min-width: 0; font-size: .92em; align-self: start; background: transparent; color: var(--pc-muted);
-  appearance: none; -webkit-appearance: none; padding: 5px 24px 5px 10px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23656d84' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-  background-position: right 8px center; background-size: 12px 12px; background-repeat: no-repeat;
+.subject-direct dialog button:disabled { opacity: .45 }
+
+/* 空态欢迎页（居中克制） */
+.subject-direct .pc-greeting {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  padding: 16px 0 8px;
 }
-.subject-direct .pc-actions { margin: -8px 0 10px 44px; color: var(--pc-muted); font-size: .88em; opacity: .72; transition: opacity .15s ease }
+.subject-direct .pc-greeting-art .illustration {
+  display: block; width: min(148px, 42vw); height: auto; margin: 0 auto 12px;
+}
+.subject-direct .pc-greeting-title {
+  margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.01em; color: var(--pc-ink);
+}
+.subject-direct .pc-greeting-sub {
+  margin: 6px 0 16px; font-size: 13.5px; color: var(--pc-muted);
+}
+.subject-direct .pc-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
+.subject-direct .pc-prompts button {
+  padding: 6px 13px; border: 1px solid var(--pc-line-strong); border-radius: 99px;
+  font-size: 13px; color: var(--pc-ink); background: var(--pc-bg);
+}
+.subject-direct .pc-prompts button:enabled:hover { background: var(--pc-faint) }
+
+/* 对话流（开放白画布 + 浅灰用户气泡，对标 Codex） */
+.subject-direct .pc-earlier { display: block; margin: 0 auto 8px; font-size: 12.5px; color: var(--pc-muted) }
+.subject-direct .pc-actions {
+  margin: -4px 0 12px 36px; color: var(--pc-subtle); font-size: 12px;
+  opacity: .7; transition: opacity .15s ease;
+}
 .subject-direct .pc-actions:is(:hover, :focus-within) { opacity: 1 }
-.subject-direct .pc-actions button { padding: 3px 8px }
-.subject-direct .pc-pending { display: block; text-align: right; margin: -8px 0 14px }
+.subject-direct .pc-actions button { padding: 3px 7px; border-radius: 6px }
+.subject-direct .pc-actions button:enabled:hover { color: var(--pc-ink) }
+.subject-direct .pc-pending { display: block; text-align: right; margin: -6px 4px 12px; font-size: 12px; color: var(--pc-subtle) }
 .subject-direct button.pc-jump {
   position: sticky; bottom: 0; align-self: center; z-index: 1; flex: none;
-  background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 20px;
-  box-shadow: 0 3px 12px #0001; font-size: .9em;
+  background: var(--pc-bg); border: 1px solid var(--pc-line-strong); border-radius: 99px;
+  box-shadow: 0 2px 10px rgba(0,0,0,.08); font-size: 12.5px; padding: 5px 12px;
 }
-.subject-direct .pc-history { overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; padding: 22px 0 }
-.subject-direct .pc-width { width: min(820px,92%); margin-inline: auto }
+.subject-direct .pc-history { overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; padding: 20px 0 12px }
+.subject-direct .pc-width { width: min(760px, 92%); margin-inline: auto }
 .subject-direct .pc-width:has(.pc-greeting) { margin-block: auto }
-.subject-direct .illustration { display: block; width: min(260px,58%); margin: 0 0 18px 5% }
-.subject-direct .pc-message { display: flex; margin: 15px 0; gap: 12px; align-items: start }
-.subject-direct .pc-bubble { background: var(--pc-faint); border-radius: 4px 16px 16px; padding: 11px 16px;
-  white-space: pre-wrap; overflow-wrap: anywhere; max-width: 86%; line-height: 1.8; font-size: 1.06em }
-.subject-direct .pc-mine { justify-content: flex-end }
-.subject-direct .pc-mine .pc-bubble { background: color-mix(in srgb,var(--pc-bg),var(--pc-accent) 17%); border-radius: 16px 4px 16px 16px }
+.subject-direct .pc-message { display: flex; margin: 14px 0; gap: 10px; align-items: flex-start }
+.subject-direct .pc-bubble {
+  padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 88%;
+  line-height: 1.7; font-size: 14.5px; color: var(--pc-ink);
+}
+.subject-direct .pc-mine { justify-content: flex-end; margin: 16px 0 10px }
+.subject-direct .pc-mine .pc-bubble {
+  background: var(--pc-faint); border-radius: 18px; padding: 9px 15px;
+  max-width: 78%; font-size: 14.5px; line-height: 1.6;
+}
 .subject-direct .turn-card.tc-direct {
-  min-width: 0; max-width: min(94%, calc(100% - 48px)); line-height: 1.8;
-  background: var(--pc-faint); border-radius: 4px 16px 16px; padding: 11px 16px;
-  font-size: 1.06em; overflow-wrap: anywhere;
+  min-width: 0; flex: 1; max-width: calc(100% - 36px); line-height: 1.72;
+  background: transparent; border-radius: 0; padding: 1px 0 4px;
+  font-size: 14.5px; overflow-wrap: anywhere;
 }
 .tc-direct .tc-reply { margin: 0 }
 .tc-direct .markdown-body > :first-child { margin-block-start: 0 }
 .tc-direct .markdown-body > :last-child { margin-block-end: 0 }
 .tc-direct .tc-progress {
-  display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center;
-  font-size: .9em; color: var(--pc-muted); font-variant-numeric: tabular-nums;
+  display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center;
+  font-size: 12.5px; color: var(--pc-muted); font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
 }
-.tc-direct .tc-current { display: inline-flex; gap: 7px; align-items: center; color: var(--color-text) }
+.tc-direct .tc-current { display: inline-flex; gap: 6px; align-items: center; color: var(--pc-muted) }
 .tc-trail, .tc-trail > span { display: inline-flex; align-items: center }
-.tc-trail > span + span::before { content: ""; width: 7px; border-top: 1px solid var(--pc-line); margin: 0 2px }
-.tc-direct .tc-trail svg { width: 15px; height: 15px }
-.tc-trail [data-status="queued"], .tc-trail [data-status="skipped"] { opacity: .5 }
+.tc-trail > span + span::before { content: ""; width: 6px; border-top: 1px solid var(--pc-line-strong); margin: 0 2px }
+.tc-direct .tc-trail svg { width: 14px; height: 14px }
+.tc-trail [data-status="queued"], .tc-trail [data-status="skipped"] { opacity: .45 }
 .tc-direct .tc-trail :is([data-status="failed"],[data-status="unknown"]) svg { color: var(--color-danger) }
 @container (width < 670px) { .tc-trail { display: none } }
 .tc-direct .tc-problem { color: var(--color-danger) }
-.tc-direct button.tc-process { display: inline-flex; align-items: center; gap: 5px; color: var(--pc-accent); padding: 0 4px }
-.tc-direct .tc-process span { font-size: 1.2em; line-height: 1; margin-top: -.35em }
-.tc-direct .tc-process[aria-expanded="true"] span { transform: rotate(180deg); margin-top: .35em }
-.tc-direct .tc-body:not([hidden]) { padding: 12px 0 0 }
-.tc-direct .node { grid-template-columns: 20px minmax(0,1fr); gap: 6px; line-height: 1.55 }
+.tc-direct button.tc-process {
+  display: inline-flex; align-items: center; gap: 4px; color: var(--pc-muted);
+  padding: 2px 6px; border-radius: 6px; font-size: 12.5px;
+}
+.tc-direct button.tc-process:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.tc-direct .tc-process span { font-size: 1.15em; line-height: 1; margin-top: -.3em }
+.tc-direct .tc-process[aria-expanded="true"] span { transform: rotate(180deg); margin-top: .3em }
+.tc-direct .tc-body:not([hidden]) {
+  padding: 8px 0 8px 12px; margin: 4px 0 8px; border-inline-start: 2px solid var(--pc-line);
+}
+.tc-direct .node { grid-template-columns: 18px minmax(0,1fr); gap: 6px; line-height: 1.55 }
 .tc-direct .node-rail { position: relative }
 .tc-direct .node:not(:last-child) .node-rail::after { content: ""; position: absolute;
-  inset: 19px auto -5px 50%; border-left: 1px solid var(--pc-line) }
+  inset: 18px auto -5px 50%; border-left: 1px solid var(--pc-line) }
 .tc-direct .node-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px }
-.tc-direct .node-main .node-title { color: var(--pc-muted); font: .91em ui-monospace,monospace; overflow-wrap: anywhere }
+.tc-direct .node-main .node-title { color: var(--pc-muted); font: 12.5px ui-monospace, SFMono-Regular, monospace; overflow-wrap: anywhere }
 .tc-direct .node-meta { margin-left: auto }
 .tc-direct .node-error { width: 100% }
 .tc-direct .node-output { width: 100%; margin-top: 4px }
-.tc-direct .node-output summary { cursor: pointer; color: var(--pc-muted); font-size: .88em }
+.tc-direct .node-output summary { cursor: pointer; color: var(--pc-muted); font-size: 12px }
 .tc-direct .node-output-pre {
-  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-bg);
-  border: 1px solid var(--pc-line); font: .86em/1.55 ui-monospace,monospace;
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-sidebar);
+  border: 1px solid var(--pc-line); font: 12px/1.55 ui-monospace, SFMono-Regular, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
 }
 .tc-direct .tc-draft.markdown-body > :first-child { margin-block-start: 0 }
@@ -201,190 +299,227 @@ export const personalStyles = `
 .tc-direct .tc-draft.markdown-body > :is(ul, ol):last-child > li:last-child > p:last-child::after,
 .tc-direct .tc-draft.markdown-body > pre:last-child code::after {
   content: ""; display: inline-block; vertical-align: -2px; margin-left: 3px;
-  width: 2px; height: 1em; border-radius: 1px; background: var(--pc-accent);
+  width: 2px; height: 1em; border-radius: 1px; background: var(--pc-ink);
 }
-.tc-direct .tc-progress ~ :is(.tc-draft,.tc-reply) {
-  border-top: 1px solid var(--pc-line); padding-top: 9px; margin-top: 9px;
-}
-.subject-direct .pc-prompts { margin-left: 44px; display: flex; flex-wrap: wrap; gap: 8px }
-.subject-direct .pc-prompts button { border: 1px solid var(--pc-line); border-radius: 99px; font-size: .93em }
-.subject-direct .pc-bottom { padding: 6px 0 clamp(8px,1.6vh,16px) }
+.tc-direct .tc-progress ~ :is(.tc-draft,.tc-reply) { padding-top: 2px }
+
+/* 底部输入卡片（对标 Codex 扁平无框工具栏 + 墨黑圆形主按钮） */
+.subject-direct .pc-bottom { padding: 4px 0 clamp(10px, 1.8vh, 18px) }
 .subject-direct .pc-compose {
-  padding: 12px 14px 10px; border: 1px solid var(--pc-line); border-radius: 18px;
-  box-shadow: 0 4px 20px #35438410; transition: border-color .15s ease, box-shadow .15s ease;
+  padding: 12px 14px 10px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line-strong); border-radius: 18px;
+  box-shadow: 0 2px 12px rgba(0,0,0,.04);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 .subject-direct .pc-compose:focus-within {
-  border-color: color-mix(in srgb,var(--pc-accent),var(--pc-bg) 42%);
-  box-shadow: 0 4px 22px #35438418;
+  border-color: light-dark(rgba(0,0,0,.24), rgba(255,255,255,.28));
+  box-shadow: 0 4px 18px rgba(0,0,0,.06);
 }
 .subject-direct textarea {
-  display: block; width: 100%; outline: none; resize: none; font-size: 1.03em; line-height: 1.55;
-  min-height: 28px; max-height: 168px; overflow-y: auto; padding: 2px 2px 0;
+  display: block; width: 100%; outline: none; resize: none;
+  font-size: 14.5px; line-height: 1.55; min-height: 26px; max-height: 180px;
+  overflow-y: auto; padding: 1px 2px 0; color: var(--pc-ink);
 }
+.subject-direct textarea::placeholder { color: var(--pc-subtle) }
 .subject-direct footer { display: flex; justify-content: space-between; align-items: center; gap: 8px }
-.subject-direct .pc-compose footer { position: relative; margin-top: 10px; justify-content: space-between; align-items: center; gap: 8px }
-.subject-direct .pc-compose-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 }
-.subject-direct .pc-compose-right { display: flex; align-items: center; gap: 6px; flex: none }
-.subject-direct .pc-directory {
-  display: inline-flex; align-items: center; gap: 5px; height: 32px; max-width: min(240px, 100%);
-  padding: 0 10px; border-radius: 99px; color: var(--pc-muted); font-size: .88em; min-width: 0;
+.subject-direct .pc-compose footer {
+  position: relative; margin-top: 10px; justify-content: space-between; align-items: center; gap: 8px;
 }
-.subject-direct .pc-directory:enabled:hover { color: inherit; background: var(--pc-faint) }
+.subject-direct .pc-compose-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 }
+.subject-direct .pc-compose-right { display: flex; align-items: center; gap: 6px; flex: none }
+.subject-direct .pc-add {
+  width: 30px; height: 30px; flex: none; padding: 0; border-radius: 8px; border: none;
+  color: var(--pc-muted); display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-add:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-directory {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; max-width: min(220px, 100%);
+  padding: 0 8px; border-radius: 8px; color: var(--pc-muted); font-size: 13px; min-width: 0;
+}
+.subject-direct .pc-directory:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct .pc-directory svg, .subject-direct .pc-access { flex: none }
 .subject-direct .pc-path {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
 }
 .subject-direct .pc-access {
-  padding: 1px 6px; border-radius: 99px; background: var(--pc-faint); font-size: .84em;
+  padding: 1px 6px; border-radius: 6px; background: var(--pc-faint); font-size: 11.5px; color: var(--pc-muted);
 }
 .subject-direct .pc-shell-note {
   display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-  background: var(--pc-faint); color: var(--pc-muted); font-size: .88em; line-height: 1.5;
+  background: var(--pc-sidebar); border: 1px solid var(--pc-line);
+  color: var(--pc-muted); font-size: 12.5px; line-height: 1.5;
 }
+
+/* 工作区弹窗 */
 .subject-direct dialog.pc-directories { width: min(468px,94%); overflow-wrap: anywhere }
 .subject-direct .pc-directory-title, .subject-direct .pc-current-path, .subject-direct .pc-grant {
   display: flex; align-items: center; gap: 10px;
 }
 .subject-direct .pc-directory-title { justify-content: space-between }
-.subject-direct .pc-directory-title button { font-size: 1.3em; line-height: 1 }
-.subject-direct .pc-current-path { margin-block: 14px; padding: 12px; border-radius: 10px; background: var(--pc-faint) }
+.subject-direct .pc-directory-title button { font-size: 1.3em; line-height: 1; color: var(--pc-muted) }
+.subject-direct .pc-current-path {
+  margin-block: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--pc-sidebar); border: 1px solid var(--pc-line);
+}
 .subject-direct .pc-current-path bdi, .subject-direct .pc-recent-dirs bdi { white-space: pre-wrap }
 .subject-direct .pc-current-path svg { flex: none }
-.subject-direct .pc-pick-directory { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; margin-bottom: 14px }
-.subject-direct .pc-directories form { grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end }
+.subject-direct .pc-pick-directory { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; margin-bottom: 12px }
+.subject-direct .pc-directories form { grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: end }
 .subject-direct .pc-directories input[type=text] { margin-top: 6px }
-.subject-direct .pc-grant input { width: 16px; height: 16px; margin: 0; accent-color: var(--pc-accent) }
-.subject-direct .pc-grant { padding-block: 6px }
-.subject-direct .pc-recent-dirs { display: grid; gap: 6px; margin-top: 14px; overflow-y: auto; max-height: 32vh }
-.subject-direct .pc-recent-dirs button { text-align: start; overflow-wrap: anywhere; padding-inline: 8px }
-.subject-direct .pc-recent-dirs small { display: block; margin-block-start: 4px }
+.subject-direct .pc-grant input { width: 16px; height: 16px; margin: 0; accent-color: var(--pc-ink) }
+.subject-direct .pc-grant { padding-block: 4px }
+.subject-direct .pc-recent-dirs { display: grid; gap: 4px; margin-top: 12px; overflow-y: auto; max-height: 32vh }
+.subject-direct .pc-recent-dirs button { text-align: start; overflow-wrap: anywhere; padding: 7px 10px; border-radius: 8px }
+.subject-direct .pc-recent-dirs small { display: block; margin-block-start: 2px }
 .subject-direct .pc-revoke { margin-top: 10px; color: var(--pc-muted) }
-.subject-direct .pc-add {
-  width: 34px; height: 34px; flex: none; padding: 0; border-radius: 50%;
-  border: 1px solid var(--pc-line); color: var(--pc-muted);
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.subject-direct .pc-add:enabled:hover { color: inherit; background: var(--pc-faint) }
+
+/* 附件预览条 */
 .subject-direct .pc-uploads { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px }
 .subject-direct .pc-upload {
-  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 12px;
-  background: var(--pc-faint); flex: none; max-width: min(100%,300px); font-size: .94em;
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 10px;
+  background: var(--pc-sidebar); border: 1px solid var(--pc-line); flex: none; max-width: min(100%,280px); font-size: 13px;
 }
 .subject-direct .pc-upload-info { min-width: 0; display: grid }
 .subject-direct .pc-upload bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.subject-direct .pc-upload progress { max-width: 100%; height: 8px }
-.subject-direct .pc-upload button { padding: 4px 7px; flex: none }
+.subject-direct .pc-upload progress { max-width: 100%; height: 6px }
+.subject-direct .pc-upload button { padding: 3px 6px; flex: none; color: var(--pc-muted) }
 .subject-direct .pc-upload .room-attachment-view { flex: none }
 .subject-direct .pc-mine .room-attachment-view { white-space: normal; margin-block: 3px }
-.subject-direct .pc-mine .room-attachment-view button { text-align: start; padding: 3px 0; color: var(--pc-accent) }
-.subject-direct .pc-model { position: relative; display: flex; justify-content: flex-end; flex: none; min-width: 0 }
+.subject-direct .pc-mine .room-attachment-view button { text-align: start; padding: 3px 0; color: var(--pc-link) }
+
+/* 模型选择菜单（独立宽弹层，彻底防止折行挤压） */
+.subject-direct .pc-model { position: relative; display: flex; align-items: center; flex: none }
 .subject-direct .pc-model-trigger {
-  position: relative; height: 32px; padding: 0 26px 0 10px; max-width: min(16rem, 100%);
-  font-size: .9em; border-radius: 99px; color: var(--pc-muted);
+  position: relative; height: 30px; padding: 0 22px 0 8px; max-width: 200px;
+  font-size: 13px; border-radius: 8px; color: var(--pc-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.subject-direct .pc-model-trigger:enabled:hover { color: inherit; background: var(--pc-faint) }
+.subject-direct .pc-model-trigger:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct .pc-model-trigger::after {
-  content: ""; position: absolute; right: 11px; top: calc(50% - 4.5px); width: 5.5px; height: 5.5px;
-  transform: rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; pointer-events: none;
+  content: ""; position: absolute; right: 8px; top: calc(50% - 4px); width: 5px; height: 5px;
+  transform: rotate(45deg); border: solid currentColor; border-width: 0 1.4px 1.4px 0; pointer-events: none;
 }
-.subject-direct .pc-model-trigger[aria-expanded=true] { background: var(--pc-faint) }
+.subject-direct .pc-model-trigger[aria-expanded=true] { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct .pc-model-trigger[aria-expanded=true]::after { transform: rotate(225deg); top: calc(50% - 1px) }
 .subject-direct .pc-model-menu {
-  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 2; width: min(100%,300px);
-  display: flex; flex-direction: column; max-height: min(350px, 100cqh - 135px);
-  padding: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 14px;
-  box-shadow: 0 8px 30px #1b234527; font-size: .95em;
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 20;
+  width: max-content; min-width: 224px; max-width: min(320px, 80vw);
+  display: flex; flex-direction: column; max-height: min(340px, 100cqh - 135px);
+  padding: 5px; background: var(--pc-bg); border: 1px solid var(--pc-line-strong);
+  border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.12); font-size: 13.5px;
 }
-.subject-direct .pc-model-list { overflow: auto; overscroll-behavior: contain; padding-bottom: 6px;
-  margin-bottom: 5px; border-bottom: 1px solid var(--pc-line) }
+.subject-direct .pc-model-list {
+  overflow: auto; overscroll-behavior: contain; padding-bottom: 4px;
+  margin-bottom: 4px; border-bottom: 1px solid var(--pc-line);
+}
 .subject-direct .pc-model-menu button, .subject-direct .pc-connect {
-  display: flex; align-items: center; gap: 9px; text-align: start; padding: 9px 12px;
+  display: flex; align-items: center; gap: 8px; text-align: start;
+  height: 34px; padding: 0 10px; border-radius: 8px; white-space: nowrap;
 }
-.subject-direct .pc-model-menu button { width: 100%; flex: none; outline-offset: -2px }
-.subject-direct .pc-model-menu button:disabled { color: var(--pc-muted) }
-.subject-direct .pc-model-menu button[aria-checked=true] { color: var(--pc-accent); background: var(--pc-faint) }
-.subject-direct .pc-model-menu bdi { flex: 1; overflow-wrap: anywhere }
-.subject-direct .pc-connect { background: var(--pc-faint); font-size: .94em }
+.subject-direct .pc-model-menu button { width: 100%; flex: none; outline-offset: -2px; color: var(--pc-ink) }
+.subject-direct .pc-model-menu button:disabled { color: var(--pc-subtle) }
+.subject-direct .pc-model-menu button[aria-checked=true] { background: var(--pc-faint); font-weight: 550 }
+.subject-direct .pc-model-menu bdi { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.subject-direct .pc-menu-icon, .subject-direct .pc-menu-check { flex: none; color: var(--pc-muted) }
+.subject-direct .pc-model-menu button[aria-checked=true] .pc-menu-check { color: var(--pc-ink) }
+.subject-direct .pc-model-settings { color: var(--pc-muted) }
+.subject-direct .pc-model-settings:enabled:hover { color: var(--pc-ink) }
+.subject-direct .pc-connect { background: var(--pc-faint); font-size: 13px; color: var(--pc-ink); height: 30px }
 .subject-direct .pc-config { display: flex; align-items: center; flex-wrap: wrap }
+
+/* 主操作图标按钮（Codex 墨黑圆形体系） */
 @keyframes pc-spin { to { transform: rotate(360deg) } }
 .subject-direct .pc-spin { animation: pc-spin .9s linear infinite }
 .subject-direct .pc-icon-btn {
-  width: 34px; height: 34px; padding: 0; border-radius: 50%; flex: none;
+  width: 30px; height: 30px; padding: 0; border-radius: 50%; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   transition: background-color .15s ease, color .15s ease, opacity .15s ease, transform .1s ease;
 }
-.subject-direct .pc-icon-btn:enabled:active { transform: scale(.94) }
-.subject-direct .pc-send { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white); flex: none; font-weight: 600 }
-.subject-direct .pc-send:enabled:hover { background: var(--pc-accent); filter: brightness(1.1) }
-.subject-direct .pc-send:disabled { opacity: .38 }
+.subject-direct .pc-icon-btn:enabled:active { transform: scale(.93) }
+.subject-direct .pc-send {
+  background: var(--pc-accent); color: var(--pc-on-accent); flex: none; font-weight: 550;
+}
+.subject-direct .pc-send:enabled:hover {
+  background: var(--pc-accent); color: var(--pc-on-accent); opacity: .86;
+}
+.subject-direct .pc-send:disabled {
+  background: light-dark(#e4e4e7, #323238);
+  color: light-dark(#ffffff, #71717a);
+  opacity: 1;
+}
 .subject-direct .pc-stop {
-  background: light-dark(#242840, #ececf6);
-  color: light-dark(#fff, #191b24);
+  background: var(--pc-accent); color: var(--pc-on-accent);
 }
 .subject-direct .pc-stop:enabled:hover {
-  background: light-dark(#151828, #ffffff);
-  color: light-dark(#fff, #12141c);
+  background: var(--pc-accent); color: var(--pc-on-accent); opacity: .82;
 }
-.subject-direct .pc-stop:disabled { opacity: .4 }
+.subject-direct .pc-stop:disabled {
+  background: light-dark(#e4e4e7, #323238);
+  color: light-dark(#ffffff, #71717a);
+}
 .subject-direct .pc-queue-add {
-  background: var(--pc-faint); border: 1px solid var(--pc-line); color: var(--pc-accent);
+  background: var(--pc-bg); border: 1px solid var(--pc-line-strong); color: var(--pc-ink);
 }
 .subject-direct .pc-queue-add:enabled:hover {
-  background: var(--pc-accent); border-color: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight, white);
+  background: var(--pc-accent); border-color: var(--pc-accent); color: var(--pc-on-accent);
 }
 .subject-direct .pc-queue-add:disabled { opacity: .4 }
+
+/* 待发队列条 */
 .subject-direct .pc-queue {
-  margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--pc-line);
-  border-radius: 14px; background: var(--pc-faint);
+  margin: 0 0 8px; padding: 9px 12px; border: 1px solid var(--pc-line-strong);
+  border-radius: 12px; background: var(--pc-sidebar);
 }
 .subject-direct .pc-queue-head {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
 .subject-direct .pc-queue-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap }
-.subject-direct .pc-queue-title strong { font-size: .95em }
+.subject-direct .pc-queue-title strong { font-size: 13px }
 .subject-direct .pc-queue-head-actions { display: flex; gap: 4px; align-items: center }
-.subject-direct .pc-queue-link { padding: 3px 8px; font-size: .88em; color: var(--pc-accent) }
-.subject-direct .pc-queue-error { margin-top: 6px; font-size: .9em; color: var(--color-danger, #c43d3d) }
+.subject-direct .pc-queue-link { padding: 2px 7px; font-size: 12.5px; color: var(--pc-muted) }
+.subject-direct .pc-queue-link:enabled:hover { color: var(--pc-ink) }
+.subject-direct .pc-queue-error { margin-top: 6px; font-size: 12.5px; color: var(--color-danger, #dc2626) }
 .subject-direct .pc-queue-error button { margin-inline-start: 6px; padding: 2px 6px; text-decoration: underline }
 .subject-direct .pc-queue-list {
-  list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px;
-  max-height: 180px; overflow: auto;
+  list-style: none; margin: 7px 0 0; padding: 0; display: grid; gap: 5px;
+  max-height: 170px; overflow: auto;
 }
 .subject-direct .pc-queue-item {
-  display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
-  border-radius: 10px; background: var(--pc-bg); border: 1px solid var(--pc-line);
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px 9px;
+  border-radius: 8px; background: var(--pc-bg); border: 1px solid var(--pc-line);
 }
 .subject-direct .pc-queue-item.is-editing { flex-direction: column; align-items: stretch }
 .subject-direct .pc-queue-index {
-  flex: none; min-width: 20px; height: 20px; border-radius: 99px; background: var(--pc-faint);
-  color: var(--pc-muted); font-size: .82em; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; min-width: 18px; height: 18px; border-radius: 99px; background: var(--pc-faint);
+  color: var(--pc-muted); font-size: 11.5px; display: inline-flex; align-items: center; justify-content: center;
   margin-top: 2px;
 }
-.subject-direct .pc-queue-body { flex: 1; min-width: 0 }
+.subject-direct .pc-queue-body { flex: 1; min-width: 0; font-size: 13.5px }
 .subject-direct .pc-queue-text {
   white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box;
   -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .subject-direct .pc-queue-att { display: block; margin-top: 2px }
-.subject-direct .pc-queue-actions { display: flex; gap: 4px; flex: none; align-items: center; margin-inline-start: auto }
-.subject-direct .pc-queue-actions button { padding: 3px 8px; font-size: .88em; color: var(--pc-muted) }
-.subject-direct .pc-queue-actions button:enabled:hover { color: inherit }
-.subject-direct .pc-queue-actions .pc-queue-save { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight, white) }
-.subject-direct .pc-queue-actions .pc-queue-save:enabled:hover { color: var(--ghrah-ui-color-on-highlight, white); filter: brightness(1.1) }
+.subject-direct .pc-queue-actions { display: flex; gap: 2px; flex: none; align-items: center; margin-inline-start: auto }
+.subject-direct .pc-queue-actions button { padding: 3px 7px; font-size: 12.5px; color: var(--pc-muted) }
+.subject-direct .pc-queue-actions button:enabled:hover { color: var(--pc-ink) }
+.subject-direct .pc-queue-actions .pc-queue-save { background: var(--pc-accent); color: var(--pc-on-accent) }
+.subject-direct .pc-queue-actions .pc-queue-save:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .88 }
 .subject-direct .pc-queue-edit {
-  width: 100%; padding: 6px 8px; border: 1px solid var(--pc-line); border-radius: 8px;
-  background: var(--pc-faint); font-size: .96em;
+  width: 100%; padding: 6px 8px; border: 1px solid var(--pc-line-strong); border-radius: 8px;
+  background: var(--pc-bg); font-size: 13.5px;
 }
-.subject-direct .pc-queue-edit:focus { border-color: var(--pc-accent) }
+.subject-direct .pc-queue-edit:focus { border-color: var(--pc-ink) }
 .subject-direct .pc-queue-edit-files { display: flex; flex-wrap: wrap; gap: 6px }
 .subject-direct .pc-queue-file-chip {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px;
-  background: var(--pc-faint); font-size: .86em;
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px;
+  background: var(--pc-faint); font-size: 12px;
 }
 .subject-direct .pc-queue-file-chip button { padding: 0 4px }
-.subject-direct .pc-bottom > [role] { margin: 0 0 8px; color: var(--pc-muted) }
+.subject-direct .pc-bottom > [role] { margin: 0 0 8px; font-size: 13px; color: var(--pc-muted) }
 .subject-direct .pc-bottom > [role] button { text-decoration: underline }
+
+/* 响应式适配 */
 @container (min-width: 520px) {
   .subject-direct .pc-skills li { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 18px; align-items: center }
   .subject-direct .pc-skills li .pc-skill-heading { justify-content: start; flex-wrap: wrap; gap: 6px 12px }
@@ -393,23 +528,23 @@ export const personalStyles = `
 }
 @container (max-width: 650px) {
   .subject-direct aside, .subject-direct .pc-main { grid-column: 1/-1 }
-  .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px; gap: 4px; align-items: center; align-self: start; height: 54px }
-  .subject-direct .pc-main { grid-row: 1; margin-top: 54px }
-  .subject-direct aside select { max-width: 92px; padding: 6px; align-self: center; flex: none }
-  .subject-direct aside small { display: none }
-  .subject-direct nav { display: flex; min-width: 0 }
-  .subject-direct nav button { max-width: 150px; flex: none; margin: 0 }
-  .subject-direct aside > button { flex: none; padding: 6px }
-  .subject-direct header { padding: 8px 14px }
+  .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px 8px; gap: 4px; align-items: center; align-self: start; height: 48px }
+  .subject-direct .pc-main { grid-row: 1; margin-top: 48px }
+  .subject-direct .pc-aside-actions, .subject-direct .pc-aside-foot { flex-direction: row; margin: 0; padding: 0; border: none }
+  .subject-direct .pc-aside-section, .subject-direct aside small { display: none }
+  .subject-direct .pc-nav-item { width: auto; padding: 0 8px }
+  .subject-direct .pc-skills { width: auto }
+  .subject-direct nav { display: flex; min-width: 0; padding: 0 }
+  .subject-direct nav button { max-width: 140px; flex: none; margin: 0 }
+  .subject-direct header { padding: 0 14px }
   .subject-direct .pc-directories { padding: 15px }
 }
 @container (max-width: 450px) {
-  .subject-direct header { gap: 5px }
-  .subject-direct header > .pc-place { max-width: 22% }
+  .subject-direct header { gap: 6px }
+  .subject-direct header > .pc-place { max-width: 24% }
   .subject-direct .pc-skills dialog { padding: 16px }
   .subject-direct .pc-compose { padding: 10px }
   .subject-direct .pc-compose footer { gap: 6px }
-  .subject-direct .pc-model { position: static }
   .subject-direct .pc-directory { padding-inline: 6px }
 }
 `;

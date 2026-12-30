@@ -4,7 +4,7 @@
 import { defineComponent, h, nextTick, ref, watch, type PropType } from "vue";
 
 function settingsIcon() {
-  return h("svg", { viewBox: "0 0 20 20", width: 16, height: 16, fill: "none", stroke: "currentColor",
+  return h("svg", { class: "pc-menu-icon", viewBox: "0 0 20 20", width: 15, height: 15, fill: "none", stroke: "currentColor",
     "stroke-width": 1.6, "stroke-linecap": "round", "aria-hidden": "true" }, [
     h("path", { d: "M2 6h3m5 0h8M2 14h8m5 0h3" }),
     h("circle", { cx: 7.5, cy: 6, r: 2.3 }), h("circle", { cx: 12.5, cy: 14, r: 2.3 }),
@@ -105,11 +105,11 @@ export const PersonalModelMenu = defineComponent({
               if (name !== model) emit("choose", name);
             },
           }, [h("bdi", name), model === name && h("svg", {
-            viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", stroke: "currentColor",
-            "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+            class: "pc-menu-check", viewBox: "0 0 16 16", width: 15, height: 15, fill: "none", stroke: "currentColor",
+            "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
           }, h("path", { d: "m3 8 3 3 7-7" }))]))),
-          h("button", { type: "button", role: "menuitem", tabindex: -1, onClick: configure },
-            [settingsIcon(), "模型设置"]),
+          h("button", { type: "button", class: "pc-model-settings", role: "menuitem", tabindex: -1, onClick: configure },
+            [settingsIcon(), h("span", "模型设置")]),
         ]),
       ]);
     };
