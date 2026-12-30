@@ -56,6 +56,21 @@ class PersonalChatForkOutputDTO(CommandResult):
 
 
 @dataclass(frozen=True, slots=True)
+class PersonalChatDeleteInputDTO:
+    chat_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeletedChat:
+    chat_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatDeleteOutputDTO(CommandResult):
+    value: DeletedChat
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalChatSkillsInputDTO:
     """准备默认助手的技能设置，不接受外部地址。"""
 

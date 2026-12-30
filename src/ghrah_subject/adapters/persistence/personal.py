@@ -274,6 +274,16 @@ class PersonalStore:
         raise SubjectError("ROOM_READ_ONLY", "私聊成员或归属已变化，请先核对")
 
 
+    def delete_chat(self, chat_id: str) -> bool:
+        """原子移除私聊记录与发送索引，不影响房间和链上历史外键。"""
+        with transaction(self.db):
+            self.db.execute("DELETE FROM personal_sends WHERE chat_id=?", (chat_id,))
+            deleted = self.db.execute(
+                "DELETE FROM personal_chats WHERE chat_id=?", (chat_id,)
+            ).rowcount
+            return deleted > 0
+
+
 def _fingerprint(req: PersonalChatSendInputDTO) -> str:
     parts = [req.chat_id, req.mode, req.endpoint, req.text]
     if req.expected_endpoint is not None:

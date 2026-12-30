@@ -106,7 +106,8 @@
         "personal_chat_draft",
         "personal_chat_skills",
         "personal_chat_skill_set",
-        "personal_chat_fork"
+        "personal_chat_fork",
+        "personal_chat_delete"
       ]
     },
     "lifecycle": {

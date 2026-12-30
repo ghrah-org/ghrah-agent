@@ -3,7 +3,7 @@
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, watch, type PropType } from "vue";
-import { managementApi } from "./api.ts";
+import { managementApi, room } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
 import { avatar, greeting } from "./personal-art.ts";
 import { accepted, chatList, draftEndpoint, forkedChat, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
@@ -26,6 +26,10 @@ import { attachmentErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
 import { PersonalSkillsPage, skillsNavIcon } from "./personal-skills.ts";
 import { PersonalOptions } from "./personal-options.ts";
+import { PersonalSplitPane } from "./personal-split-pane.ts";
+import { usePersonalVoice } from "./personal-voice.ts";
+import { decodeTranscript } from "./room/project-room.ts";
+import { readTurnDetail } from "./room/room-turn-detail.ts";
 import {
   EMPTY_QUEUE, armNextDelivery, clearQueuedRequests, enqueueItem, evaluateQueueAutoDispatch,
   pauseQueue, popQueuedItem, queuePauseLabels, removeQueuedItem, restoreFailedHead,
@@ -154,11 +158,38 @@ function chevronIcon(open: boolean) {
   ]);
 }
 
-const PINNED_STORAGE_KEY = "ghrah.personal.pinned.v1";
+function archiveBoxIcon(restore = false) {
+  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("rect", { x: 3.5, y: 4, width: 17, height: 16, rx: 2.5 }),
+    h("path", { d: "M3.5 9h17" }),
+    restore
+      ? h("path", { d: "M12 17v-5m-2.5 2.5L12 12l2.5 2.5" })
+      : h("path", { d: "M12 12v5m-2.5-2.5L12 17l2.5-2.5" }),
+  ]);
+}
 
-function readPinnedIds(host: ObserverHost): string[] {
+function moreVertIcon() {
+  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "currentColor", "aria-hidden": "true" }, [
+    h("circle", { cx: 12, cy: 5.5, r: 1.65 }),
+    h("circle", { cx: 12, cy: 12, r: 1.65 }),
+    h("circle", { cx: 12, cy: 18.5, r: 1.65 }),
+  ]);
+}
+
+function submenuArrowIcon() {
+  return h("svg", { width: 12, height: 12, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "m9 6 6 6-6 6" }),
+  ]);
+}
+
+const PINNED_STORAGE_KEY = "ghrah.personal.pinned.v1";
+const UNREAD_STORAGE_KEY = "ghrah.personal.unread.v1";
+
+function readIdList(host: ObserverHost, baseKey: string): string[] {
   try {
-    const raw = localStorage.getItem(scopedStorageKey(PINNED_STORAGE_KEY, userScopeId(host)));
+    const raw = localStorage.getItem(scopedStorageKey(baseKey, userScopeId(host)));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && !!id) : [];
@@ -167,10 +198,26 @@ function readPinnedIds(host: ObserverHost): string[] {
   }
 }
 
-function writePinnedIds(host: ObserverHost, ids: readonly string[]) {
+function writeIdList(host: ObserverHost, baseKey: string, ids: readonly string[]) {
   try {
-    localStorage.setItem(scopedStorageKey(PINNED_STORAGE_KEY, userScopeId(host)), JSON.stringify(ids));
+    localStorage.setItem(scopedStorageKey(baseKey, userScopeId(host)), JSON.stringify(ids));
   } catch { /* 禁用存储时保留本次会话状态。 */ }
+}
+
+function readPinnedIds(host: ObserverHost): string[] {
+  return readIdList(host, PINNED_STORAGE_KEY);
+}
+
+function writePinnedIds(host: ObserverHost, ids: readonly string[]) {
+  writeIdList(host, PINNED_STORAGE_KEY, ids);
+}
+
+function readUnreadIds(host: ObserverHost): string[] {
+  return readIdList(host, UNREAD_STORAGE_KEY);
+}
+
+function writeUnreadIds(host: ObserverHost, ids: readonly string[]) {
+  writeIdList(host, UNREAD_STORAGE_KEY, ids);
 }
 
 export function formatRelativeAge(iso: string | null | undefined, nowMs: number): string {
@@ -226,10 +273,25 @@ export const PersonalChat = defineComponent({
     const skillsEnabled = ref(false);
     const activeView = ref<"chat" | "skills">("chat");
     const pinnedIds = shallowRef<readonly string[]>(readPinnedIds(host));
+    const unreadIds = shallowRef<readonly string[]>(readUnreadIds(host));
     const runningExpanded = ref(true);
     const idleExpanded = ref(true);
     const completedIds = shallowRef<ReadonlySet<string>>(new Set());
     const relNow = ref(Date.now());
+    const rowMenu = shallowRef<{ chat: Chat; x: number; y: number } | null>(null);
+    const openSubmenu = ref<"copy" | "fork" | "split" | null>(null);
+    const renamingChatId = ref<string | null>(null);
+    const renamingTitle = ref("");
+    const renamingBusy = ref(false);
+    const renameInput = ref<HTMLInputElement>();
+    const splitChat = shallowRef<Chat | null>(null);
+    const deletingChat = shallowRef<Chat | null>(null);
+    const deleteDialog = ref<HTMLDialogElement>();
+    const deletingBusy = ref(false);
+    const deleteError = ref("");
+    const rowActionBusyId = ref<string | null>(null);
+    const sidebarToast = ref("");
+    let toastTimer: number | undefined;
     const forkEnabled = ref(false);
     const forking = ref(false);
     const forkError = ref("");
@@ -268,6 +330,298 @@ export const PersonalChat = defineComponent({
         : [chatId, ...pinnedIds.value];
       pinnedIds.value = next;
       writePinnedIds(host, next);
+    }
+
+    function setUnread(chatId: string, unread: boolean) {
+      const has = unreadIds.value.includes(chatId);
+      if (unread === has) return;
+      const next = unread ? [chatId, ...unreadIds.value] : unreadIds.value.filter(id => id !== chatId);
+      unreadIds.value = next;
+      writeUnreadIds(host, next);
+    }
+
+    function showToast(msg: string) {
+      sidebarToast.value = msg;
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => { sidebarToast.value = ""; }, 2200);
+    }
+
+    function closeRowMenu() {
+      rowMenu.value = null;
+      openSubmenu.value = null;
+    }
+
+    function openRowMenuAt(chat: Chat, x: number, y: number) {
+      const menuW = 216;
+      const menuH = 312;
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+      rowMenu.value = {
+        chat,
+        x: Math.max(8, Math.min(x, vw - menuW - 8)),
+        y: Math.max(8, Math.min(y, vh - menuH - 8)),
+      };
+      openSubmenu.value = null;
+    }
+
+    function openRowMenuFromButton(chat: Chat, e: MouseEvent) {
+      e.stopPropagation();
+      if (rowMenu.value?.chat.chat_id === chat.chat_id) {
+        closeRowMenu();
+        return;
+      }
+      const btn = e.currentTarget as HTMLElement | null;
+      const btnRect = btn?.getBoundingClientRect();
+      const rowRect = btn?.closest(".pc-chat-row")?.getBoundingClientRect();
+      const anchor = btnRect && btnRect.width > 0 ? btnRect : rowRect;
+      if (anchor && anchor.width > 0) {
+        openRowMenuAt(chat, Math.max(12, anchor.right - 204), anchor.bottom + 4);
+      } else {
+        openRowMenuAt(chat, e.clientX, e.clientY);
+      }
+    }
+
+    watch(rowMenu, (menu, _, cleanup) => {
+      if (!menu) return;
+      const onDown = (e: Event) => {
+        const target = e.target;
+        if (target instanceof Element && !target.closest(".pc-row-menu") && !target.closest(".pc-row-more-btn")) {
+          closeRowMenu();
+        }
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") { e.preventDefault(); closeRowMenu(); }
+      };
+      document.addEventListener("pointerdown", onDown, true);
+      document.addEventListener("keydown", onKey, true);
+      cleanup(() => {
+        document.removeEventListener("pointerdown", onDown, true);
+        document.removeEventListener("keydown", onKey, true);
+      });
+    });
+
+    function startInlineRename(chat: Chat) {
+      closeRowMenu();
+      if (chat.archived || renamingBusy.value) return;
+      renamingChatId.value = chat.chat_id;
+      renamingTitle.value = chat.title;
+      void nextTick(() => {
+        renameInput.value?.focus();
+        renameInput.value?.select();
+      });
+    }
+
+    function cancelInlineRename() {
+      renamingChatId.value = null;
+      renamingTitle.value = "";
+    }
+
+    async function commitInlineRename(chat: Chat) {
+      if (renamingBusy.value || renamingChatId.value !== chat.chat_id) return;
+      const nextName = renamingTitle.value.trim();
+      const byteLen = new TextEncoder().encode(nextName).length;
+      if (!nextName || nextName === chat.title || byteLen > 160) {
+        cancelInlineRename();
+        if (byteLen > 160) showToast("对话名称不能超过 160 字节");
+        return;
+      }
+      renamingBusy.value = true;
+      try {
+        let revision = chat.revision;
+        if (revision === null) {
+          const latest = await api.room(chat.project_id, chat.room_id, signal);
+          revision = latest.revision;
+        }
+        const updated = room(await api.call("room-update", {
+          project_id: chat.project_id,
+          room_id: chat.room_id,
+          expected_revision: revision,
+          name: nextName,
+        }, signal));
+        if (signal.aborted) return;
+        const patched: Chat = { ...chat, title: updated.name, revision: updated.revision, archived: updated.archived };
+        list.value = list.value.map(item => item.chat_id === chat.chat_id ? patched : item);
+        if (current.value?.chat_id === chat.chat_id) current.value = patched;
+        if (splitChat.value?.chat_id === chat.chat_id) splitChat.value = patched;
+        showToast("已重命名");
+      } catch {
+        if (!signal.aborted) showToast("重命名失败，请稍后重试");
+      } finally {
+        renamingBusy.value = false;
+        cancelInlineRename();
+      }
+    }
+
+    async function toggleArchiveChat(chat: Chat) {
+      closeRowMenu();
+      if (rowActionBusyId.value || busy.value) return;
+      if (!chat.archived && isChatRunning(chat)) {
+        showToast("对话仍在运行中，请先停止后再归档");
+        return;
+      }
+      rowActionBusyId.value = chat.chat_id;
+      try {
+        let revision = chat.revision;
+        if (revision === null) {
+          const latest = await api.room(chat.project_id, chat.room_id, signal);
+          revision = latest.revision;
+        }
+        const action = chat.archived ? "room-restore" : "room-archive";
+        const updated = room(await api.call(action, {
+          project_id: chat.project_id,
+          room_id: chat.room_id,
+          expected_revision: revision,
+        }, signal));
+        if (signal.aborted) return;
+        const patched: Chat = { ...chat, title: updated.name, revision: updated.revision, archived: updated.archived };
+        if (patched.archived && queueOf(patched.chat_id).items.length) {
+          setQueue(patched.chat_id, pauseQueue(queueOf(patched.chat_id), "switched"));
+          if (current.value?.chat_id === patched.chat_id) cancelEditQueued();
+        }
+        if (current.value?.chat_id === patched.chat_id) {
+          current.value = patched;
+          void history.read();
+        }
+        if (splitChat.value?.chat_id === patched.chat_id) splitChat.value = patched;
+        if (archived.value !== patched.archived) {
+          list.value = list.value.filter(item => item.chat_id !== patched.chat_id);
+        } else {
+          list.value = list.value.map(item => item.chat_id === patched.chat_id ? patched : item);
+        }
+        showToast(patched.archived ? "已归档" : "已恢复对话");
+      } catch {
+        if (!signal.aborted) showToast("操作失败，请刷新后重试");
+      } finally {
+        rowActionBusyId.value = null;
+      }
+    }
+
+    function requestDeleteChat(chat: Chat) {
+      closeRowMenu();
+      if (!chat.archived && isChatRunning(chat)) {
+        showToast("对话仍在运行中，请先停止后再删除");
+        return;
+      }
+      deletingChat.value = chat;
+      deleteError.value = "";
+      void nextTick(() => deleteDialog.value?.showModal());
+    }
+
+    async function confirmDeleteChat() {
+      const targetChat = deletingChat.value;
+      if (!targetChat || deletingBusy.value) return;
+      deletingBusy.value = true;
+      deleteError.value = "";
+      try {
+        await api.call("personal-chat-delete", { chat_id: targetChat.chat_id }, signal);
+        if (signal.aborted) return;
+        deleteDialog.value?.close();
+        deletingChat.value = null;
+        list.value = list.value.filter(item => item.chat_id !== targetChat.chat_id);
+        if (pinnedIds.value.includes(targetChat.chat_id)) togglePin(targetChat.chat_id);
+        setUnread(targetChat.chat_id, false);
+        setQueue(targetChat.chat_id, EMPTY_QUEUE);
+        if (splitChat.value?.chat_id === targetChat.chat_id) splitChat.value = null;
+        if (current.value?.chat_id === targetChat.chat_id) select(null);
+        showToast("已删除对话");
+      } catch (error) {
+        if (!signal.aborted) {
+          deleteError.value = object(error) && error.code === "CHAT_BUSY"
+            ? "对话仍在运行，请先停止后再删除。"
+            : "删除失败，请稍后重试。";
+        }
+      } finally {
+        if (!signal.aborted) deletingBusy.value = false;
+      }
+    }
+
+    async function loadLatestTurnsForChat(chat: Chat): Promise<readonly TurnData[]> {
+      if (current.value?.chat_id === chat.chat_id && (turns.value.length || history.inheritedTurns.value.length)) {
+        return turns.value.length ? turns.value : history.inheritedTurns.value;
+      }
+      const scope = { projectId: chat.project_id, roomId: chat.room_id };
+      const page = decodeTranscript(await host.request("/api/project-room/transcript", "POST", {
+        body: { project_id: chat.project_id, room_id: chat.room_id, before: null }, signal,
+      }), scope);
+      const own = await Promise.all(page.turns.map(row => row.detail_pending ? readTurnDetail(host, scope, row, signal) : row));
+      if (own.length || !chat.forked || !chat.agent_id || !chat.branch_id) return own;
+      const inherited = await api.call("project-agent-branch-transcript", {
+        project_id: chat.project_id,
+        agent_id: chat.agent_id,
+        branch_id: chat.branch_id,
+      }, signal);
+      if (object(inherited) && Array.isArray(inherited.turns)) {
+        return inherited.turns.filter((row): row is TurnData => object(row) && typeof row.delivery_id === "string");
+      }
+      return own;
+    }
+
+    async function copyChatField(chat: Chat, kind: "title" | "reply" | "id") {
+      closeRowMenu();
+      try {
+        let value = kind === "title" ? chat.title : kind === "id" ? chat.chat_id : "";
+        if (kind === "reply") {
+          const rows = await loadLatestTurnsForChat(chat);
+          const latest = [...rows].reverse().find(r => !!r.reply?.text?.trim());
+          if (!latest?.reply?.text) {
+            showToast("该对话暂无可复制的回复");
+            return;
+          }
+          value = latest.reply.text;
+        }
+        await navigator.clipboard.writeText(value);
+        showToast(kind === "title" ? "已复制标题" : kind === "reply" ? "已复制最新回复" : "已复制对话 ID");
+      } catch {
+        showToast("复制失败，请检查剪贴板权限");
+      }
+    }
+
+    async function forkChatFromSidebar(chat: Chat, openInSplit = false) {
+      closeRowMenu();
+      if (!forkEnabled.value || chat.archived || forking.value || busy.value) return;
+      forking.value = true;
+      try {
+        const rows = await loadLatestTurnsForChat(chat);
+        const settled = [...rows].reverse().find(
+          r => !!r.turn_id && ["completed", "failed", "interrupted"].includes(r.state),
+        );
+        if (!settled?.turn_id) {
+          showToast("暂无已结算回复可分叉");
+          return;
+        }
+        const created = forkedChat(await api.call("personal-chat-fork", {
+          chat_id: chat.chat_id,
+          turn_id: settled.turn_id,
+          new_chat_id: newId(),
+        }, signal));
+        if (signal.aborted) return;
+        if (archived.value) showList(false);
+        list.value = [created, ...list.value.filter(c => c.chat_id !== created.chat_id)];
+        if (openInSplit) {
+          activeView.value = "chat";
+          splitChat.value = created;
+          showToast("已在右侧分屏打开分叉对话");
+        } else {
+          select(created);
+          showToast("已创建分叉对话");
+        }
+      } catch {
+        if (!signal.aborted) showToast("分叉失败，请稍后重试");
+      } finally {
+        if (!signal.aborted) forking.value = false;
+      }
+    }
+
+    function openInSplitPane(chat: Chat) {
+      closeRowMenu();
+      activeView.value = "chat";
+      splitChat.value = chat;
+    }
+
+    function promoteSplitToMain(chat: Chat) {
+      const prev = current.value;
+      splitChat.value = prev && prev.chat_id !== chat.chat_id ? prev : null;
+      select(chat);
     }
 
     function markCompleted(chatId: string, done: boolean) {
@@ -374,7 +728,13 @@ export const PersonalChat = defineComponent({
       window.clearTimeout(copyTimer);
       copyTimer = window.setTimeout(() => { copied.value = copyFailed.value = ""; }, 2000);
     }
-    onUnmounted(() => { window.clearTimeout(copyTimer); window.clearInterval(relTimer); });
+    onUnmounted(() => { window.clearTimeout(copyTimer); window.clearInterval(relTimer); window.clearTimeout(toastTimer); });
+    const voice = usePersonalVoice({
+      host,
+      getText: () => text.value,
+      setText: next => edit(next),
+      disabled: computed(() => busy.value || configuring.value || !!current.value?.archived || history.readOnly.value),
+    });
     const attachments = usePersonalAttachments(host, current, busy, () => edit(text.value));
     const folders = usePersonalDirectories(host, current, waiting, () => {
       edit(text.value);
@@ -504,6 +864,9 @@ export const PersonalChat = defineComponent({
 
     function select(chat: Chat | null, sending = false) {
       activeView.value = "chat";
+      closeRowMenu();
+      if (voice.listening.value) voice.stop();
+      if (chat) setUnread(chat.chat_id, false);
       const previousChatId = current.value?.chat_id;
       if (!sending && previousChatId && previousChatId !== chat?.chat_id) {
         const previousQueue = queueOf(previousChatId);
@@ -575,6 +938,7 @@ export const PersonalChat = defineComponent({
 
     function enqueue() {
       const chat = current.value;
+      if (voice.listening.value) voice.stop();
       if (!chat || !canQueue()) return;
       const readyFiles = attachments.ready.value;
       setQueue(chat.chat_id, enqueueItem(
@@ -755,6 +1119,7 @@ export const PersonalChat = defineComponent({
     }
 
     async function send(confirm = false) {
+      if (voice.listening.value) voice.stop();
       const model = endpoint.value;
       if (!canSend(model) || (problem.value === "START_REQUIRED" && !confirm)) return;
       if (current.value) desktop.followupRounds.delete(current.value.chat_id);
@@ -923,13 +1288,34 @@ export const PersonalChat = defineComponent({
       { flush: "post" },
     );
 
+    function onGlobalKeydown(e: KeyboardEvent) {
+      if (e.isComposing || !e.altKey || !e.metaKey) return;
+      const activeChat = current.value;
+      if (!activeChat) return;
+      if (e.code === "KeyP") {
+        e.preventDefault();
+        togglePin(activeChat.chat_id);
+        showToast(pinnedIds.value.includes(activeChat.chat_id) ? "已固定当前对话" : "已取消固定");
+      } else if (e.code === "KeyA") {
+        e.preventDefault();
+        void toggleArchiveChat(activeChat);
+      }
+    }
+
     onMounted(() => {
       select(null);
       void loadList();
       void refreshModels();
       relTimer = window.setInterval(() => { relNow.value = Date.now(); }, 60_000);
+      window.addEventListener("keydown", onGlobalKeydown);
     });
-    onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
+    onUnmounted(() => {
+      life.abort();
+      catalog?.abort();
+      directory?.abort();
+      selection?.abort();
+      window.removeEventListener("keydown", onGlobalKeydown);
+    });
 
     function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
     function message(value: string | ReturnType<typeof attachments.message>, mine = false) {
@@ -961,15 +1347,48 @@ export const PersonalChat = defineComponent({
         : editingQueueId.value ? "正在修改排队消息，暂不自动发送"
         : "当前回复完成后自动发送";
       const pinnedSet = new Set(pinnedIds.value);
+      const unreadSet = new Set(unreadIds.value);
       const pinnedItems = archived.value ? [] : list.value.filter(c => pinnedSet.has(c.chat_id));
       const runningItems = archived.value ? [] : list.value.filter(c => !pinnedSet.has(c.chat_id) && isChatRunning(c));
       const idleItems = archived.value ? list.value : list.value.filter(c => !pinnedSet.has(c.chat_id) && !isChatRunning(c));
-      const renderChatRow = (c: Chat, pinned: boolean) => {
+      const activeMenu = rowMenu.value;
+      const renderChatRow = (c: Chat) => {
         const running = !archived.value && isChatRunning(c);
         const done = !archived.value && !running && completedIds.value.has(c.chat_id);
+        const unread = !archived.value && unreadSet.has(c.chat_id);
         const isCurrent = activeView.value === "chat" && chat?.chat_id === c.chat_id;
+        const isMenuOpen = activeMenu?.chat.chat_id === c.chat_id;
+        const isRenaming = renamingChatId.value === c.chat_id;
         const age = formatRelativeAge(c.updated_at, relNow.value);
-        return h("div", { key: c.chat_id, class: ["pc-chat-row", isCurrent && "is-current"] }, [
+        if (isRenaming) {
+          return h("div", { key: c.chat_id, class: ["pc-chat-row is-renaming", isCurrent && "is-current"] }, [
+            h("input", {
+              ref: renameInput,
+              class: "pc-chat-rename-input",
+              type: "text",
+              "aria-label": "重命名对话",
+              value: renamingTitle.value,
+              disabled: renamingBusy.value,
+              onInput: (e: Event) => { renamingTitle.value = (e.target as HTMLInputElement).value; },
+              onBlur: () => void commitInlineRename(c),
+              onKeydown: (e: KeyboardEvent) => {
+                if (e.key === "Escape") { e.preventDefault(); cancelInlineRename(); }
+                else if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  void commitInlineRename(c);
+                }
+              },
+            }),
+          ]);
+        }
+        return h("div", {
+          key: c.chat_id,
+          class: ["pc-chat-row", isCurrent && "is-current", isMenuOpen && "is-menu-open", unread && "is-unread"],
+          onContextmenu: (e: MouseEvent) => {
+            e.preventDefault();
+            openRowMenuAt(c, e.clientX, e.clientY);
+          },
+        }, [
           h("button", {
             type: "button",
             class: "pc-chat-main",
@@ -980,23 +1399,156 @@ export const PersonalChat = defineComponent({
           }, [
             running ? h("span", { class: "pc-chat-status pc-chat-running", title: "运行中", "aria-label": "运行中" }, runningHalfIcon())
               : done ? h("span", { class: "pc-chat-status pc-chat-done", title: "已完成", "aria-label": "已完成" }, doneSmallIcon())
+              : unread ? h("span", { class: "pc-chat-unread-dot", title: "未读", "aria-label": "未读" })
               : null,
             h("span", { class: "pc-chat-title" }, c.title),
             age && h("span", { class: "pc-chat-age" }, age),
           ]),
-          !archived.value && h("button", {
-            type: "button",
-            class: ["pc-chat-pin", pinned && "is-pinned"],
-            title: pinned ? "取消固定" : "固定对话",
-            "aria-label": pinned ? `取消固定 ${c.title}` : `固定 ${c.title}`,
-            onClick: (e: MouseEvent) => { e.stopPropagation(); togglePin(c.chat_id); },
-          }, pinIcon(pinned)),
+          h("div", { class: "pc-row-actions" }, [
+            h("button", {
+              type: "button",
+              class: "pc-row-action",
+              disabled: busy.value || rowActionBusyId.value === c.chat_id || (!c.archived && running),
+              title: c.archived ? "恢复对话" : "归档对话 (⌥⌘A)",
+              "aria-label": c.archived ? `恢复 ${c.title}` : `归档 ${c.title}`,
+              onClick: (e: MouseEvent) => { e.stopPropagation(); void toggleArchiveChat(c); },
+            }, archiveBoxIcon(c.archived)),
+            h("button", {
+              type: "button",
+              class: "pc-row-action pc-row-more-btn",
+              disabled: busy.value,
+              title: "更多操作",
+              "aria-label": `更多操作 ${c.title}`,
+              "aria-haspopup": "menu",
+              "aria-expanded": isMenuOpen,
+              onClick: (e: MouseEvent) => openRowMenuFromButton(c, e),
+            }, moreVertIcon()),
+          ]),
+        ]);
+      };
+      const renderRowMenu = () => {
+        if (!activeMenu) return null;
+        const c = activeMenu.chat;
+        const isPinned = pinnedSet.has(c.chat_id);
+        const isUnread = unreadSet.has(c.chat_id);
+        const isRunning = !c.archived && isChatRunning(c);
+        const isSplitTarget = splitChat.value?.chat_id === c.chat_id;
+        return h("div", {
+          class: "pc-row-menu",
+          role: "menu",
+          "aria-label": "对话操作菜单",
+          style: { left: `${activeMenu.x}px`, top: `${activeMenu.y}px` },
+        }, [
+          !c.archived && h("button", {
+            type: "button", role: "menuitem", class: "pc-row-menu-item",
+            onMouseenter: () => { openSubmenu.value = null; },
+            onClick: () => startInlineRename(c),
+          }, [h("span", "重命名")]),
+          !c.archived && h("button", {
+            type: "button", role: "menuitem", class: "pc-row-menu-item",
+            onMouseenter: () => { openSubmenu.value = null; },
+            onClick: () => { togglePin(c.chat_id); closeRowMenu(); },
+          }, [
+            h("span", isPinned ? "取消固定" : "固定"),
+            h("span", { class: "pc-row-menu-kbd" }, "⌥⌘P"),
+          ]),
+          !c.archived && h("button", {
+            type: "button", role: "menuitem", class: "pc-row-menu-item",
+            onMouseenter: () => { openSubmenu.value = null; },
+            onClick: () => { setUnread(c.chat_id, !isUnread); closeRowMenu(); },
+          }, [h("span", isUnread ? "标记为已读" : "标记为未读")]),
+          !c.archived && h("div", { class: "pc-row-menu-sep", role: "separator" }),
+          h("div", {
+            class: "pc-row-menu-subwrap",
+            onMouseenter: () => { openSubmenu.value = "copy"; },
+          }, [
+            h("button", {
+              type: "button", role: "menuitem", class: ["pc-row-menu-item", openSubmenu.value === "copy" && "is-open"],
+              "aria-haspopup": "menu", "aria-expanded": openSubmenu.value === "copy",
+              onClick: () => { openSubmenu.value = openSubmenu.value === "copy" ? null : "copy"; },
+            }, [h("span", "复制"), submenuArrowIcon()]),
+            openSubmenu.value === "copy" && h("div", { class: "pc-row-submenu", role: "menu" }, [
+              h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item", onClick: () => void copyChatField(c, "title") }, "复制标题"),
+              h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item", onClick: () => void copyChatField(c, "reply") }, "复制最新回复"),
+              h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item", onClick: () => void copyChatField(c, "id") }, "复制对话 ID"),
+            ]),
+          ]),
+          forkEnabled.value && !c.archived && h("div", {
+            class: "pc-row-menu-subwrap",
+            onMouseenter: () => { openSubmenu.value = "fork"; },
+          }, [
+            h("button", {
+              type: "button", role: "menuitem", class: ["pc-row-menu-item", openSubmenu.value === "fork" && "is-open"],
+              "aria-haspopup": "menu", "aria-expanded": openSubmenu.value === "fork",
+              disabled: forking.value || isRunning,
+              onClick: () => { openSubmenu.value = openSubmenu.value === "fork" ? null : "fork"; },
+            }, [h("span", "Fork"), submenuArrowIcon()]),
+            openSubmenu.value === "fork" && h("div", { class: "pc-row-submenu", role: "menu" }, [
+              h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item", disabled: forking.value || isRunning,
+                onClick: () => void forkChatFromSidebar(c, false) }, "从最新回复分叉"),
+              h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item", disabled: forking.value || isRunning,
+                onClick: () => void forkChatFromSidebar(c, true) }, "在分屏中分叉打开"),
+            ]),
+          ]),
+          h("div", {
+            class: "pc-row-menu-subwrap",
+            onMouseenter: () => { openSubmenu.value = "split"; },
+          }, [
+            h("button", {
+              type: "button", role: "menuitem", class: ["pc-row-menu-item", openSubmenu.value === "split" && "is-open"],
+              "aria-haspopup": "menu", "aria-expanded": openSubmenu.value === "split",
+              onClick: () => { openSubmenu.value = openSubmenu.value === "split" ? null : "split"; },
+            }, [h("span", "分屏"), submenuArrowIcon()]),
+            openSubmenu.value === "split" && h("div", { class: "pc-row-submenu", role: "menu" }, [
+              !isSplitTarget && h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item",
+                onClick: () => openInSplitPane(c) }, "向右分屏打开"),
+              isSplitTarget && h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item",
+                onClick: () => { closeRowMenu(); promoteSplitToMain(c); } }, "切换为主对话"),
+              splitChat.value && h("button", { type: "button", role: "menuitem", class: "pc-row-menu-item",
+                onClick: () => { closeRowMenu(); splitChat.value = null; } }, "关闭分屏"),
+            ]),
+          ]),
+          h("div", { class: "pc-row-menu-sep", role: "separator" }),
+          h("button", {
+            type: "button", role: "menuitem", class: "pc-row-menu-item",
+            disabled: !c.archived && isRunning,
+            onMouseenter: () => { openSubmenu.value = null; },
+            onClick: () => void toggleArchiveChat(c),
+          }, [
+            h("span", c.archived ? "恢复对话" : "归档"),
+            !c.archived && h("span", { class: "pc-row-menu-kbd" }, "⌥⌘A"),
+          ]),
+          h("button", {
+            type: "button", role: "menuitem", class: "pc-row-menu-item is-danger",
+            disabled: !c.archived && isRunning,
+            onMouseenter: () => { openSubmenu.value = null; },
+            onClick: () => requestDeleteChat(c),
+          }, [h("span", "删除")]),
         ]);
       };
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
         h("style", roomCardStyles + personalStyles),
         files.dialog(),
         folders.panel(files.shellUnavailable.value),
+        h("dialog", {
+          ref: deleteDialog, class: "pc-delete-dialog", "aria-label": "删除对话",
+          onCancel(e: Event) { if (deletingBusy.value) e.preventDefault(); },
+        }, [
+          h("strong", "删除对话"),
+          h("p", deletingChat.value ? `确认删除「${deletingChat.value.title}」？删除后将从对话列表和已归档中永久移除。` : ""),
+          deleteError.value && h("small", { role: "alert", class: "pc-dir-error" }, deleteError.value),
+          h("footer", [
+            h("button", {
+              type: "button", disabled: deletingBusy.value,
+              onClick: () => { deleteDialog.value?.close(); deletingChat.value = null; },
+            }, "取消"),
+            h("button", {
+              type: "button", class: "pc-delete-confirm", disabled: deletingBusy.value,
+              onClick: () => void confirmDeleteChat(),
+            }, deletingBusy.value ? "正在删除…" : "确认删除"),
+          ]),
+        ]),
+        renderRowMenu(),
         h("aside", [
           h("div", { class: "pc-aside-actions" }, [
             h("button", {
@@ -1011,6 +1563,7 @@ export const PersonalChat = defineComponent({
               onClick: () => { activeView.value = "skills"; },
             }, [skillsNavIcon(), h("span", "技能")]),
           ]),
+          sidebarToast.value && h("div", { class: "pc-sidebar-toast", role: "status" }, sidebarToast.value),
           h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "对话列表" }, archived.value ? [
             h("div", { class: "pc-sidebar-group" }, [
               h("div", { class: "pc-group-head" }, [
@@ -1020,7 +1573,7 @@ export const PersonalChat = defineComponent({
                   onClick: () => showList(false),
                 }, "返回对话"),
               ]),
-              ...idleItems.map(c => renderChatRow(c, false)),
+              ...idleItems.map(c => renderChatRow(c)),
               !list.value.length && !listing.value && !listError.value && h("small", { class: "pc-group-empty" }, "暂无归档对话"),
               (before.value || listError.value) && h("button", { type: "button", class: "pc-load-more", disabled: listing.value, onClick: loadList },
                 listError.value ? "重试读取对话" : "加载更多"),
@@ -1036,8 +1589,8 @@ export const PersonalChat = defineComponent({
                 }, slidersIcon()),
               ]),
               ...(pinnedItems.length
-                ? pinnedItems.map(c => renderChatRow(c, true))
-                : [h("small", { class: "pc-group-empty" }, "悬停对话点图钉可固定")]),
+                ? pinnedItems.map(c => renderChatRow(c))
+                : [h("small", { class: "pc-group-empty" }, "在对话菜单中选择「固定」")]),
             ]),
             h("div", { class: "pc-sidebar-group" }, [
               h("div", { class: "pc-group-head" }, [
@@ -1051,7 +1604,7 @@ export const PersonalChat = defineComponent({
                   chevronIcon(runningExpanded.value && runningItems.length > 0),
                 ]),
               ]),
-              ...(runningExpanded.value ? runningItems.map(c => renderChatRow(c, false)) : []),
+              ...(runningExpanded.value ? runningItems.map(c => renderChatRow(c)) : []),
             ]),
             h("div", { class: "pc-sidebar-group" }, [
               h("div", { class: "pc-group-head" }, [
@@ -1065,7 +1618,7 @@ export const PersonalChat = defineComponent({
                 ]),
               ]),
               ...(idleExpanded.value ? [
-                ...idleItems.map(c => renderChatRow(c, false)),
+                ...idleItems.map(c => renderChatRow(c)),
                 !list.value.length && !listing.value && !listError.value && h("small", { class: "pc-group-empty" }, "发出消息后，对话会保存在这里"),
                 (before.value || listError.value) && h("button", { type: "button", class: "pc-load-more", disabled: listing.value, onClick: loadList },
                   listError.value ? "重试读取对话" : "加载更多"),
@@ -1077,9 +1630,10 @@ export const PersonalChat = defineComponent({
               [workbenchIcon(), h("span", "项目工作台")]),
           ]),
         ]),
-        h("div", { class: ["pc-main", activeView.value === "skills" && "is-skills"] }, activeView.value === "skills" ? [
-          h(PersonalSkillsPage, { host, disabled: busy.value || configuring.value }),
-        ] : [
+        h("div", { class: ["pc-workspace-panes", activeView.value === "chat" && splitChat.value && "is-split"] }, [
+          h("div", { class: ["pc-main", activeView.value === "skills" && "is-skills"] }, activeView.value === "skills" ? [
+            h(PersonalSkillsPage, { host, disabled: busy.value || configuring.value }),
+          ] : [
           h("header", [
             face(),
             chat ? h("span", { class: "pc-header-title", title: chat.title }, chat.title)
@@ -1355,6 +1909,7 @@ export const PersonalChat = defineComponent({
                   void attachments.add(Array.from(e.dataTransfer.files));
                 },
               }, [
+                voice.statusBar(),
                 ...attachments.tray(),
                 h("textarea", {
                   ref: input, rows: 1, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
@@ -1398,6 +1953,7 @@ export const PersonalChat = defineComponent({
                         focus();
                       },
                     }),
+                    voice.button(busy.value || configuring.value),
                     inFlight.value ? [
                       canQueue() && h("button", {
                         type: "button", class: "pc-queue-add pc-icon-btn", key: "enqueue",
@@ -1422,6 +1978,15 @@ export const PersonalChat = defineComponent({
               ]),
             ]),
           ]),
+          ]),
+          activeView.value === "chat" && splitChat.value && h(PersonalSplitPane, {
+            key: "split-" + splitChat.value.chat_id,
+            host,
+            chat: splitChat.value,
+            assistantName: name.value,
+            onFocusMain: (c: Chat) => promoteSplitToMain(c),
+            onClose: () => { splitChat.value = null; },
+          }),
         ]),
       ]);
     };

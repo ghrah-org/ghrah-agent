@@ -16,7 +16,10 @@ from ..entity.personal_chat import (
     Chat,
     ChatWorkspace,
     Conversation,
+    DeletedChat,
     DraftAddress,
+    PersonalChatDeleteInputDTO,
+    PersonalChatDeleteOutputDTO,
     PersonalChatDraftInputDTO,
     PersonalChatDraftOutputDTO,
     PersonalChatFilesInputDTO,
@@ -89,6 +92,7 @@ class Store(Protocol):
     def save_assistant(self, value: Assistant) -> None: ...
     def save_chat(self, value: Conversation) -> None: ...
     def save_forked_chat(self, value: Conversation, source_chat_id: str, turn_id: str) -> None: ...
+    def delete_chat(self, chat_id: str) -> bool: ...
     def membership(self, chat: Conversation, assistant: Assistant) -> bool: ...
 
 
@@ -338,6 +342,58 @@ class PersonalChat:
                 ),
                 True,
             )
+
+    async def delete(
+        self, ctx: CallContext, req: PersonalChatDeleteInputDTO
+    ) -> PersonalChatDeleteOutputDTO:
+        """删除一条私聊会话：若仍在运行则拒绝，否则先归档房间再移除私聊索引。"""
+        chat_id = resource_id(req.chat_id)
+        async with self._sending, self.lifecycle:
+            items = self.store.recent(None, False, chat_id).items
+            if not items:
+                return PersonalChatDeleteOutputDTO(DeletedChat(chat_id), False)
+            chat = items[0]
+            a = self.store.assistant()
+            if a.project_id and a.agent_id and chat.branch_id:
+                try:
+                    state = await self.call(
+                        ctx,
+                        "project_agent_get",
+                        {"project_id": a.project_id, "agent_id": a.agent_id},
+                    )
+                    runtime = state.get("runtime") if isinstance(state, dict) else None
+                    if isinstance(runtime, dict):
+                        busy_branches: set[str] = set()
+                        exec_branch = runtime.get("executing_branch_id")
+                        if isinstance(exec_branch, str) and exec_branch:
+                            busy_branches.add(exec_branch)
+                        for key in ("active_turns", "suspended_turns"):
+                            rows = runtime.get(key)
+                            if isinstance(rows, list):
+                                for item in rows:
+                                    if isinstance(item, dict) and isinstance(item.get("branch_id"), str):
+                                        busy_branches.add(item["branch_id"])
+                        if chat.branch_id in busy_branches:
+                            raise SubjectError("CHAT_BUSY", "当前对话仍在运行，请先停止后再删除")
+                except SubjectError:
+                    raise
+                except Exception:
+                    pass
+            if not chat.archived:
+                try:
+                    await self.call(
+                        ctx,
+                        "room_archive",
+                        {
+                            "project_id": chat.project_id,
+                            "room_id": chat.room_id,
+                            "expected_revision": chat.revision,
+                        },
+                    )
+                except Exception:
+                    pass
+            removed = self.store.delete_chat(chat_id)
+            return PersonalChatDeleteOutputDTO(DeletedChat(chat_id), removed)
 
     async def open_skills(self, ctx: CallContext) -> PersonalChatSkillsOutputDTO:
         """只在用户打开技能面板时准备助手，不创建对话或启动推理。"""

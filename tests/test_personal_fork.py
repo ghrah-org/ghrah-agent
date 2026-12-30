@@ -14,6 +14,7 @@ from ghrah_subject.adapters.persistence.personal import PersonalStore
 from ghrah_subject.entity.common import CallContext, SubjectError
 from ghrah_subject.entity.personal_chat import (
     Conversation,
+    PersonalChatDeleteInputDTO,
     PersonalChatForkInputDTO,
     PersonalChatSendInputDTO,
 )
@@ -207,3 +208,44 @@ def test_browse_directory_allows_ancestor_of_protected_and_filters_entries(tmp_p
     with pytest.raises(SubjectError) as exc:
         browse_directory(spaces, str(protected_dir))  # type: ignore[arg-type]
     assert exc.value.code == "ACCESS_DENIED"
+
+
+def test_personal_chat_delete_blocks_running_and_removes_idle() -> None:
+    db, ids = _make_db()
+    store = PersonalStore(db)
+    running_flag = {"busy": True}
+    archived_calls: list[dict] = []
+
+    async def fake_call(_ctx: CallContext, action: str, args: dict) -> dict:
+        if action == "project_agent_get":
+            return {
+                "runtime": {
+                    "executing_branch_id": ids["branch_id"] if running_flag["busy"] else None,
+                    "active_turns": [],
+                    "suspended_turns": [],
+                }
+            }
+        if action == "room_archive":
+            archived_calls.append(args)
+            db.execute("UPDATE rooms SET archived=1, revision=revision+1 WHERE room_id=?", (args["room_id"],))
+            return {"room_id": args["room_id"], "archived": True, "revision": 1}
+        raise AssertionError(f"unexpected action {action}")
+
+    service = PersonalChat(store, fake_call, asyncio.Lock(), skills=None)  # type: ignore[arg-type]
+    ctx = CallContext(principal="observer", resource="/project", invocation_id="inv3", deadline=None)
+
+    with pytest.raises(SubjectError) as exc:
+        asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
+    assert exc.value.code == "CHAT_BUSY"
+    assert len(service.recent(None, False, None).items) == 1
+
+    running_flag["busy"] = False
+    out = asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
+    assert out.changed is True
+    assert out.value.chat_id == ids["chat_id"]
+    assert len(archived_calls) == 1
+    assert service.recent(None, False, None).items == ()
+    assert service.recent(None, True, None).items == ()
+
+    again = asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
+    assert again.changed is False

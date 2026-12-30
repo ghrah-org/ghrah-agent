@@ -10,6 +10,10 @@ import { shouldAutoApproveTool, shouldAutoRunDesktopPlan } from "../../src/perso
 import { formatRelativeAge } from "../../src/personal-chat.ts";
 import { chatList, forkedChat, newId } from "../../src/personal-data.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
+import {
+  formatVoiceDuration, joinSpeechText, speechErrorMessage, usePersonalVoice,
+  type SpeechRecognizerLike,
+} from "../../src/personal-voice.ts";
 import type { ApprovalInput } from "../../src/room/human-input-data.ts";
 
 const safeSteps = [{ risk: "write" as const }, { risk: "read" as const }];
@@ -108,4 +112,60 @@ test("顶部项目条仅保留选择项目入口，不再显示此计算机", as
   }));
   assert.match(html, /选择项目/);
   assert.doesNotMatch(html, /此计算机/);
+});
+
+test("语音识别支持实时流式写入、停止提交、取消还原与错误提示", () => {
+  assert.equal(formatVoiceDuration(0), "0:00");
+  assert.equal(formatVoiceDuration(65), "1:05");
+  assert.equal(joinSpeechText("你好", "世界"), "你好世界");
+  assert.equal(joinSpeechText("Hello", "world"), "Hello world");
+  assert.match(speechErrorMessage("not-allowed"), /麦克风权限/);
+  assert.match(speechErrorMessage("network"), /语音识别服务连接失败/);
+
+  let latest: SpeechRecognizerLike | null = null;
+  class MockSpeech implements SpeechRecognizerLike {
+    lang = "";
+    continuous = false;
+    interimResults = false;
+    maxAlternatives = 1;
+    onstart: (() => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((e: { error: string }) => void) | null = null;
+    onresult: ((e: any) => void) | null = null;
+    constructor() { latest = this; }
+    start() { this.onstart?.(); }
+    stop() { this.onend?.(); }
+    abort() { this.onend?.(); }
+  }
+
+  let draft = "前提：";
+  const voice = usePersonalVoice({
+    host: {} as ObserverHost,
+    getText: () => draft,
+    setText: next => { draft = next; },
+    disabled: ref(false),
+    scope: { SpeechRecognition: MockSpeech },
+  });
+  assert.equal(voice.supported.value, true);
+  voice.start();
+  assert.equal(voice.listening.value, true);
+  assert.equal(latest!.lang, "zh-CN");
+  latest!.onresult?.({
+    resultIndex: 0,
+    results: { length: 1, 0: { isFinal: false, length: 1, 0: { transcript: "明天开会" } } },
+  });
+  assert.equal(draft, "前提：明天开会");
+  assert.equal(voice.interim.value, "明天开会");
+
+  voice.stop();
+  assert.equal(voice.listening.value, false);
+  assert.equal(draft, "前提：明天开会");
+
+  voice.start();
+  latest!.onresult?.({
+    resultIndex: 0,
+    results: { length: 1, 0: { isFinal: true, length: 1, 0: { transcript: "不要这段" } } },
+  });
+  voice.cancel();
+  assert.equal(draft, "前提：明天开会");
 });

@@ -86,39 +86,53 @@ export const personalStyles = `
 .subject-direct .pc-group-filter:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct .pc-group-empty { display: block; padding: 4px 10px 6px; font-size: 12px; color: var(--pc-subtle) }
 .subject-direct .pc-chat-row {
-  display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px 0 10px;
+  display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 5px 0 10px;
   border-radius: 8px; transition: background-color .12s ease;
 }
-.subject-direct .pc-chat-row:hover { background: var(--pc-hover) }
+.subject-direct .pc-chat-row:hover,
+.subject-direct .pc-chat-row.is-menu-open { background: var(--pc-hover) }
 .subject-direct .pc-chat-row.is-current { background: var(--pc-active) }
+.subject-direct .pc-chat-row.is-renaming { padding: 0 6px }
+.subject-direct .pc-chat-rename-input {
+  width: 100%; height: 26px; padding: 0 7px; border-radius: 6px; font: inherit; font-size: 13px;
+  color: var(--pc-ink); background: var(--pc-bg); border: 1.5px solid var(--pc-link); outline: none;
+}
 .subject-direct .pc-chat-main {
   flex: 1; min-width: 0; height: 100%; padding: 0; border-radius: 0;
   display: flex; align-items: center; gap: 7px; text-align: start; font-size: 13.5px; color: var(--pc-ink);
 }
 .subject-direct .pc-chat-main:enabled:hover { background: transparent }
 .subject-direct .pc-chat-row.is-current .pc-chat-title { font-weight: 500 }
+.subject-direct .pc-chat-row.is-unread .pc-chat-title { font-weight: 600 }
 .subject-direct .pc-chat-status { flex: none; display: inline-flex; align-items: center; justify-content: center }
 .subject-direct .pc-chat-running { color: var(--pc-ink) }
 .subject-direct .pc-chat-done { color: var(--pc-muted) }
+.subject-direct .pc-chat-unread-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--pc-link);
+}
 .subject-direct .pc-chat-title {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .subject-direct .pc-chat-age {
-  flex: none; padding-inline-end: 6px; font-size: 12px; color: var(--pc-subtle);
+  flex: none; padding-inline-end: 5px; font-size: 12px; color: var(--pc-subtle);
   font-variant-numeric: tabular-nums;
 }
-.subject-direct .pc-chat-pin {
-  flex: none; width: 0; height: 24px; padding: 0; border-radius: 6px; overflow: hidden;
-  opacity: 0; pointer-events: none; color: var(--pc-muted);
+.subject-direct .pc-row-actions {
+  flex: none; display: none; align-items: center; gap: 2px;
+}
+.subject-direct .pc-chat-row:is(:hover, :focus-within, .is-menu-open) .pc-chat-age { display: none }
+.subject-direct .pc-chat-row:is(:hover, :focus-within, .is-menu-open) .pc-row-actions { display: inline-flex }
+.subject-direct .pc-row-action {
+  width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--pc-muted);
   display: inline-flex; align-items: center; justify-content: center;
-  transition: opacity .12s ease, color .12s ease;
+  transition: color .12s ease, background-color .12s ease;
 }
-.subject-direct .pc-chat-row:is(:hover, :focus-within) .pc-chat-age { display: none }
-.subject-direct .pc-chat-row:is(:hover, :focus-within) .pc-chat-pin {
-  width: 24px; opacity: 1; pointer-events: auto;
+.subject-direct .pc-row-action:enabled:hover { color: var(--pc-ink); background: var(--pc-active) }
+.subject-direct .pc-row-action:disabled { opacity: .38 }
+.subject-direct .pc-sidebar-toast {
+  margin: 2px 4px 4px; padding: 5px 9px; border-radius: 7px; font-size: 12px;
+  color: var(--pc-ink); background: var(--pc-faint); border: 1px solid var(--pc-line);
 }
-.subject-direct .pc-chat-pin.is-pinned { color: var(--pc-ink) }
-.subject-direct .pc-chat-pin:enabled:hover { color: var(--pc-ink); background: var(--pc-active) }
 .subject-direct .pc-load-more {
   width: 100%; height: 30px; padding: 0 10px; text-align: start;
   font-size: 12.5px; color: var(--pc-muted); border-radius: 8px;
@@ -128,12 +142,82 @@ export const personalStyles = `
   margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--pc-line);
 }
 
-/* 主区与极简顶栏 */
+/* 侧边栏对话右键 / 更多浮层菜单（对标图 2 分组菜单 + 子菜单） */
+.subject-direct .pc-row-menu, .subject-direct .pc-row-submenu {
+  width: 204px; padding: 5px; border-radius: 12px;
+  background: var(--pc-bg); border: 1px solid var(--pc-line-strong);
+  box-shadow: 0 12px 32px rgba(0,0,0,.15), 0 2px 8px rgba(0,0,0,.06);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.subject-direct .pc-row-menu { position: fixed; z-index: 60 }
+.subject-direct .pc-row-menu-subwrap { position: relative }
+.subject-direct .pc-row-submenu {
+  position: absolute; top: -5px; left: calc(100% + 5px); width: 168px; z-index: 62;
+}
+.subject-direct .pc-row-menu-item {
+  width: 100%; height: 30px; padding: 0 10px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 13.5px; color: var(--pc-ink); text-align: start; white-space: nowrap;
+}
+.subject-direct .pc-row-menu-item:enabled:hover,
+.subject-direct .pc-row-menu-item.is-open {
+  background: #007aff; color: #ffffff;
+}
+.subject-direct .pc-row-menu-item:enabled:hover .pc-row-menu-kbd,
+.subject-direct .pc-row-menu-item.is-open .pc-row-menu-kbd { color: rgba(255,255,255,.84) }
+.subject-direct .pc-row-menu-item.is-danger { color: light-dark(#dc2626, #f87171) }
+.subject-direct .pc-row-menu-item.is-danger:enabled:hover { background: #dc2626; color: #ffffff }
+.subject-direct .pc-row-menu-item:disabled { opacity: .4 }
+.subject-direct .pc-row-menu-kbd {
+  font-size: 11.5px; color: var(--pc-subtle); letter-spacing: .03em; font-variant-numeric: tabular-nums;
+}
+.subject-direct .pc-row-menu-sep { height: 1px; margin: 4px 6px; background: var(--pc-line) }
+.subject-direct dialog.pc-delete-dialog { width: min(380px, 92%); padding: 20px 22px }
+.subject-direct dialog.pc-delete-dialog strong { display: block; font-size: 15.5px; margin-bottom: 8px }
+.subject-direct dialog.pc-delete-dialog p { margin: 0 0 16px; font-size: 13.5px; color: var(--pc-muted); line-height: 1.55 }
+.subject-direct dialog.pc-delete-dialog footer { display: flex; justify-content: flex-end; gap: 8px }
+.subject-direct .pc-delete-confirm {
+  height: 34px; padding: 0 16px; border-radius: 99px; font-size: 13px; font-weight: 550;
+  background: #dc2626; color: #ffffff;
+}
+.subject-direct .pc-delete-confirm:enabled:hover { background: #b91c1c; color: #ffffff }
+
+/* 主区与分屏容器 */
+.subject-direct .pc-workspace-panes {
+  min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.subject-direct .pc-workspace-panes.is-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
 .subject-direct .pc-main {
-  min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto;
+  min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto;
   grid-template-columns: minmax(0,1fr); background: var(--pc-bg);
 }
 .subject-direct .pc-main.is-skills { grid-template-rows: minmax(0,1fr) }
+.subject-direct .pc-split-pane {
+  min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  border-inline-start: 1px solid var(--pc-line); background: var(--pc-bg);
+}
+.subject-direct .pc-split-head {
+  display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px;
+  border-bottom: 1px solid var(--pc-line); background: var(--pc-sidebar);
+}
+.subject-direct .pc-split-tag {
+  flex: none; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 550;
+  background: var(--pc-faint); border: 1px solid var(--pc-line); color: var(--pc-muted);
+}
+.subject-direct .pc-split-action {
+  flex: none; height: 28px; padding: 0 9px; border-radius: 7px; font-size: 12.5px; color: var(--pc-muted);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.subject-direct .pc-split-action:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-split-close {
+  flex: none; width: 28px; height: 28px; padding: 0; border-radius: 7px; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-split-close:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-split-width { width: min(640px, 92%) }
 .subject-direct header {
   display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 20px;
   border-bottom: 1px solid var(--pc-line);
@@ -763,6 +847,64 @@ export const personalStyles = `
 .subject-direct .pc-connect { background: var(--pc-faint); font-size: 13px; color: var(--pc-ink); height: 30px }
 .subject-direct .pc-config { display: flex; align-items: center; flex-wrap: wrap }
 
+/* 语音识别输入控件 */
+@keyframes pc-voice-bar-pulse {
+  0%, 100% { transform: scaleY(.35) }
+  50% { transform: scaleY(1) }
+}
+.subject-direct .pc-voice-btn {
+  width: 30px; height: 30px; padding: 0; border-radius: 50%; flex: none;
+  color: var(--pc-muted); display: inline-flex; align-items: center; justify-content: center;
+  transition: background-color .14s ease, color .14s ease;
+}
+.subject-direct .pc-voice-btn:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-voice-btn.is-listening {
+  background: #dc2626; color: #ffffff;
+  box-shadow: 0 0 0 3px light-dark(rgba(220,38,38,.18), rgba(248,113,113,.25));
+}
+.subject-direct .pc-voice-btn.is-listening:enabled:hover { background: #b91c1c; color: #ffffff }
+.subject-direct .pc-voice-btn:disabled { opacity: .38 }
+.subject-direct .pc-voice-bar {
+  display: flex; align-items: center; gap: 9px; margin-bottom: 8px; padding: 7px 10px;
+  border-radius: 10px; background: light-dark(#fef2f2, rgba(220,38,38,.14));
+  border: 1px solid light-dark(#fecaca, rgba(220,38,38,.3)); font-size: 12.5px;
+}
+.subject-direct .pc-voice-waves {
+  display: inline-flex; align-items: center; gap: 2px; height: 14px; flex: none;
+}
+.subject-direct .pc-voice-waves i {
+  display: block; width: 2.5px; height: 12px; border-radius: 99px; background: #dc2626;
+  animation: pc-voice-bar-pulse .9s ease-in-out infinite;
+}
+.subject-direct .pc-voice-waves i:nth-child(2) { animation-delay: .18s; height: 14px }
+.subject-direct .pc-voice-waves i:nth-child(3) { animation-delay: .36s; height: 10px }
+.subject-direct .pc-voice-label {
+  flex: none; font-weight: 550; color: light-dark(#991b1b, #fca5a5); font-variant-numeric: tabular-nums;
+}
+.subject-direct .pc-voice-interim {
+  flex: 1; min-width: 0; color: var(--pc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-voice-bar-actions { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; flex: none }
+.subject-direct .pc-voice-lang, .subject-direct .pc-voice-cancel {
+  height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--pc-muted);
+}
+.subject-direct .pc-voice-lang:enabled:hover, .subject-direct .pc-voice-cancel:enabled:hover {
+  color: var(--pc-ink); background: var(--pc-hover);
+}
+.subject-direct .pc-voice-done {
+  height: 24px; padding: 0 10px; border-radius: 99px; font-size: 12px; font-weight: 550;
+  background: var(--pc-accent); color: var(--pc-on-accent);
+}
+.subject-direct .pc-voice-done:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .86 }
+.subject-direct .pc-voice-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px; padding: 6px 10px; border-radius: 9px; font-size: 12.5px;
+  background: light-dark(#fef2f2, rgba(220,38,38,.12));
+  border: 1px solid light-dark(#fecaca, rgba(220,38,38,.28));
+  color: light-dark(#991b1b, #fca5a5);
+}
+.subject-direct .pc-voice-error button { padding: 0 5px; font-size: 15px; line-height: 1; color: inherit }
+
 /* 主操作图标按钮（Codex 墨黑圆形体系） */
 @keyframes pc-spin { to { transform: rotate(360deg) } }
 .subject-direct .pc-spin { animation: pc-spin .9s linear infinite }
@@ -856,15 +998,19 @@ export const personalStyles = `
 .subject-direct .pc-bottom > [role] button { text-decoration: underline }
 
 /* 响应式适配 */
+@container (max-width: 820px) {
+  .subject-direct .pc-workspace-panes.is-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) }
+  .subject-direct .pc-split-pane { border-inline-start: none; border-top: 1px solid var(--pc-line) }
+}
 @container (max-width: 600px) {
   .subject-direct .pc-skills-grid { grid-template-columns: minmax(0, 1fr) }
 }
 @container (max-width: 650px) {
-  .subject-direct aside, .subject-direct .pc-main { grid-column: 1/-1 }
+  .subject-direct aside, .subject-direct .pc-workspace-panes { grid-column: 1/-1 }
   .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px 8px; gap: 4px; align-items: center; align-self: start; height: 48px }
-  .subject-direct .pc-main { grid-row: 1; margin-top: 48px }
+  .subject-direct .pc-workspace-panes { grid-row: 1; margin-top: 48px }
   .subject-direct .pc-aside-actions, .subject-direct .pc-aside-foot { flex-direction: row; margin: 0; padding: 0; border: none }
-  .subject-direct .pc-group-head, .subject-direct .pc-group-empty, .subject-direct .pc-chat-age, .subject-direct .pc-chat-pin { display: none }
+  .subject-direct .pc-group-head, .subject-direct .pc-group-empty, .subject-direct .pc-chat-age, .subject-direct .pc-row-actions { display: none }
   .subject-direct .pc-nav-item { width: auto; padding: 0 8px }
   .subject-direct nav { display: flex; flex-direction: row; min-width: 0; padding: 0; gap: 4px }
   .subject-direct .pc-sidebar-group { flex-direction: row; gap: 2px }

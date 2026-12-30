@@ -76,3 +76,10 @@ class PersonalChatFacade:
     ) -> dto.PersonalChatForkOutputDTO:
         """从指定轮次派生新私聊分支。"""
         return await self.service.fork(ctx, request)
+
+    @implements(Action.PERSONAL_CHAT_DELETE)
+    async def delete(
+        self, ctx: CallContext, request: dto.PersonalChatDeleteInputDTO
+    ) -> dto.PersonalChatDeleteOutputDTO:
+        """删除一条私聊会话。"""
+        return await self.service.delete(ctx, request)

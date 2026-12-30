@@ -365,4 +365,11 @@ ROUTES = (
         PersonalChatFacade,
         PersonalChatFacade.fork,
     ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_DELETE,
+        personal.PersonalChatDeleteInputDTO,
+        personal.PersonalChatDeleteOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.delete,
+    ),
 )
