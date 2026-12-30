@@ -199,11 +199,17 @@ export function timeline(
     if (!item) return;
     const english = locale.startsWith("en");
     const summary = item.thinking_summary;
+    const reasoning = [...new Set([item.reasoning_content, item.reasoning].filter(Boolean))];
     rows.push(h("div", { key: "model:" + before, class: "tc-model-step" }, [
-      summary !== null && h("div", { class: "tc-thought" }, [
-        summary ? (english ? "Reasoning summary" : "思考摘要") : (english ? "Thought" : "已思考"),
-        summary && h("p", summary),
+      reasoning.length > 0 && h("div", { class: "tc-thought", "aria-live": "off" }, [
+        english ? "Reasoning" : "思考过程",
+        ...reasoning.map(text => h("p", text)),
       ]),
+      summary && !reasoning.includes(summary) && h("div", { class: "tc-thought" }, [
+        english ? "Reasoning summary" : "思考摘要", h("p", summary),
+      ]),
+      summary === "" && !reasoning.length && h("div", { class: "tc-thought" },
+        english ? "Thought" : "已思考"),
       item.text && h("p", item.text),
     ]));
   }

@@ -19,9 +19,10 @@ import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
 import { HumanInputForm } from "./room/human-input-form.ts";
 import type { ApprovalAnswer, AskAnswer } from "./room/human-input-data.ts";
+import { usePersonalReasoning } from "./personal-reasoning.ts";
 import { PersonalModelMenu } from "./personal-model-menu.ts";
 import { RoomCard, roomCardStyles } from "./room/room-card.ts";
-import { attachmentErrors, turnCard } from "./room/turn-card.ts";
+import { modelErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
 import { PersonalSkills } from "./personal-skills.ts";
 import { PersonalOptions } from "./personal-options.ts";
@@ -38,7 +39,8 @@ const errors: Record<string, string> = {
   WORKSPACE_CHANGED: "工作区已经改变，请核对当前目录后再发送。",
   PRESET_CHANGED: "新会话权限已更新。请点击左侧工作区的 ＋，核对权限后再发送。草稿已保留。",
   START_REQUIRED: "助手已停用。要重新启动并发送这条消息吗？",
-  MODEL_CHANGED: "对话的模型已变更，请核对模型后再发送。",
+  MODEL_CHANGED: "对话的模型或推理强度已变更，请核对后再发送。",
+  REASONING_UNAVAILABLE: "当前模型无法使用所选推理强度，请恢复默认或切换模型。",
   REVISION_CONFLICT: "对话已在其他窗口修改，请核对后重试。",
   CHAT_BUSY: "请先等待或停止当前回复。",
   ROOM_READ_ONLY: "当前对话已无法继续，可以另开对话。",
@@ -89,6 +91,7 @@ export const PersonalChat = defineComponent({
     const busy = ref(false);
     const problem = ref("");
     let attempt: Send | null = null;
+    const reasoning = usePersonalReasoning(api, current, endpoint, models, () => edit(text.value));
     const attachments = usePersonalAttachments(host, current, busy, () => edit(text.value));
     const folders = usePersonalDirectories(host, current, waiting, () => {
       edit(text.value);
@@ -107,7 +110,7 @@ export const PersonalChat = defineComponent({
 
     function key() { return "ghrah.personal.v1." + (current.value?.chat_id ?? draftId); }
     function save() {
-      const draft = { text: text.value, attempt, attachments: attachments.draft.value, directory: folders.draft.value, endpoint: endpoint.value, base: current.value?.endpoint };
+      const draft = { ...reasoning.selected.value, text: text.value, attempt, attachments: attachments.draft.value, directory: folders.draft.value, endpoint: endpoint.value, base: current.value?.endpoint };
       try { writeDraft(host, key(), JSON.stringify(draft)); }
       catch { /* 禁用存储时仍可在当前页面重试。 */ }
     }
@@ -207,6 +210,7 @@ export const PersonalChat = defineComponent({
         if (conflict) {
           if (conflict === "MODEL_CHANGED") {
             endpoint.value = latest.endpoint;
+            reasoning.reset();
             attempt = null;
             save();
           }
@@ -270,6 +274,7 @@ export const PersonalChat = defineComponent({
       attachments.reset(draft.attachments);
       text.value = draft.text;
       attempt = draft.attempt;
+      reasoning.reset(draft.reasoning);
       endpoint.value = chat ? draft.endpoint || chat.endpoint : draftEndpoint(models.value, draft.endpoint, attempt);
       if (attempt) problem.value = "UNKNOWN";
       if (directory) save();
@@ -296,6 +301,7 @@ export const PersonalChat = defineComponent({
       const model = endpoint.value;
       if (!canSend(model) || (problem.value === "START_REQUIRED" && !confirm)) return;
       const request = attempt ?? {
+        ...reasoning.fields(),
         chat_id: current.value?.chat_id ?? attachments.draft.value?.chat_id ?? newId(), client_request_id: newId(),
         ...(attachments.ids.value.length ? { attachment_ids: attachments.ids.value } : {}),
         ...(current.value ? (folders.current.value.revision ? { workspace_revision: folders.current.value.revision } : {})
@@ -327,6 +333,7 @@ export const PersonalChat = defineComponent({
           endpoint.value = "";
           folders.draft.value = undefined;
         }
+        reasoning.reset();
         edit("");
         if (continuing) void history.read(false, true);
         else select(chat);
@@ -348,6 +355,10 @@ export const PersonalChat = defineComponent({
           else if (problem.value === "PRESET_CHANGED") showList(false);
         } else if (problem.value === "CHAT_BUSY") {
           await history.read();
+        } else if (problem.value === "REASONING_UNAVAILABLE") {
+          attempt = null;
+          save();
+          void refreshModels();
         } else if (problem.value === "MODEL_UNAVAILABLE") {
           problem.value = "";
           void refreshModels();
@@ -461,7 +472,7 @@ export const PersonalChat = defineComponent({
                       now: history.now.value, activity: history.failed.value && card.activity
                         ? { ...card.activity, phase: "stale" } : card.activity,
                     }),
-                  ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
+                  ]) : message(t.error && modelErrors[t.error] || deliveryLabel(t)),
                   request && ("questions" in request
                     ? h(HumanInputForm, {
                         key: inputKey, request, canRespond,
@@ -533,10 +544,12 @@ export const PersonalChat = defineComponent({
                 attachments.button(busy.value || configuring.value),
                 h(PersonalModelMenu, {
                   key: chat?.chat_id ?? "new", model, models: models.value,
-                  disabled: busy.value || configuring.value, locked: waiting.value || history.controlling.value,
+                  disabled: navigating, locked: waiting.value || history.controlling.value,
+                  effort: reasoning.effort.value, supported: reasoning.supported.value,
+                  onEffort: reasoning.choose,
                   checking: checking.value, failed: modelError.value,
                   onConfigure() { settingsReady.value = false; configuring.value = true; },
-                  onChoose(name: string) { endpoint.value = name; edit(text.value); focus(); },
+                  onChoose(name: string) { endpoint.value = name; reasoning.reset(); edit(text.value); },
                 }),
                 waiting.value ? h("button", { class: "pc-send", key: "stop",
                   disabled: !isTurnControlTarget(target) || history.controlling.value,

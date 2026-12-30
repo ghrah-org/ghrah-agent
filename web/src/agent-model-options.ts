@@ -114,7 +114,7 @@ export const ModelOptionFields = defineComponent({
         h("label", ["推理强度", h("select", { name: "reasoning_effort", value: options?.reasoning_effort ?? "" }, [
           h("option", { value: "" }, "使用端点默认"),
           h("option", { value: "low" }, "低"), h("option", { value: "medium" }, "中"),
-          h("option", { value: "high" }, "高"),
+          h("option", { value: "high" }, "高"), h("option", { value: "max" }, "Max"),
         ])]),
         h("details", [
           h("summary", "高级采样设置"),

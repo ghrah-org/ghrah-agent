@@ -35,7 +35,7 @@ def _merge(calls: dict, delta: dict) -> None:
 
 
 async def read_chat_stream(content: StreamReader, draft: Draft) -> dict:
-    """仅在完整结束后交付模型回执和函数调用，推理字段与函数参数不进入草稿。"""
+    """仅在完整结束后交付模型回执和函数调用，思考与正文分开，参数不进入预览。"""
     texts, calls = [], {}
     finish = usage = None
     async for _, data in sse_events(content):
@@ -76,12 +76,7 @@ async def read_chat_stream(content: StreamReader, draft: Draft) -> dict:
             and delta.get("role", "assistant") in ("assistant", None)
             and "function_call" not in delta
         )
-        if (
-            delta.get("reasoning_content")
-            or delta.get("reasoning")
-            or delta.get("reasoning_summary")
-        ):
-            draft.thinking(delta.get("reasoning_summary"))
+        draft.chat_thinking(delta)
         text = delta.get("content")
         if text is not None:
             _require(isinstance(text, str))

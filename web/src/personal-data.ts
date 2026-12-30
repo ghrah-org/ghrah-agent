@@ -50,7 +50,26 @@ export function attachmentDraft(value: unknown): value is AttachmentDraft {
     && typeof value.title === "string" && !!value.title;
 }
 
-export type Send = {
+export const effortLabels = { default: "默认", low: "低", medium: "中", high: "高", max: "Max" } as const;
+export type EffortChoice = keyof typeof effortLabels;
+type Effort = Exclude<EffortChoice, "default">;
+export type Reasoning = {
+  reasoning_effort?: EffortChoice;
+  expected_reasoning_effort?: Effort;
+};
+
+export function isEffort(value: unknown): value is Effort {
+  return typeof value === "string" && value !== "default" && Object.hasOwn(effortLabels, value);
+}
+
+function reasoning(value: Record<string, unknown>): Reasoning | null {
+  const effort = value.reasoning_effort, expected = value.expected_reasoning_effort;
+  if (effort === undefined && expected === undefined) return {};
+  if (!(effort === "default" || isEffort(effort)) || !(expected === undefined || isEffort(expected))) return null;
+  return { reasoning_effort: effort, ...(expected && { expected_reasoning_effort: expected }) };
+}
+
+export type Send = Reasoning & {
   attachment_ids?: string[];
   directory?: DirectoryGrant;
   workspace_revision?: number;
@@ -93,7 +112,7 @@ export function accepted(value: unknown, request: Send, previous: Chat | null): 
 }
 
 export function restoreDraft(raw: string | null, current: Chat | null) {
-  const empty: { text: string; endpoint: string; attempt: Send | null; directory?: DirectoryGrant; attachments?: AttachmentDraft } =
+  const empty: { reasoning?: Reasoning; text: string; endpoint: string; attempt: Send | null; directory?: DirectoryGrant; attachments?: AttachmentDraft } =
     { text: "", endpoint: "", attempt: null };
   if (!raw) return empty;
   try {
@@ -105,8 +124,13 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
     empty.text = value.text;
     if ((!current || value.base === current.endpoint) && typeof value.endpoint === "string") {
       empty.endpoint = value.endpoint;
+      const choice = reasoning(value);
+      if (choice?.reasoning_effort && (current || !choice.expected_reasoning_effort)) empty.reasoning = choice;
     }
-    if (object(a) && valid(a.chat_id) && valid(a.client_request_id) && a.text === value.text
+    if (!object(a)) return empty;
+    const fields = reasoning(a);
+    if (fields && (current || !fields.expected_reasoning_effort)
+      && valid(a.chat_id) && valid(a.client_request_id) && a.text === value.text
       && (a.attachment_ids === undefined || (Array.isArray(a.attachment_ids) && a.attachment_ids.length > 0
         && a.attachment_ids.length < MAX_ROOM_BLOCKS && a.attachment_ids.every(valid)
         && new Set(a.attachment_ids).size === a.attachment_ids.length
@@ -117,7 +141,8 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
       && typeof a.endpoint === "string" && a.endpoint && (current
         ? a.mode === "existing" && a.chat_id === current.chat_id && (a.endpoint === current.endpoint || a.expected_endpoint === current.endpoint)
         : a.mode === "new")) {
-      empty.attempt = { chat_id: a.chat_id, client_request_id: a.client_request_id,
+      empty.reasoning = fields;
+      empty.attempt = { ...fields, chat_id: a.chat_id, client_request_id: a.client_request_id,
         mode: current ? "existing" : "new", text: value.text, endpoint: a.endpoint,
         ...(current && typeof a.expected_endpoint === "string" ? { expected_endpoint: a.expected_endpoint } : {}) };
       if (Array.isArray(a.attachment_ids)) empty.attempt.attachment_ids = a.attachment_ids;

@@ -135,3 +135,22 @@ test("旧项目和 Room 标签不接管首屏，明确的 Room 链接与借还�
   url.searchParams.set("room", roomId);
   assert.ok(!startsInChat(url, {}));
 });
+
+test("思考草稿与历史共用过程区，两个同文别名只显示一次，终止即撤回", async () => {
+  const draft = { revision: "1", text: "", reasoning_content: "对照<原文>", reasoning: "对照<原文>" };
+  for (const direct of [true, false]) {
+    const card = turnCard(row, "小九", draft)!;
+    assert.equal(card.activity?.phase, "thinking");
+    const html = await renderToString(h(RoomCard, { ...card, direct, roomId: "r", projectId: "p" }));
+    assert.match(html, /思考过程/);
+    assert.equal(html.split("对照&lt;原文&gt;").length, 2);
+    assert.doesNotMatch(html, /tc-draft|已思考/);
+  }
+  const step = { before_call: null, text: "", reasoning: "复查", reasoning_content: "第一段", thinking_summary: "结论" };
+  assert.ok(isTurnData({ ...row, model_steps: [step] }));
+  assert.ok(!isTurnData({ ...row, model_steps: [{ ...step, reasoning: {} }] }));
+  const html = await render({ state: "completed", model_steps: [step], reply: { message_id: "r", text: "已完成" } });
+  assert.match(html, /思考过程.*第一段.*复查.*思考摘要.*结论.*已完成/s);
+  assert.deepEqual(turnCard({ ...row, state: "interrupted" }, "小九", draft)?.detail.model_steps, []);
+  assert.deepEqual(turnCard({ ...row, tool_calls: [write] }, "小九", draft)?.detail.model_steps, []);
+});

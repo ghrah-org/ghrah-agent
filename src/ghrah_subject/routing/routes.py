@@ -317,6 +317,13 @@ ROUTES = (
         PersonalChatFacade.set_skill,
     ),
     RouteSpec(
+        Action.PERSONAL_CHAT_MODEL,
+        personal.PersonalChatModelInputDTO,
+        personal.PersonalChatModelOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.model,
+    ),
+    RouteSpec(
         Action.PERSONAL_CHAT_LIST,
         personal.PersonalChatListInputDTO,
         personal.PersonalChatListOutputDTO,

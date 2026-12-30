@@ -23,7 +23,7 @@ def _sha(data: bytes) -> str:
 def _load(path: Path, name: str, target: str) -> tuple[dict, dict]:
     control, files = decode_archive(path.read_bytes())
     meta = json.loads(control["package.json"])
-    if (meta["id"], meta["target"], meta["revision"]) != (name, target, 37) or meta["hooks"]:
+    if (meta["id"], meta["target"], meta["revision"]) != (name, target, 41) or meta["hooks"]:
         raise ValueError(f"{name} 目标、修订或钩子不符合要求")
     for member, (data, mode) in files.items():
         if mode != 0o644 or Path(member).is_absolute() or ".." in Path(member).parts:

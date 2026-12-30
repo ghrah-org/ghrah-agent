@@ -267,6 +267,8 @@ def _fingerprint(req: PersonalChatSendInputDTO) -> str:
     parts = [req.chat_id, req.mode, req.endpoint, req.text]
     if req.expected_endpoint is not None:
         parts.append(req.expected_endpoint)
+    if req.reasoning_effort is not None:
+        parts.append({"effort": req.reasoning_effort, "expected": req.expected_reasoning_effort})
     if req.workspace_revision or req.directory:
         folder = req.directory
         parts.append(

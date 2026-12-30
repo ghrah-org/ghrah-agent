@@ -119,6 +119,8 @@ export interface ModelStep {
   readonly text: string;
   /** null 表示无思考信号，空串表示模型没有公开摘要。 */
   readonly thinking_summary: string | null;
+  readonly reasoning_content?: string;
+  readonly reasoning?: string;
 }
 
 export interface TurnDetailView {

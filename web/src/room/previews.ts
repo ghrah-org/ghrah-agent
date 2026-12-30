@@ -7,7 +7,13 @@ import { object } from "./attachment-data.ts";
 import type { TurnData } from "./turn-data.ts";
 
 interface Scope { project_id: string; room_id: string }
-interface Draft { revision: string; text: string }
+export interface Draft {
+  revision: string;
+  text: string;
+  reasoning_content?: string;
+  reasoning?: string;
+  thinking_summary?: string;
+}
 
 function address(t: TurnData) {
   if (t.state !== "processing" || !t.instance_id || !t.turn_id || t.position || t.reply) return [];
@@ -66,7 +72,12 @@ export function usePreviews(
           if (after) reconcile();
         } else if (data.revision !== after) {
           update(id, typeof data.text === "string"
-            ? { revision: data.revision, text: (data.truncated ? "…" : "") + data.text } : undefined);
+            ? {
+              revision: data.revision, text: (data.truncated ? "…" : "") + data.text,
+              ...(typeof data.reasoning_content === "string" && { reasoning_content: data.reasoning_content }),
+              ...(typeof data.reasoning === "string" && { reasoning: data.reasoning }),
+              ...(typeof data.thinking_summary === "string" && { thinking_summary: data.thinking_summary }),
+            } : undefined);
         }
       } catch {
         if (signal.aborted) return;
@@ -77,5 +88,5 @@ export function usePreviews(
     }
     void poll();
   }, { immediate: true });
-  return (turn: TurnData) => drafts.value.get(turn.delivery_id)?.text;
+  return (turn: TurnData) => drafts.value.get(turn.delivery_id);
 }

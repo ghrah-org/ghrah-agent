@@ -39,6 +39,9 @@ class ActivitySnapshot:
     revision: str
     text: str | None
     truncated: bool
+    reasoning_content: str | None = field(default=None, metadata={"omit_none": True})
+    reasoning: str | None = field(default=None, metadata={"omit_none": True})
+    thinking_summary: str | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +86,8 @@ class ModelStep:
     before_call: str | None
     text: str
     thinking_summary: str | None
+    reasoning_content: str | None = field(default=None, metadata={"omit_none": True})
+    reasoning: str | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True, slots=True)

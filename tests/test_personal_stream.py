@@ -93,7 +93,8 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
                     {
                         "role": "assistant",
                         "content": "我来保存",
-                        "reasoning_content": "隐藏",
+                        "reasoning_content": "拆解步骤",
+                        "reasoning": "核对目标",
                         "tool_calls": [
                             {
                                 "index": 0,
@@ -121,7 +122,7 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
             await release_text.wait()
             await stream.write(_frame({"content": "已保存。"}, "stop"))
         else:
-            await stream.write(_frame({"content": "临时文字"}))
+            await stream.write(_frame({"content": "临时文字", "reasoning": "取消前片段"}))
             await stop.wait()
             return
         await stream.write(
@@ -160,6 +161,7 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
                 "chat_id": "a" * 32,
                 "client_request_id": "first",
                 "endpoint": "fixture-responses" if responses else "fixture-model",
+                "reasoning_effort": "max",
                 "mode": "new",
                 "text": "保存会议记录",
             }
@@ -194,9 +196,16 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
             target, draft = await preview("我来保存")
             assert not list((tmp_path / "workspace").glob("*/记录.md"))
             assert "机密" not in str(draft) and "隐藏" not in str(draft)
-            assert (
-                await call(_READ, {**scope, "activity": {**target, "after": draft["revision"]}})
-            )["text"] is None
+            if responses:
+                assert draft["thinking_summary"] == "核对保存位置"
+            else:
+                assert draft["reasoning_content"] == "拆解步骤"
+                assert draft["reasoning"] == "核对目标"
+            unchanged = await call(
+                _READ, {**scope, "activity": {**target, "after": draft["revision"]}}
+            )
+            assert unchanged["text"] is None
+            assert not {"reasoning_content", "reasoning", "thinking_summary"} & unchanged.keys()
             for wrong in (
                 {"generation": target["generation"] + 1},
                 {"instance_id": "b" * 32},
@@ -227,6 +236,7 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
             turn = await _wait_delivery(db, ack["delivery_id"], "completed")
             assert len(bodies) == 2 and all(b["stream"] for b in bodies)
             if responses:
+                assert all(b["reasoning"]["effort"] == "max" for b in bodies)
                 assert all(b["store"] is False and "stream_options" not in b for b in bodies)
                 assert [
                     item["call_id"]
@@ -234,6 +244,7 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
                     if item.get("type") == "function_call_output"
                 ] == ["save"]
             else:
+                assert all(b["reasoning_effort"] == "max" for b in bodies)
                 assert all(b["stream_options"]["include_usage"] for b in bodies)
             assert (await call(_READ, {**scope, "activity": target}))["text"] is None
             (row,) = (await call(_READ, scope))["turns"]
@@ -249,6 +260,10 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
                 expected.append(
                     {"before_call": None, "text": "", "thinking_summary": "确认写入结果"}
                 )
+            else:
+                expected[0].update(reasoning_content="拆解步骤", reasoning="核对目标")
+                assert "拆解步骤" not in str(bodies[1]) and "核对目标" not in str(bodies[1])
+                assert "reasoning_content" not in second and "reasoning" not in second
             assert row["model_steps"] == expected
             assert "机密内容" not in str(row)
             assert "核对保存位置" not in str(bodies[1])
@@ -279,7 +294,9 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
                 "project_id": next_ack["project_id"],
                 "room_id": next_ack["room_id"],
             }
-            pending, _ = await preview("临时文字")
+            pending, live = await preview("临时文字")
+            if not responses:
+                assert live["reasoning"] == "取消前片段"
             await call(_READ, {**old, "activity": pending}, expected_error="TURN_NOT_FOUND")
             await call(
                 "project/project-agent-turn-abort",
@@ -287,7 +304,12 @@ async def test_live_chat_tool_and_final_reply(tmp_path: Path, mode: str) -> None
             )
             await _wait_delivery(db, next_ack["delivery_id"], "interrupted")
             assert not (await call(_READ, {**scope, "activity": pending}))["revision"]
-            assert (await call(_READ, scope))["turns"][0]["reply"] is None
+            cancelled = (await call(_READ, scope))["turns"][0]
+            assert cancelled["reply"] is None and not cancelled.get("model_steps")
+            with closing(sqlite3.connect(db)) as conn:
+                assert not conn.execute(
+                    "SELECT 1 FROM model_receipts WHERE instr(payload,'取消前片段')"
+                ).fetchall()
     finally:
         release_tool.set()
         release_text.set()

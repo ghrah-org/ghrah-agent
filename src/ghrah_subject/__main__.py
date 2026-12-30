@@ -208,7 +208,9 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 store = PersonalStore(db)
                 abilities = PersonalAbilities(worker.caller, ability_catalog, personal_step, store)
                 personal = PersonalChatFacade(
-                    PersonalChat(store, personal_step, personal_lock, abilities)
+                    PersonalChat(
+                        store, personal_step, personal_lock, abilities, current_endpoint_profile
+                    )
                 )
             dispatcher = compose_templates(
                 db,

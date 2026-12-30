@@ -5,11 +5,12 @@
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aiohttp import StreamReader
 from ghrah.legacy.chat.actor import ModelError
 from ghrah_kernel.context import ProviderContext
+from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.provider import ProviderFault
 
 _MAX_FRAME = 1024 * 1024
@@ -17,21 +18,47 @@ _MAX_STREAM = 16 * _MAX_FRAME
 _TAIL = 8192
 
 
+def _tail(data: bytes | bytearray) -> tuple[str, bool]:
+    """每字段至多 8 KiB，限制控制字符转义后的四字段预览总量。"""
+    limit = _TAIL
+    while True:
+        value = data[-limit:].decode(errors="ignore")
+        if len(encode_payload(value)) <= 12 * 1024:
+            return value, len(data) > limit
+        limit //= 2
+
+
 @dataclass(slots=True)
 class Draft:
-    """仅保留一段 UTF-8 正文，慢读者可直接追上最新版本。"""
+    """正文只保留尾部，思考字段按来源累积，成功时交给回执。"""
 
     seq: int = 0
     text: bytes = b""
     truncated: bool = False
     thinking_summary: str | None = None
+    reasoning: dict[str, bytearray] = field(default_factory=dict)
+
+    def chat_thinking(self, message: dict, *, complete: bool = False) -> None:
+        """只接收 Chat 接口指定的两个文本字段，对象及其他属性不转为正文。"""
+        if not any(message.get(k) for k in ("reasoning_content", "reasoning", "reasoning_summary")):
+            return
+        self.thinking(message.get("reasoning_summary"), complete=complete)
+        for key in ("reasoning_content", "reasoning"):
+            value = message.get(key)
+            if isinstance(value, str) and value:
+                data = self.reasoning.setdefault(key, bytearray())
+                if complete:
+                    data.clear()
+                data.extend(value.encode(errors="replace"))
+                self.seq += 1
 
     def thinking(self, summary: object = None, *, complete: bool = False) -> None:
-        """首个思考信号触发空正文快照。仅接收明确公开的摘要，不接收推理原文。"""
+        """首个思考信号触发空正文快照，后续摘要更新也发布新版本。"""
         if self.thinking_summary is None:
             self.thinking_summary = ""
-            if not self.text:
-                self.seq += 1
+            self.seq += 1
+        elif isinstance(summary, str) and summary:
+            self.seq += 1
         if isinstance(summary, str) and summary:
             prefix = "" if complete else self.thinking_summary
             value = prefix + summary[:4097]
@@ -40,6 +67,23 @@ class Draft:
                 .encode(errors="replace")
                 .decode()
             )
+
+    def thoughts(self, *, preview: bool) -> dict[str, str]:
+        """预览按字段取有界 UTF-8 尾部，最终回执保留完整推理文本。"""
+        fields: dict[str, bytes | bytearray] = {}
+        if self.thinking_summary is not None and (self.thinking_summary or not preview):
+            fields["thinking_summary"] = self.thinking_summary.encode()
+        fields.update(self.reasoning)
+        result = {}
+        for key, data in fields.items():
+            if preview:
+                text, clipped = _tail(data)
+                result[key] = (
+                    "…" + text.encode()[-(_TAIL - 3) :].decode(errors="ignore") if clipped else text
+                )
+            else:
+                result[key] = data.decode()
+        return result
 
     def append(self, fragment: str) -> None:
         """在字符边界截取可见尾部。"""
@@ -76,7 +120,7 @@ class WorkerPreviews:
             del self._live[key]
 
     def read(self, context: ProviderContext, request: dict) -> dict:
-        """仅在版本变动时返回正文。"""
+        """仅在版本变动时返回正文与思考字段。"""
         token, call_id, after = (request.get(k) for k in ("read_preview", "call_id", "after"))
         if (
             len(request) != 3
@@ -89,10 +133,12 @@ class WorkerPreviews:
         draft = self._live.get((context.session_id, context.caller_domain_id, call_id, token))
         if draft is None or draft.seq <= after:
             return {}
+        text, clipped = _tail(draft.text)
         return {
             "seq": draft.seq,
-            "text": draft.text.decode(errors="ignore"),
-            "truncated": draft.truncated,
+            "text": text,
+            "truncated": draft.truncated or clipped,
+            **draft.thoughts(preview=True),
         }
 
 

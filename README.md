@@ -6,9 +6,11 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 在启用完整 Agent 能力的组合中，打开 Agent 即可给小九发消息。上次选中的项目和标签会保留在「项目工作台」，需要时从对话侧栏打开。指定 Room 的链接和借用中的窗口仍进入对应工作台。对话列表读取失败时可以原地重试。只有一个模型时自动选中，有多个时在发送按钮旁选择。没有模型时，点发送按钮旁的“连接模型”打开 AgentConf Client。选供应商，按需填写连接信息并启用模型。点“返回对话”后自动刷新列表，草稿和输入焦点保留。已有模型时，展开模型菜单，点底部的“模型设置”即可打开连接页。已发出的对话沿用原模型，端点失效时可重连或选择其他模型。首次发送时才会装配助手和分支。超时后用原消息重试可取回同一次投递的回执。助手被手动停用后，需要明确选择“启动并发送”。
 
-使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 30 和 Web 修订 37。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
+使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 34 和 Web 修订 41。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
 
-点击「查看过程」可以回看各次工具调用前的中间回复、模型公开的思考摘要和工具状态。私聊有正文或摘要时默认展开。只收到思考信号时显示「已思考」，不保存隐藏推理。只有完整且已采用的模型步骤才进入历史，重启后仍可查看。旧记录可以恢复已经保存的工具前正文。
+私聊和 Room 可在「思考过程」中逐段查看 Chat Completions 端点返回的 `reasoning_content` 和 `reasoning` 文本。两个字段分别保存，内容相同时只显示一次。公开摘要单列为「思考摘要」，只有信号时显示「已思考」。点击「收起过程」或「查看过程」切换显示。非流式端点完成后才能看到文本。
+
+思考文本与回复正文分开，沿用会话的读取权限，不附加到后续模型输入。Room 中有权查看该轮详情的用户也能看到思考文本。实时预览每个字段最多显示最近 8 KiB。完整且已采用的步骤可在重启后回看，长记录按块读取。没有结果映射窗口的旧内核受单帧预算限制，长思考可能截断。旧版仅记录思考信号的历史无法补回原文。回退至 Core 修订 34 之前须恢复配套的升级前备份。
 
 ## 发送附件
 
@@ -30,11 +32,15 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 输入框底部可切换模型。下一次发送时只修改本对话的模型，继续使用原上下文。其他窗口已切换模型时，系统保留输入并提示核对。回复中仍可起草下一条消息，等待结束或点“停止回复”后即可继续发送、切换模型或归档。等待执行的消息尚未生成可停止的轮次，此时不会停止整位助手。
 
+点击输入框底部的模型名，在同一个菜单里选模型和推理强度。换模型时恢复默认，菜单保持展开，可接着选档。启用推理的模型提供默认、低、中、高、Max 五个候选档位。「默认」沿用端点设置，Max 按 `max` 提交。各模型支持的档位不同，端点明确拒绝时请换档或选回默认后重新发送，系统不会自动重发。
+
+改动从下一条消息起生效，只影响当前会话。草稿与未确认的重试会保留原选择。回复期间不能修改推理强度。
+
 每个 Subject 主库只认领一位小九。新对话使用独立的空分支，续聊沿用该对话的模型和历史。默认启用 `ghrah.core@0.6.0` 的 `conversation`，完整组合还会自动准备文件工具和会议技能。点击“项目工作台”可继续管理其他项目，原有 Room 链接、外借 Room 和已选项目仍进入原工作台。
 
 小九需要澄清任务时，可在原对话提出一至三个问题。填写文本、选择选项或补充其他答案后，点击「提交答复」即可继续。点击「取消提问」会将取消结果交给小九，点击「停止回复」可中断整轮。刷新或重启后可以回到原对话继续答题。未提交的答案只保留在当前表单中。回答问题不会批准命令或文件写入。
 
-项目服务与 Web 须配套升级至修订 37。开放 Room 人工答复和助手成员查询、更新后，小九在首次发送时默认装配 `ghrah.human_input@0.1.0/ask`，已有助手在升级后下次发送时补齐。问答独立于文件、命令和技能面板。配套的 `ghrah.core@0.6.0/read_payload` 只能按引用读取当前分支的折叠正文，可用于取回长答复。已有同名绑定或撤权决定保留，手动移除后不会随新对话恢复。
+项目服务与 Web 须配套升级至修订 41。开放 Room 人工答复和助手成员查询、更新后，小九在首次发送时默认装配 `ghrah.human_input@0.1.0/ask`，已有助手在升级后下次发送时补齐。问答独立于文件、命令和技能面板。配套的 `ghrah.core@0.6.0/read_payload` 只能按引用读取当前分支的折叠正文，可用于取回长答复。已有同名绑定或撤权决定保留，手动移除后不会随新对话恢复。
 
 ## 把会议记录交给小九
 
@@ -68,6 +74,8 @@ Linux 上的小九使用 Bubblewrap 在禁网沙箱中执行命令。命令可�
 首次有效发送在 `workspace_root` 下创建专用子目录。未设置时使用 Subject 数据目录同级的 `workspace/`。根目录受保护或目录身份变更会停用文件访问。已有私聊沿用原身份，保留手工设置和管理员拒绝。个人空间的 Workspace 库升级到 v6，已有 v5 对话沿用助手文件。回退应用前须从升级前的备份恢复配套数据库。请单独保存文件目录。
 
 要启用本机选择，先将 Observer 后端和桌面壳升级到修订 10 和 7，使用 0.3.0-alpha.3 或更新的 Tauri 宿主，再在组合的 `[settings.observer]` 中设置 `desktop_directory_pickers = ["subject"]`。保留普通 Web 入口时无须新增桌面专用声明。若已有 `desktop_applications.subject` 声明，还要把 `directoryPicker` 加入可选能力。只有获得许可的根视图会显示原生按钮，选择路径后仍需确认本对话的读写权限。
+
+完整组合通过 `POST /api/subject/project/personal-chat-model` 查询所选端点的推理能力和本会话的档位，需授予 Observer `personal_chat_model`。该查询不创建助手或分支。私聊发送的 `reasoning_effort` 支持 `low`、`medium`、`high`、`max` 和 `default`，缺省时同一模型沿用分支配置。更改已有覆盖时，`expected_reasoning_effort` 应为原档位。服务核对模型能力和分支版本，配置与消息共用原会话地址。旧组合没有查询入口时仍可发送普通消息。Core 修订 33 之前的版本无法读取含 `max` 的配置快照，降级时请配套恢复升级前的停机备份。
 
 私聊首次添加附件时调用 `POST /api/subject/project/personal-chat-draft`。完整组合向 Observer 授予 `personal_chat_draft` 以及 Room 已有的 `room_attachment_reserve`、`room_attachment_begin`、`room_attachment_append`、`room_attachment_finish`、`room_attachment_abort` 和 `room_attachment_read`。保留原有模型侧附件读取授权。缺少该组发布动作时私聊隐藏「+」，仍可发送文字。发送只带当前对话的 `attachment_ids`，重试保留原次序。
 
@@ -116,8 +124,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 37，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 30、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 37，导出 `subject` 和[入口图标](web/src/icons/manifest.json) | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。图标联验使用 Observer 后端修订 14 和壳修订 26 |
+| ghrah-subject | 0.3.0-alpha.0 修订 41，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 34、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 41，导出 `subject` 和[入口图标](web/src/icons/manifest.json) | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。图标联验使用 Observer 后端修订 14 和壳修订 26 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |

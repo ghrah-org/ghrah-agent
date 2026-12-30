@@ -285,6 +285,10 @@ class EndpointModel:
         return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
 
     async def _post(self, body: dict, draft: Draft | None) -> dict:
+        has_effort = "reasoning_effort" in body or any(
+            isinstance(body.get(key), dict) and "effort" in body[key]
+            for key in ("reasoning", "output_config")
+        )
         while True:
             async with self.session.post(
                 self.url,
@@ -298,14 +302,24 @@ class EndpointModel:
                     raise ModelError("MODEL_RATE_LIMITED")
                 if response.status in {401, 403}:
                     raise ModelError("MODEL_ACCESS_DENIED")
-                if response.status in (400, 422) and draft is not None:
-                    # 仅在端点明确拒绝流式字段时降级，不重放已接收的流或其他失败。
+                if response.status in (400, 422) and (draft is not None or has_effort):
+                    # 推理档位被拒绝时保留原选择，由用户决定是否换档重发。
                     try:
                         failure = await response.json(content_type=None)
                     except ValueError:
                         failure = None
                     error = failure.get("error") if isinstance(failure, dict) else None
                     param = error.get("param") if isinstance(error, dict) else None
+                    if has_effort:
+                        message = error.get("message") if isinstance(error, dict) else None
+                        fields = ("reasoning_effort", "reasoning.effort", "output_config.effort")
+                        if param in (*fields, "reasoning", "thinking", "output_config") or (
+                            isinstance(message, str)
+                            and any(key in message.lower() for key in fields)
+                        ):
+                            raise ModelError("MODEL_EFFORT_UNSUPPORTED")
+                    if draft is None:
+                        raise ModelError("MODEL_REQUEST_FAILED")
                     if (
                         param in ("stream_options", "stream_options.include_usage")
                         and "stream_options" in body
@@ -368,12 +382,8 @@ class EndpointModel:
                     shape = "finish=length"
                     raise ModelError("MODEL_INCOMPLETE")
                 message = choice["message"]
-                if draft and (
-                    message.get("reasoning_content")
-                    or message.get("reasoning")
-                    or message.get("reasoning_summary")
-                ):
-                    draft.thinking(message.get("reasoning_summary"), complete=True)
+                if draft:
+                    draft.chat_thinking(message, complete=True)
                 calls = message.get("tool_calls")
                 content_type = type(message.get("content")).__name__
                 call_count = len(calls) if isinstance(calls, list) else type(calls).__name__

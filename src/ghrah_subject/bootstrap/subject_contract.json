@@ -95,6 +95,7 @@
         "appearance_upload_abort",
         "personal_chat_list",
         "personal_chat_send",
+        "personal_chat_model",
         "personal_chat_files",
         "personal_chat_workspaces",
         "personal_chat_switch",

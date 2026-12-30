@@ -153,7 +153,9 @@ export const RoomCard = defineComponent({
     );
     const remembered = ref<boolean | null>(null);
     const expanded = computed(
-      () => remembered.value ?? ((props.direct && !!detail.value?.model_steps?.some(step => step.text || step.thinking_summary))
+      () => remembered.value ?? ((!!detail.value?.model_steps?.some(step =>
+        (props.direct && step.text) || ((props.direct || props.turn?.status === "open")
+          && (step.thinking_summary || step.reasoning_content || step.reasoning))))
         || props.turn?.status === "waiting_hitl"
         || props.turn?.status === "waiting_human_input"),
     );

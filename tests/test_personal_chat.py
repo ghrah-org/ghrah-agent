@@ -209,7 +209,7 @@ def allow_personal(manifest):
     manifest.write_text(
         manifest.read_text().replace(
             '"room_chat_read", "room_chat_send",',
-            '"room_chat_read", "room_chat_send","personal_chat_list","personal_chat_send",',
+            '"room_chat_read", "room_chat_send","personal_chat_list","personal_chat_model","personal_chat_send",',
         )
     )
 
@@ -333,6 +333,16 @@ async def test_personal_manage_and_switch(tmp_path):
             await asyncio.wait_for(entered.wait(), 10)
             back = {**more, "client_request_id": "back", "expected_endpoint": "future"}
             await call(SEND, back, expected_error="CHAT_BUSY")
+            await call(
+                SEND,
+                {
+                    **more,
+                    "client_request_id": "busy",
+                    "endpoint": "future",
+                    "reasoning_effort": "low",
+                },
+                expected_error="CHAT_BUSY",
+            )
             await call("project/room-archive", revision, expected_error="CHAT_BUSY")
             turns = (await call("/api/project-room/transcript", scope))["turns"]
             target = {
@@ -377,4 +387,100 @@ async def test_personal_manage_and_switch(tmp_path):
             assert latest["title"] == "新的名字" and latest["endpoint"] == "fixture-model"
     finally:
         release.set()
+        await runner.cleanup()
+
+
+async def test_personal_reasoning_effort(tmp_path):
+    """推理强度随分支生效，换模型清除，重试和并发修改不能覆盖原选择。"""
+    from agentconf import AgentsConfig, CapabilityProfile
+
+    calls = []
+
+    async def infer(request):
+        calls.append(await request.json())
+        return _reply(text="已收到")
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", infer)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        manifest = model_edition(tmp_path, runner.addresses[0][1])
+        allow_personal(manifest)
+        with AgentsConfig(tmp_path / "agentconf.db") as config:
+            config.catalog_create(
+                CapabilityProfile(
+                    model_key="local/plain", display_name="普通", supports_reasoning=False
+                )
+            )
+            config.create_model_endpoint(
+                "test-provider",
+                "plain",
+                "plain",
+                "openai.chat_completions",
+                capabilities_key="local/plain",
+            )
+        model = "project/personal-chat-model"
+        target = {"endpoint": "fixture-model"}
+        chat = {**target, "chat_id": "f" * 32}
+        first = {
+            **chat,
+            "mode": "new",
+            "text": "开始",
+            "client_request_id": "first",
+            "reasoning_effort": "high",
+        }
+        db = tmp_path / "core/core.sqlite3"
+        async with _edition(manifest, {}) as call:
+            assert await call(model, target) == {"supported": True, "reasoning_effort": None}
+            assert not (await call(model, {"endpoint": "plain"}))["supported"]
+            await call(
+                SEND, {**first, "reasoning_effort": "ultra"}, expected_error="INVALID_ARGUMENT"
+            )
+            await call(SEND, {**first, "endpoint": "plain"}, expected_error="REASONING_UNAVAILABLE")
+            assert not (await call(LIST, {}))["items"]
+            ack = await call(SEND, first)
+            await _wait_delivery(db, ack["delivery_id"], "completed")
+            assert calls[-1]["reasoning_effort"] == "high"
+            assert await call(SEND, first) == ack
+            await call(
+                SEND, {**first, "reasoning_effort": "low"}, expected_error="IDEMPOTENCY_CONFLICT"
+            )
+            assert len(calls) == 1
+        async with _edition(manifest, {}) as call:
+            assert await call(model, chat) == {"supported": True, "reasoning_effort": "high"}
+            more = {**chat, "mode": "existing", "text": "继续"}
+
+            async def send(key, **changes):
+                ack = await call(SEND, {**more, "client_request_id": key, **changes})
+                await _wait_delivery(db, ack["delivery_id"], "completed")
+                return calls[-1]
+
+            assert (await send("legacy"))["reasoning_effort"] == "high"
+            maximum = await send(
+                "maximum", reasoning_effort="max", expected_reasoning_effort="high"
+            )
+            assert maximum["reasoning_effort"] == "max"
+            assert (await call(model, chat))["reasoning_effort"] == "max"
+            low = await send("lower", reasoning_effort="low", expected_reasoning_effort="max")
+            assert low["reasoning_effort"] == "low"
+            await call(
+                SEND,
+                {
+                    **more,
+                    "client_request_id": "stale",
+                    "reasoning_effort": "medium",
+                    "expected_reasoning_effort": "high",
+                },
+                expected_error="MODEL_CHANGED",
+            )
+            assert (await call(model, chat))["reasoning_effort"] == "low"
+            reset = await send("reset", reasoning_effort="default", expected_reasoning_effort="low")
+            assert "reasoning_effort" not in reset
+            assert (await send("medium", reasoning_effort="medium"))["reasoning_effort"] == "medium"
+            switch = await send("switch", expected_endpoint="fixture-model", endpoint="plain")
+            assert "reasoning_effort" not in switch and switch["model"] == "plain"
+            assert len(calls) == 7
+    finally:
         await runner.cleanup()

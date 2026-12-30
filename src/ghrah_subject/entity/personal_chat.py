@@ -146,6 +146,18 @@ class PersonalChatSwitchOutputDTO(CommandResult):
 
 
 @dataclass(frozen=True, slots=True)
+class PersonalChatModelInputDTO:
+    endpoint: str
+    chat_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatModelOutputDTO:
+    supported: bool
+    reasoning_effort: Literal["low", "medium", "high", "max"] | None
+
+
+@dataclass(frozen=True, slots=True)
 class PersonalChatSendInputDTO:
     chat_id: str
     client_request_id: str
@@ -157,6 +169,9 @@ class PersonalChatSendInputDTO:
     directory: DirectoryGrant | None = None
     workspace_revision: int = 0
     attachment_ids: tuple[str, ...] = ()
+    # 缺省沿用同一分支的设置，显式 default 清除覆盖。
+    reasoning_effort: Literal["default", "low", "medium", "high", "max"] | None = None
+    expected_reasoning_effort: Literal["low", "medium", "high", "max"] | None = None
 
 
 @dataclass(frozen=True, slots=True)

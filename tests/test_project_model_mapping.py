@@ -188,6 +188,7 @@ async def test_large_mixed_reply_and_room_detail_survive_control_frame_budget(tm
     import json
 
     visible, final = "继续核对" * 6500, "核对完成" * 7500
+    reasoning = "分批比对数据。" * 5000
     tool_ids = ["one", "two", "three"]
     calls = [
         {
@@ -204,13 +205,14 @@ async def test_large_mixed_reply_and_room_detail_survive_control_frame_budget(tm
         tools = [entry for entry in messages if entry["role"] == "tool"]
         if not tools:
             seen.append("first")
-            message = {"content": visible, "tool_calls": calls}
+            message = {"content": visible, "tool_calls": calls, "reasoning_content": reasoning}
         else:
             seen.append("followup")
             assert [entry["tool_call_id"] for entry in tools] == tool_ids
             assistant = next(entry for entry in messages if entry.get("tool_calls"))
             assert assistant["content"] == visible
-            message = {"content": final}
+            assert reasoning not in str(messages)
+            message = {"content": final, "reasoning": reasoning}
         return web.json_response({"choices": [{"message": message}]})
 
     app = web.Application()
@@ -245,6 +247,7 @@ async def test_large_mixed_reply_and_room_detail_survive_control_frame_budget(tm
             route = "/api/project-room/transcript"
             summary = (await call(route, address))["turns"][0]
             assert summary["turn_id"] == turn and summary["detail_pending"]
+            assert "model_steps" not in summary
             address_detail = {"turn_id": turn, "agent_id": scope["agent_id"], "offset": 1}
             await call(
                 route,
@@ -282,6 +285,9 @@ async def test_large_mixed_reply_and_room_detail_survive_control_frame_budget(tm
                 pages += 1
             detail = json.loads(payload)
             assert detail["reply"]["text"] == final
+            before, after = detail["model_steps"]
+            assert before["before_call"] == "one" and before["reasoning_content"] == reasoning
+            assert after["before_call"] is None and after["reasoning"] == reasoning
             assert [item["call_id"] for item in detail["tool_calls"]] == tool_ids
             assert pages > 1
             assert seen == ["first", "followup"]

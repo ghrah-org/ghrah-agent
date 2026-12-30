@@ -4,10 +4,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { createSSRApp, ref } from "vue";
+import { createSSRApp, effectScope, nextTick, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { personalInput, usePersonalHistory } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
+import { usePersonalReasoning } from "../../src/personal-reasoning.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
 import { PersonalToolbar } from "../../src/personal-toolbar.ts";
 import { workspaceGroups, useWorkspaceSidebar } from "../../src/personal-sidebar.ts";
@@ -396,4 +397,64 @@ test("侧栏按页读取归属和默认权限，分组浏览不发切换请求",
   assert.match(html, /在“资料”中新建会话/);
   assert.match(html, /管理本对话的工作区/);
   assert.match(html, /aria-current="true"/);
+});
+
+test("推理档位随草稿和原号重试恢复，不沿用其他端点的覆盖", () => {
+  const chat = accepted(receipt, attempt, null);
+  const choice = { reasoning_effort: "default", expected_reasoning_effort: "high" };
+  const draft = { text: "续聊", base: chat.endpoint, endpoint: chat.endpoint, ...choice };
+  assert.deepEqual(restoreDraft(JSON.stringify(draft), chat).reasoning, choice);
+  assert.equal(restoreDraft(JSON.stringify(draft), { ...chat, endpoint: "另一个" }).reasoning, undefined);
+  const retry = { ...attempt, mode: "existing", text: draft.text, ...choice };
+  const restore = (a: object) => restoreDraft(JSON.stringify({ text: draft.text, attempt: a }), chat);
+  assert.deepEqual(restore(retry).attempt, retry);
+  const maximum = { ...retry, reasoning_effort: "max" };
+  assert.deepEqual(restore(maximum).attempt, maximum);
+  assert.equal(restore({ ...retry, reasoning_effort: "ultra" }).attempt, null);
+  assert.equal(restore({ ...retry, expected_reasoning_effort: "default" }).attempt, null);
+  assert.equal(restore({ ...retry, reasoning_effort: undefined }).attempt, null);
+});
+
+test("延迟返回的旧模型能力不会覆盖当前选择，关闭推理后仍可恢复默认", async () => {
+  const scope = effectScope();
+  const chat = ref(accepted(receipt, attempt, null));
+  const model = ref(chat.value.endpoint);
+  const pending = Promise.withResolvers<unknown>();
+  let info = { supported: true, reasoning_effort: "high" };
+  const api = { call: async (_action: string, args: Record<string, unknown>) =>
+    args.endpoint === "旧模型" ? pending.promise : info };
+  const reasoning = scope.run(() => usePersonalReasoning(api, chat, model,
+    ref([model.value, "旧模型"]), () => {}))!;
+  try {
+    await nextTick();
+    assert.deepEqual(reasoning.fields(), { reasoning_effort: "high", expected_reasoning_effort: "high" });
+    assert.equal(reasoning.supported.value, true);
+    model.value = "旧模型";
+    await nextTick();
+    assert.equal(reasoning.effort.value, "default");
+    assert.equal(reasoning.supported.value, false);
+    model.value = chat.value.endpoint;
+    info = { supported: false, reasoning_effort: "high" };
+    await nextTick();
+    pending.resolve({ supported: true, reasoning_effort: "low" });
+    await pending.promise;
+    await nextTick();
+    assert.equal(reasoning.effort.value, "high");
+    reasoning.choose("low");
+    assert.equal(reasoning.fields().reasoning_effort, "high");
+    reasoning.choose("default");
+    assert.deepEqual(reasoning.fields(), { reasoning_effort: "default", expected_reasoning_effort: "high" });
+    assert.equal(reasoning.effort.value, "default");
+    assert.equal(reasoning.supported.value, false);
+  } finally { scope.stop(); }
+});
+
+
+test("模型与 Max 共用一个菜单按钮，未启用推理的端点只显示模型名", async () => {
+  const props = { models: ["示例"], model: "示例" };
+  const html = await renderToString(createSSRApp(PersonalModelMenu, { ...props, supported: true, effort: "max" }));
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.match(html, /示例 · 推理强度 Max/);
+  assert.doesNotMatch(html, /<select/);
+  assert.doesNotMatch(await renderToString(createSSRApp(PersonalModelMenu, props)), /推理强度/);
 });

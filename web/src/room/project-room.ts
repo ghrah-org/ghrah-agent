@@ -17,7 +17,7 @@ import type { ViewportPosition } from "./room-viewport.ts";
 import { useRoomViewport } from "./room-viewport.ts";
 import { readTurnDetail } from "./room-turn-detail.ts";
 import { RoomCard, roomCardStyles } from "./room-card.ts";
-import { usePreviews } from "./previews.ts";
+import { usePreviews, type Draft } from "./previews.ts";
 import { turnCard } from "./turn-card.ts";
 import type { TurnData } from "./turn-data.ts";
 import { isTurnControlTarget, isTurnData, sameTurn, turnSequence, turnStateLabels } from "./turn-data.ts";
@@ -80,7 +80,7 @@ function active(turn: Turn) {
 }
 
 function turnRow(
-  row: Turn, scope: ProjectRoomAddress, now: number, host: ObserverHost, preview: string | undefined, attachmentsEnabled: boolean,
+  row: Turn, scope: ProjectRoomAddress, now: number, host: ObserverHost, preview: Draft | undefined, attachmentsEnabled: boolean,
   controls: ReturnType<typeof h> | null, humanInput: ReturnType<typeof h> | null,
   detail: ReturnType<typeof h> | null,
 ) {

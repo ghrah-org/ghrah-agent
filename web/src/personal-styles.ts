@@ -272,8 +272,10 @@ export const personalStyles = `
 .subject-direct .pc-model { position: relative; display: flex; justify-content: flex-end; flex: 1; min-width: 0 }
 .subject-direct .pc-model-trigger {
   position: relative; padding-inline: 10px 29px; max-width: min(20rem,100%); font-size: .93em;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap;
 }
+.subject-direct .pc-model-trigger bdi { overflow: hidden; text-overflow: ellipsis }
+.subject-direct .pc-effort-label { flex: none; color: var(--pc-muted) }
 .subject-direct .pc-model-trigger::after {
   content: ""; position: absolute; right: 12px; top: calc(50% - 5px); width: 6px; height: 6px;
   transform: rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; pointer-events: none;
@@ -283,10 +285,10 @@ export const personalStyles = `
 .subject-direct .pc-model-menu {
   position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 2; width: min(100%,300px);
   display: flex; flex-direction: column; max-height: min(350px, 100cqh - 135px);
-  padding: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 14px;
+  overflow: auto; padding: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 14px;
   box-shadow: 0 8px 30px #1b234527; font-size: .95em;
 }
-.subject-direct .pc-model-list { overflow: auto; overscroll-behavior: contain; padding-bottom: 6px;
+.subject-direct .pc-model-list { min-height: 44px; overflow: auto; overscroll-behavior: contain; padding-bottom: 6px;
   margin-bottom: 5px; border-bottom: 1px solid var(--pc-line) }
 .subject-direct .pc-model-menu button, .subject-direct .pc-connect {
   display: flex; align-items: center; gap: 9px; text-align: start; padding: 9px 12px;
@@ -295,6 +297,14 @@ export const personalStyles = `
 .subject-direct .pc-model-menu button:disabled { color: var(--pc-muted) }
 .subject-direct .pc-model-menu button[aria-checked=true] { color: var(--pc-accent); background: var(--pc-faint) }
 .subject-direct .pc-model-menu bdi { flex: 1; overflow-wrap: anywhere }
+.subject-direct .pc-effort-group { padding: 4px 6px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--pc-line) }
+.subject-direct .pc-effort-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; margin: 0 4px 8px }
+.subject-direct .pc-effort-heading strong { font-weight: 600 }
+.subject-direct .pc-efforts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: var(--pc-faint) }
+.subject-direct .pc-efforts button { justify-content: center; padding: 5px 0; border-radius: 7px; white-space: nowrap }
+.subject-direct .pc-efforts button[aria-checked=true] {
+  background: var(--pc-bg); box-shadow: 0 1px 4px #1b234520; font-weight: 600; color: var(--pc-accent);
+}
 .subject-direct .pc-connect { background: var(--pc-faint); font-size: .94em }
 .subject-direct .pc-config { display: flex; align-items: center; flex-wrap: wrap }
 .subject-direct .pc-send { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white); flex: none; font-weight: 600 }

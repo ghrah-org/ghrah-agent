@@ -14,6 +14,13 @@ from ..actions import Action, implements
 class PersonalChatFacade:
     service: PersonalChat
 
+    @implements(Action.PERSONAL_CHAT_MODEL)
+    async def model(
+        self, ctx: CallContext, request: dto.PersonalChatModelInputDTO
+    ) -> dto.PersonalChatModelOutputDTO:
+        """只读取目标端点的推理能力和当前私聊的档位。"""
+        return await self.service.model(ctx, request)
+
     @implements(Action.PERSONAL_CHAT_LIST)
     async def list(
         self, ctx: CallContext, request: dto.PersonalChatListInputDTO

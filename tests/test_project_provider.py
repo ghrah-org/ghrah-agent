@@ -262,7 +262,7 @@ def test_template_member_options_contract_routes_and_grants_stay_aligned():
     routes = service["observer"]["abilities"]["routes"]
     assert service["observer"]["abilities"]["scheme"] == "project"
     assert service["observer"]["abilities"]["resource"] == "/browser"
-    for action in ("personal_chat_list", "personal_chat_send"):
+    for action in ("personal_chat_list", "personal_chat_model", "personal_chat_send"):
         slug = action.replace("_", "-")
         assert routes[slug] == {
             "method": "POST",

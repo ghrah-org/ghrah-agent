@@ -22,6 +22,8 @@ from ..entity.personal_chat import (
     PersonalChatFilesOutputDTO,
     PersonalChatListInputDTO,
     PersonalChatListOutputDTO,
+    PersonalChatModelInputDTO,
+    PersonalChatModelOutputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSendOutputDTO,
     PersonalChatSkillSetInputDTO,
@@ -92,8 +94,14 @@ def require_idle(page: dict) -> None:
 
 class PersonalChat:
     def __init__(
-        self, store: Store, call: Call, lifecycle: asyncio.Lock, abilities: Abilities
+        self,
+        store: Store,
+        call: Call,
+        lifecycle: asyncio.Lock,
+        abilities: Abilities,
+        lookup_endpoint: Callable[[str], Awaitable[dict | None]],
     ) -> None:
+        self.lookup_endpoint = lookup_endpoint
         self.abilities = abilities
         self.ask_enabled = False
         self.documents: Documents | None = None
@@ -339,17 +347,61 @@ class PersonalChat:
             self.store.save_chat(c)
         return c
 
+    async def model(
+        self, ctx: CallContext, req: PersonalChatModelInputDTO
+    ) -> PersonalChatModelOutputDTO:
+        """新草稿只查询端点，续聊从 Core 的分支快照回读，不复制配置。"""
+        if not is_endpoint_name(req.endpoint):
+            raise SubjectError("INVALID_ARGUMENT", "模型名称无效")
+        if req.chat_id is not None:
+            chat = self._confirmed(req.chat_id)
+            if chat.endpoint == req.endpoint:
+                snapshot = await self.call(
+                    ctx, "project_agent_branch_configuration", chat.address(self.store.assistant())
+                )
+                config = snapshot["configuration"]
+                if (
+                    snapshot.get("pending_configuration")
+                    or config["model_endpoint"] != req.endpoint
+                ):
+                    raise SubjectError("MODEL_CHANGED", "请核对对话模型")
+                options = config.get("model_options") or {}
+                profile = snapshot.get("endpoint_profile") or {}
+                return PersonalChatModelOutputDTO(
+                    profile.get("reasoning") is True and options.get("reasoning") is not False,
+                    options.get("reasoning_effort"),
+                )
+        profile = await self.lookup_endpoint(req.endpoint)
+        return PersonalChatModelOutputDTO(bool(profile and profile.get("reasoning") is True), None)
+
     async def _model(
         self, ctx: CallContext, address: dict, req: PersonalChatSendInputDTO, sequence: int
     ) -> None:
         current = await self.call(ctx, "project_agent_branch_configuration", address)
         if current.get("pending_configuration"):
             raise SubjectError("MODEL_CHANGED", "模型变更尚未生效")
-        if current["configuration"]["model_endpoint"] != req.endpoint:
+        config = current["configuration"]
+        options = config.get("model_options") or {}
+        switching = config["model_endpoint"] != req.endpoint
+        previous = options.get("reasoning_effort")
+        effort = None if req.reasoning_effort == "default" else req.reasoning_effort
+        if req.reasoning_effort is None and not switching:
+            effort = previous
+        if effort and (
+            options.get("reasoning") is False
+            or (
+                not switching
+                and (current.get("endpoint_profile") or {}).get("reasoning") is not True
+            )
+        ):
+            raise SubjectError("REASONING_UNAVAILABLE", "当前模型未启用推理强度控制")
+        if switching or previous != effort:
             operation = "model_" + req.chat_id
             if req.mode == "existing":
-                if req.expected_endpoint != current["configuration"]["model_endpoint"]:
+                if switching and req.expected_endpoint != config["model_endpoint"]:
                     raise SubjectError("MODEL_CHANGED", "当前对话的模型已变更")
+                if not switching and previous != req.expected_reasoning_effort:
+                    raise SubjectError("MODEL_CHANGED", "当前对话的推理强度已变更")
                 page = await self.call(
                     ctx,
                     "room_chat_read",
@@ -374,8 +426,9 @@ class PersonalChat:
                         else {}
                     ),
                     "configuration": {
-                        **current["configuration"],
+                        **config,
                         "model_endpoint": req.endpoint,
+                        "model_options": {**options, "reasoning_effort": effort},
                     },
                     "tool_policy_editable": False,
                 },
@@ -384,6 +437,8 @@ class PersonalChat:
             if (
                 current.get("pending_configuration")
                 or current["configuration"]["model_endpoint"] != req.endpoint
+                or (current["configuration"].get("model_options") or {}).get("reasoning_effort")
+                != effort
             ):
                 raise SubjectError("MODEL_CHANGED", "模型变更尚未生效")
 
@@ -425,6 +480,10 @@ class PersonalChat:
             or (req.mode == "existing" and req.directory)
         ):
             raise SubjectError("INVALID_ARGUMENT", "只能在首次发送时指定目录")
+        if req.expected_reasoning_effort is not None and (
+            req.mode != "existing" or req.reasoning_effort is None
+        ):
+            raise SubjectError("INVALID_ARGUMENT", "推理强度变更需要核对原配置")
         if req.expected_endpoint is not None and (
             req.mode != "existing" or not is_endpoint_name(req.expected_endpoint)
         ):
@@ -475,6 +534,12 @@ class PersonalChat:
                 cursor = page["next_cursor"]
                 if cursor is None:
                     raise SubjectError("MODEL_UNAVAILABLE", "所选模型不可用，请重新选择")
+            if req.reasoning_effort not in (None, "default") and (
+                req.mode == "new" or req.expected_endpoint is not None
+            ):
+                profile = await self.lookup_endpoint(req.endpoint)
+                if not profile or profile.get("reasoning") is not True:
+                    raise SubjectError("REASONING_UNAVAILABLE", "所选模型未启用推理强度控制")
             chat, sequence = self.store.reserve(req)
             try:
                 a = await self._assistant(ctx)

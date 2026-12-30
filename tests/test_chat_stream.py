@@ -41,14 +41,14 @@ _DONE = b"data: [DONE]\n\n"
 
 
 async def test_interleaved_calls() -> None:
-    """按索引还原函数和 JSON，参数及隐藏推理不参加预览。"""
+    """按索引还原函数和 JSON，参数不参加预览，思考与正文隔离。"""
     draft = Draft()
     wire = (
         b": heartbeat\r\n\r\n"
         + _frame(
             {
                 "role": "assistant",
-                "reasoning_content": "隐藏",
+                "reasoning_content": "按序读取",
                 "content": "正在",
                 "tool_calls": [
                     {
@@ -93,6 +93,7 @@ async def test_interleaved_calls() -> None:
     assert calls[1].name == "read_file" and calls[1].arguments == {"file_path": "内容.md"}
     assert draft.text.decode() == calls[0].visible_text == "正在整理"
     assert result["usage"] == {"completion_tokens": 9}
+    assert draft.thoughts(preview=True) == {"reasoning_content": "按序读取"}
 
 
 @pytest.mark.parametrize(
@@ -189,3 +190,67 @@ async def test_explicit_stream_rejection() -> None:
     assert requests[1:] == [{"stream": True}, {}]
     with pytest.raises(ModelError, match="MODEL_REQUEST_FAILED"):
         await send()
+
+
+@pytest.mark.parametrize(
+    "body,error,code",
+    [
+        ({"reasoning_effort": "max"}, {"param": "reasoning_effort"}, "MODEL_EFFORT_UNSUPPORTED"),
+        (
+            {"reasoning": {"effort": "max"}},
+            {"param": "reasoning.effort"},
+            "MODEL_EFFORT_UNSUPPORTED",
+        ),
+        (
+            {"output_config": {"effort": "max"}},
+            {"message": "Invalid output_config.effort"},
+            "MODEL_EFFORT_UNSUPPORTED",
+        ),
+        ({"reasoning_effort": "max"}, {"param": "tools"}, "MODEL_REQUEST_FAILED"),
+        ({}, {"param": "reasoning_effort"}, "MODEL_REQUEST_FAILED"),
+    ],
+)
+async def test_effort_rejection_is_not_replayed(body, error, code):
+    """拒绝档位时不擅自降低强度或重放请求，其他字段错误单独处理。"""
+    post = MagicMock()
+    post.return_value.__aenter__.return_value = SimpleNamespace(
+        status=400, json=AsyncMock(return_value={"error": error})
+    )
+    endpoint = SimpleNamespace(
+        session=SimpleNamespace(post=post), url="", headers={}, query={}, timeout=None
+    )
+    with pytest.raises(ModelError, match=code):
+        await EndpointModel._post(endpoint, body, None)
+    post.assert_called_once()
+
+
+def test_thinking_revisions_and_limits() -> None:
+    """没有回复正文时也逐次发布新快照，长文本单独保留完整值。"""
+    from ghrah.project_runtime.model_contract import MAX_INPUT_BYTES
+    from ghrah_kernel.payloads import encode_payload
+
+    from ghrah_subject.agent_runtime.project_model import _fit_thoughts
+
+    registry = WorkerPreviews()
+    ctx = SimpleNamespace(session_id="session", caller_domain_id="domain")
+    request = {"call_id": "id", "read_preview": "token", "after": 0}
+    with registry.capture(ctx, "id", "token"):
+        draft = current_draft.get()
+        draft.chat_thinking({"reasoning": "开头", "reasoning_content": {"secret": "不可见"}})
+        first = registry.read(ctx, request)
+        assert first["reasoning"] == "开头" and "reasoning_content" not in first
+        draft.chat_thinking({"reasoning": "续段", "reasoning_summary": "摘要"})
+        second = registry.read(ctx, {**request, "after": first["seq"]})
+        assert second["reasoning"] == "开头续段" and second["thinking_summary"] == "摘要"
+        assert second["text"] == "" and not registry.read(ctx, {**request, "after": second["seq"]})
+        long = "九" * 23000
+        draft.chat_thinking({"reasoning_content": long, "reasoning": "\x01" * 10000})
+        tail = registry.read(ctx, request)
+        assert len(encode_payload(tail)) < MAX_INPUT_BYTES
+        assert tail["reasoning_content"].startswith("…") and "�" not in tail["reasoning_content"]
+        full = draft.thoughts(preview=False)
+        assert full["reasoning_content"] == long
+        reply = {"text": "正式回复"}
+        _fit_thoughts(reply, full)
+        assert len(encode_payload(reply)) <= MAX_INPUT_BYTES and reply["text"] == "正式回复"
+        assert reply["reasoning_content"].endswith("…") and reply["reasoning"].endswith("…")

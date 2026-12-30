@@ -94,9 +94,11 @@ async def generate_step(
             reply["error"] = "REPLY_TOO_LARGE"
     draft = current_draft.get()
     if reply["error"] is None and draft is not None and draft.thinking_summary is not None:
-        reply["thinking_summary"] = draft.thinking_summary
-        if not mapped and len(encode_payload(reply)) > MAX_INPUT_BYTES:
-            del reply["thinking_summary"]
+        thoughts = draft.thoughts(preview=False)
+        if mapped:
+            reply.update(thoughts)
+        else:
+            _fit_thoughts(reply, thoughts)
     if reply["error"] is not None:
         reply["diagnostic"] = diagnostic or "stage=model_port"
         LOGGER.warning(
@@ -106,6 +108,29 @@ async def generate_step(
             diagnostic or "stage=model_port",
         )
     return ProviderResult(reply, "NO_EFFECT")
+
+
+def _fit_thoughts(reply: dict, thoughts: dict[str, str]) -> None:
+    """旧内核没有结果窗口时优先送达回复和工具调用，为思考字段均分余量。"""
+    if len(encode_payload({**reply, **thoughts})) <= MAX_INPUT_BYTES:
+        reply.update(thoughts)
+        return
+    for count, (key, value) in enumerate(thoughts.items()):
+        free = MAX_INPUT_BYTES - len(encode_payload({**reply, key: ""}))
+        if free < 3:
+            continue
+        budget = free // (len(thoughts) - count)
+        if len(encode_payload(value)) - 2 > budget:
+            # 以实际 JSON 转义后的长度为准。
+            low, high = 0, min(len(value), budget)
+            while low < high:
+                mid = (low + high + 1) // 2
+                if len(encode_payload(value[:mid] + "…")) - 2 <= budget:
+                    low = mid
+                else:
+                    high = mid - 1
+            value = value[:low] + "…"
+        reply[key] = value
 
 
 def _reply_error(result: object, *, mapped: bool) -> str | None:

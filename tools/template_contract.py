@@ -52,6 +52,7 @@ def contract(root: Path = ROOT) -> dict:
     feature = service["observer"]["abilities"]
     for action in (
         "personal_chat_list",
+        "personal_chat_model",
         "personal_chat_send",
         "personal_chat_files",
         "personal_chat_workspaces",
