@@ -9,6 +9,7 @@ import { renderToString } from "vue/server-renderer";
 import { personalApproval } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
+import { PersonalToolbar } from "../../src/personal-toolbar.ts";
 import { workspaceGroups, useWorkspaceSidebar } from "../../src/personal-sidebar.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
 import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, openingSelection, restoreDraft, type Send } from "../../src/personal-data.ts";
@@ -275,6 +276,37 @@ test("按完整路径分组，区分同名目录，保留空组、未迁移会�
     ["助手文件", [c]], ["/乙/资料", []], ["/甲/资料", [a]], ["已撤销访问", [b]],
   ]);
   assert.deepEqual(workspaceGroups([a], paths, presets, undefined, true).map(g => g.key), ["/甲/资料"]);
+});
+
+test("工作区管理行显示搜索与当前排序筛选，旧组合隐藏新建工作区", async () => {
+  const render = (supported: boolean) => renderToString(createSSRApp(PersonalToolbar, {
+    order: "title", filter: "archive", query: "收据", supported,
+  }));
+  const html = await render(true);
+  assert.match(html, /aria-label="搜索会话标题".*value="收据"/);
+  assert.match(html, /排序会话 · 按标题排序/);
+  assert.match(html, /筛选会话 · 已归档/);
+  assert.match(html, /aria-label="新建工作区"/);
+  assert.doesNotMatch(await render(false), /新建工作区/);
+});
+
+test("搜索临时展开匹配组，隐藏空组和草稿，清空后恢复折叠", async () => {
+  const chat = { ...accepted(receipt, attempt, null), archived: true };
+  const query = ref("你好");
+  const sidebar = useWorkspaceSidebar({} as ObserverHost, ref(null), ref(null), () => assert.fail(), query);
+  sidebar.supported.value = true;
+  sidebar.folded.value.add("default");
+  const render = () => renderToString(createSSRApp({
+    render: () => sidebar.render([chat], "/甲/资料", false, () => assert.fail(), () => assert.fail()),
+  }));
+  const result = await render();
+  assert.match(result, /已归档 · 你好/);
+  assert.doesNotMatch(result, /资料|pc-blank/);
+  query.value = "";
+  const restored = await render();
+  assert.doesNotMatch(restored, /已归档 · 你好/);
+  assert.match(restored, /pc-blank/);
+  assert.match(restored, /资料/);
 });
 
 test("侧栏按页读取归属和默认权限，分组浏览不发切换请求", async () => {

@@ -12,8 +12,10 @@ from .identifiers import resource_id
 @dataclass(frozen=True, slots=True)
 class PersonalChatListInputDTO:
     before: int | None = None
-    archived: bool = False
+    archived: bool | None = False
     chat_id: str | None = None
+    query: str = ""
+    order: Literal["recent", "oldest", "title"] = "recent"
 
 
 @dataclass(frozen=True, slots=True)

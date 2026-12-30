@@ -30,7 +30,52 @@ export const personalStyles = `
 .subject-direct aside small { display: block; padding: 0 10px }
 .subject-direct aside > small { margin-top: 12px }
 .subject-direct aside > button { text-align: start }
-.subject-direct .pc-new { background: var(--pc-bg); border: 1px solid var(--pc-line); font-weight: 600 }
+.subject-direct .pc-new {
+  display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px;
+  background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight, white); font-weight: 650;
+}
+.subject-direct .pc-new:enabled:hover { background: var(--pc-accent); filter: brightness(1.1) }
+.subject-direct .pc-new:disabled, .subject-direct .pc-tool:disabled { opacity: .55 }
+.subject-direct .pc-tools {
+  display: flex; align-items: center; gap: 2px; position: relative; margin: 5px 0 0;
+  padding-bottom: 10px; border-bottom: 1px solid var(--pc-line);
+}
+.subject-direct .pc-search {
+  display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; height: 33px; margin-inline-end: 3px;
+  padding: 0 7px; border: 1px solid var(--pc-line); border-radius: 9px; color: var(--pc-muted); background: var(--pc-bg);
+}
+.subject-direct .pc-search:focus-within { outline: 2px solid var(--pc-accent); outline-offset: -1px }
+.subject-direct .pc-search svg { flex: none; width: 16px }
+.subject-direct .pc-search input {
+  appearance: none; border: 0; outline: 0; background: transparent; font: inherit; font-size: .92em;
+  color: var(--ghrah-ui-color-text, light-dark(#242840,#ececf6)); min-width: 0; width: 100%; padding: 0;
+}
+.subject-direct .pc-search input::placeholder { color: var(--pc-muted); opacity: 1 }
+.subject-direct .pc-search input:placeholder-shown::-webkit-search-cancel-button { display: none }
+@container (min-width: 651px) and (max-width: 950px) {
+  .subject-direct .pc-search { padding: 0 5px; gap: 3px; margin-inline-end: 0 }
+  .subject-direct .pc-search svg { width: 14px }
+}
+.subject-direct .pc-tool {
+  display: grid; place-items: center; width: clamp(29px,3cqw,34px); height: 33px; padding: 0;
+  color: var(--pc-muted); border-radius: 8px;
+}
+.subject-direct .pc-tool:is(.pc-set,[aria-expanded=true]) {
+  background: color-mix(in srgb, var(--pc-accent) 12%, transparent); color: var(--pc-accent);
+}
+.subject-direct .pc-create { color: inherit }
+.subject-direct .pc-choices {
+  position: absolute; z-index: 2; top: calc(100% - 5px); inset-inline-end: 0; min-width: 158px;
+  padding: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 12px;
+  box-shadow: 0 8px 24px #10132522; max-height: 50cqh; overflow: auto;
+}
+.subject-direct .pc-choices small { padding: 4px 9px; font-size: .86em }
+.subject-direct .pc-choices label {
+  display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 6px 9px; border-radius: 7px;
+}
+.subject-direct .pc-choices input { accent-color: var(--pc-accent); margin: 0 }
+.subject-direct .pc-choices label:has(:checked) { background: var(--pc-faint); font-weight: 600 }
+.subject-direct .pc-choices label:hover { background: var(--pc-line) }
 .subject-direct nav { overflow: auto; flex: 1 }
 .subject-direct nav button { width: 100%; display: block; text-align: start; margin-bottom: 4px }
 .subject-direct :is(nav button,header small,footer small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
