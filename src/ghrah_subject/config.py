@@ -27,10 +27,17 @@ def _path(value: object, field: str) -> Path:
         raise ValueError(f"无法解析 {field}") from exc
 
 
+def _path_values(raw: object, message: str) -> list:
+    """两种路径配置都只接受列表，配置项校验失败统一报告 ValueError。"""
+    match raw:
+        case list():
+            return raw
+        case _:
+            raise ValueError(message)
+
+
 def _paths(settings: Mapping[str, object], field: str) -> tuple[Path, ...]:
-    values = settings.get(field, [])
-    if not isinstance(values, list):
-        raise ValueError(f"{field} 必须是目录列表")
+    values = _path_values(settings.get(field, []), f"{field} 必须是目录列表")
     return tuple(dict.fromkeys(_path(value, field) for value in values))
 
 
@@ -217,9 +224,7 @@ def resolve_launch(
         raise ValueError("launch_inputs 环境键未授权、重复或缺失")
     base = _absolute(raw["base_dir"], "base_dir")
     manifest = _absolute(raw["manifest"], "manifest")
-    protected = raw["init_protected"]
-    if not isinstance(protected, list):
-        raise ValueError("launch_inputs.init_protected 必须是路径列表")
+    protected = _path_values(raw["init_protected"], "launch_inputs.init_protected 必须是路径列表")
     metadata = {
         "manifest": str(manifest),
         "init_protected": [str(_absolute(p, "init_protected")) for p in protected],

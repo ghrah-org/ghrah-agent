@@ -3,7 +3,7 @@
     "ghrah_kernel-0.1.0a0-py3-none-any.whl": "482c59b6f54e170ac9f2bcc846c74bdbfe73524d7f3f3f5e35801ea1d7e52db7"
   },
   "core": {
-    "ghrah_core-0.3.0a0-py3-none-any.whl": "2799070a28b74bd3c17822cf108c00391bb1fc0643a70c7c88f33ec0c1c9bff2",
+    "ghrah_core-0.3.0a0-py3-none-any.whl": "9380620e69b68bf3f39416d5fca0ebb811befda0e98443ebdb38360ccd9cf2e6",
     "python-api-v1.json": "d62b133ed4161b98b0ba320503cce90117c47060f5daaaf1e7ad48fa26209162"
   },
   "manager": {
@@ -12,6 +12,6 @@
   },
   "observer": {
     "ghrah_observer_client-0.1.0-py3-none-any.whl": "985553ba3dc6f39db61b709f4c2e9a7d265f133db41b1c0802e9ae20700e38ca",
-    "ghrah-observer-web-0.2.0.tgz": "e814f3eadc3daa7f39e34ca032ec9185b83765e338560311ade8717af4199dba"
+    "ghrah-observer-web-0.4.0.tgz": "ea0d930a20e9e3cc5befc82f1be554a5b60b4cfe598b0f62926cbb9b904ce93a"
   }
 }

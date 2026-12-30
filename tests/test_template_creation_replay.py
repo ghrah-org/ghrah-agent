@@ -17,6 +17,8 @@ from ghrah.legacy.agents.service.management import AgentManagement
 from ghrah.legacy.core import Core, open_core
 from ghrah.project_runtime.contracts import SUBJECT_PRINCIPAL
 from ghrah_kernel.provider import ProviderFault
+from template_fixture import TemplateFixture
+
 from ghrah_subject.adapters.kernel.core_agents import KernelCoreAgents
 from ghrah_subject.agent_deletion import AgentDeletions
 from ghrah_subject.entity.creation import CoreReceipt, CreationError
@@ -26,7 +28,6 @@ from ghrah_subject.serialization import encode
 from ghrah_subject.storage import SubjectError, open_database
 from ghrah_subject.validation import PAGE_BYTES
 from ghrah_subject.workspaces import Workspaces
-from template_fixture import TemplateFixture
 
 _SAMPLE = Path(__file__).with_name("fixtures") / "template_creation_v15.json"
 _PROJECT = "1" * 32
@@ -371,7 +372,7 @@ def test_registered_agent_reference_and_effective_config(tmp_path: Path) -> None
 def test_escaped_tags_exceed_page_budget_even_without_body(tmp_path: Path) -> None:
     """合法的转义标签可以使一条精简摘要也超过当前管理分页预算。"""
     tags = [str(i).zfill(2) + chr(1) * 126 for i in range(48)]
-    metadata = dict(namespace="a" * 100, name="b" * 100, title=chr(1) * 160, tags=tags)
+    metadata = {"namespace": "a" * 100, "name": "b" * 100, "title": chr(1) * 160, "tags": tags}
     with open_database(tmp_path / "subject.db") as db:
         store = TemplateFixture(db)
         first = store.create("observer", request_id="edge", config={"metadata": metadata}).value

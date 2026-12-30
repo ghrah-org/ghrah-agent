@@ -72,6 +72,11 @@ export function tabKey(tab: WorkspaceTab) {
   return tab.kind === "room" ? `room:${tab.projectId}:${tab.roomId}` : `${tab.kind}:${tab.projectId}`;
 }
 
+/** 本地标签只恢复工作台内容。普通启动始终进入私聊，保留明确的 Room 链接和借还场景。 */
+export function startsInChat(url: URL, host: { borrowed?: boolean; hosting?: boolean }) {
+  return !host.borrowed && !host.hosting && !roomTabFromUrl(url);
+}
+
 function roomTabFromUrl(url: URL): WorkspaceTab | null {
   const projectId = url.searchParams.get("project");
   const roomId = url.searchParams.get("room");

@@ -2,9 +2,10 @@
 
 from typing import get_type_hints
 
+from pydantic import TypeAdapter
+
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.routes import RouteSpec
-from pydantic import TypeAdapter
 
 
 def _schema(model: type) -> dict:

@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from ghrah.legacy.ability.host import HostCall, HostOffer
-from ghrah.legacy.ability.records import JsonValue
+from ghrah.legacy.ability.records import JsonValue, encode_tool_json
 from ghrah.legacy.agents.entity.tool_approval import ApprovedPlan
 from ghrah.legacy.errors import CoreError
 from ghrah_kernel.kernel_client import KernelClient
@@ -13,6 +13,8 @@ from ghrah_kernel.provider import ProviderFault
 
 from .ability_hosts import HostRegistration, SubjectHosts
 from .agent_access import ProjectAgentAccess
+from .personal_workspace import PersonalWorkspace
+from .shell_execution import ShellRequest
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
@@ -36,25 +38,35 @@ class ShellHost:
         """仅提供受管 Shell。"""
         return HostOffer(CONTRACT, (SHELL,))
 
-    def plan(self, call: HostCall) -> dict:
+    async def plan(self, call: HostCall) -> dict:
         """向 Core 提供当前命令、沙箱范围及计划标识。"""
+        if call.ref != SHELL or call.approval is not None:
+            raise CoreError("ACCESS_DENIED", "仅允许试算未批准的 Shell 命令")
         owner, identity = self.workspace.prepare(call)
-        preview = self.workspace.effects.preview(
-            owner,
-            **identity,
-            command=call.arguments["command"],
-            working_dir=call.arguments.get("working_dir"),
+        preview = await self.workspace.effects.shell.plan(
+            ShellRequest(
+                owner,
+                **identity,
+                command=call.arguments["command"],
+                working_dir=call.arguments.get("working_dir"),
+            )
         )
         if preview["decision"] != "allow":
             reason = preview["reason"]
             raise CoreError(reason["code"], reason["message"])
-        return {
+        prompt = {
             "command": call.arguments["command"],
             **{
                 key: preview[key]
                 for key in ("cwd", "plan_id", "read_roots", "write_roots", "timeout_ms")
             },
         }
+        # Core 按完整 JSON 的 UTF-8 字节数保存原始审批，不能裁剪命令或权限根。
+        if len(encode_tool_json(prompt).encode("utf-8")) > 4096:
+            raise CoreError(
+                "INVALID_ARGUMENT", "Shell 审批超过 4096 字节，请缩短命令或收窄目录范围"
+            )
+        return prompt
 
     async def invoke(self, call: HostCall) -> JsonValue:
         """核对批准和真实的启动效果后交付命令结果。"""
@@ -66,13 +78,13 @@ class ShellHost:
             f"{address.turn_id}:{address.model_step}:{address.position}".encode()
         ).hexdigest()
         command = call.arguments["command"]
-        result = await self.workspace.effects.execute(
-            owner,
-            **identity,
+        result = await self.workspace.effects.shell.execute(
+            ShellRequest(
+                owner, **identity, command=command, working_dir=call.arguments.get("working_dir")
+            ),
             **asdict(call.approval),
             call_id=call_id,
-            command=command,
-            working_dir=call.arguments.get("working_dir"),
+            authorize=call.authorize,
         )
         if result.reported_effect != "EFFECT_OCCURRED":
             raise ProviderFault("TOOL_EFFECT_UNKNOWN", "缺少 Shell 执行效果证据")
@@ -86,10 +98,11 @@ def workspace_hosts(
     core: str | None,
     *,
     package_root: Path | None = None,
+    personal: PersonalWorkspace | None = None,
 ) -> SubjectHosts:
     """以原有的服务身份与契约共同发布文件操作和 Shell。"""
     refs = BUNDLED_REFS if package_root is None else bundled_refs(package_root)
-    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL))
+    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL), personal)
     registrations = []
     if workspace.refs:
         approvals = tuple(ref for ref in (WRITE, EDIT) if ref in refs)

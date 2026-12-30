@@ -137,6 +137,8 @@ class SQLiteTemplateReader:
                        > (?, ?)
                    OR ((json_extract(metadata, '$.namespace'), json_extract(metadata, '$.name'))
                        = (?, ?) AND revision < ?))
+              AND NOT EXISTS (SELECT 1 FROM personal_assistant AS a
+                              WHERE a.template_id = agent_templates.template_id)
               AND (? IS NULL OR template_id = ?)
               AND (? OR archived_at IS NULL)
               AND (? OR is_latest = 1)

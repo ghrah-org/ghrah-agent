@@ -18,7 +18,8 @@ from ghrah_kernel.wire import MessageConnection
 from ghrah_service_manager.manifest import Distribution
 from ghrah_service_manager.services import ServiceManager
 
-ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = Path(__file__).resolve().parents[1]
+ROOT = PACKAGE.parent
 BASE = "/scheme/project/default"
 TEMPLATES = "/scheme/agent-template/default"
 
@@ -141,6 +142,7 @@ def test_project_agent_and_message_contracts_match_components_and_distributions(
     import tomllib
 
     from ghrah.project_runtime.core_management import SCHEMES as CORE_SCHEMES
+
     from ghrah_subject.__main__ import SCHEMES as SUBJECT_SCHEMES
 
     def load(path):
@@ -152,13 +154,10 @@ def test_project_agent_and_message_contracts_match_components_and_distributions(
 
     project = scheme(SUBJECT_SCHEMES, "project")
     agent = scheme(CORE_SCHEMES, "agent")
-    assert (
-        project
-        == load("ghrah-subject/component.toml")["providers"]["subject"]["schemes"]["project"]
-    )
-    assert (
-        project == load("examples/subject-project-v2/services/subject.toml")["schemes"]["project"]
-    )
+    local = tomllib.loads((PACKAGE / "component.toml").read_text(encoding="utf-8"))
+    service = tomllib.loads((PACKAGE / "services/subject.toml").read_text(encoding="utf-8"))
+    assert project == local["providers"]["subject"]["schemes"]["project"]
+    assert project == service["schemes"]["project"]
     assert (
         agent
         == load("ghrah-core/core-management.toml")["providers"]["core-abilities"]["schemes"][
@@ -250,8 +249,9 @@ def test_template_member_options_contract_routes_and_grants_stay_aligned():
         "template_member_options": ["result"],
     }
     assert "project_agent_create" in LARGE_WRITES
-    component = load("ghrah-subject/component.toml")["providers"]["subject"]["schemes"]
-    service = load("examples/subject-project-v2/services/subject.toml")
+    local = tomllib.loads((PACKAGE / "component.toml").read_text(encoding="utf-8"))
+    component = local["providers"]["subject"]["schemes"]
+    service = tomllib.loads((PACKAGE / "services/subject.toml").read_text(encoding="utf-8"))
     runtime = {item["name"]: item for item in SUBJECT_SCHEMES}
     for name in ("project", "agent-templates"):
         expected = {"contract": runtime[name]["contract"], "actions": runtime[name]["actions"]}
@@ -262,6 +262,15 @@ def test_template_member_options_contract_routes_and_grants_stay_aligned():
     routes = service["observer"]["abilities"]["routes"]
     assert service["observer"]["abilities"]["scheme"] == "project"
     assert service["observer"]["abilities"]["resource"] == "/browser"
+    for action in ("personal_chat_list", "personal_chat_send"):
+        slug = action.replace("_", "-")
+        assert routes[slug] == {
+            "method": "POST",
+            "path": f"/api/subject/project/{slug}",
+            "action": action,
+            "timeout_ms": 12000,
+        }
+        assert slug not in service["observer"]["project"]["routes"]
     assert routes["project-agent-create"] == {
         "method": "POST",
         "path": "/api/subject/project/project-agent-create",

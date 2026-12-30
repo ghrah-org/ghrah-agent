@@ -2,6 +2,9 @@
 
 from typing import Literal, get_type_hints
 
+from pydantic import TypeAdapter
+from room_chat_handlers import chat_handler
+
 from ghrah_subject.bootstrap.declarations import ROOM_ACTIONS
 from ghrah_subject.entity.common import CommandResult, QueryResult
 from ghrah_subject.entity.paging import PAGE_BYTES, PAGE_SIZE
@@ -17,12 +20,10 @@ from ghrah_subject.entity.room_dispatch import ChatResult
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import index_routes
 from ghrah_subject.routing.routes import ROUTES
-from pydantic import TypeAdapter
-from room_chat_handlers import chat_handler
 
 _ID = {"pattern": "^[0-9a-f]{32}$", "maxLength": 32}
 _SEMANTICS = {
-    Action.ROOM_CHAT_READ: "按项目和 Room 读取普通页、摘要页或指定投递的版本化详情块。",
+    Action.ROOM_CHAT_READ: "按项目和 Room 读取历史、版本化详情或当前执行代次的临时正文。",
     Action.ROOM_ATTACHMENT_READ: "按原项目、Room 与附件编号读取元数据或成品分块。",
     Action.ROOM_ATTACHMENT_RESERVE: "为可写 Room 预留上传令牌。",
     Action.ROOM_ATTACHMENT_BEGIN: "以预留令牌和文件名开启临时上传。",
@@ -54,9 +55,11 @@ def _schema(model: type, mode: Literal["validation", "serialization"]) -> dict:
             raise ValueError(f"Room 协议含内部字段 {sorted(internal)}")
         obj["additionalProperties"] = False
         for name, field in fields.items():
-            if name in {"project_id", "room_id", "agent_id", "default_branch_id"}:
-                field.update(_ID)
-            elif name in {"attachment_id", "upload_id", "upload_token"}:
+            if name in {"project_id", "room_id", "agent_id", "default_branch_id"} or name in {
+                "attachment_id",
+                "upload_id",
+                "upload_token",
+            }:
                 field.update(_ID)
             elif name == "offset":
                 field.update(minimum=0, maximum=MAX_BYTES - 1)
@@ -101,6 +104,11 @@ def _history_schema(model: type, mode: Literal["validation", "serialization"]) -
                 field["minimum"] = 0
             elif name == "data":
                 field.update(contentEncoding="base64", minLength=4, maxLength=32768)
+        if obj.get("title") == "ActivityTarget":
+            fields["branch_id"].update(_ID)
+            fields["instance_id"].update(minLength=1, maxLength=256)
+            fields["generation"]["minimum"] = 1
+            fields["after"]["maxLength"] = 32
         if "offset" in fields and "agent_id" in fields:
             obj["if"] = {"properties": {"offset": {"minimum": 1}}}
             obj["then"] = {
@@ -108,8 +116,19 @@ def _history_schema(model: type, mode: Literal["validation", "serialization"]) -
                 "properties": {"version": {"type": "string", "minLength": 1}},
             }
     if mode == "validation":
-        schema["if"] = {"required": ["detail"], "properties": {"detail": {"type": "object"}}}
-        schema["then"] = {"properties": {"summary": {"const": False}, "before": {"type": "null"}}}
+        schema["allOf"] = [
+            {
+                "if": {"required": [key], "properties": {key: {"type": "object"}}},
+                "then": {
+                    "properties": {
+                        "summary": {"const": False},
+                        "before": {"type": "null"},
+                        other: {"type": "null"},
+                    }
+                },
+            }
+            for key, other in (("detail", "activity"), ("activity", "detail"))
+        ]
     return schema
 
 
@@ -199,12 +218,17 @@ def handlers() -> dict[str, dict]:
                 "output": _history_schema(get_type_hints(route.output)["value"], "serialization"),
                 "constraints": [
                     "单室句柄可省略路径标识。游标和归档边界为十进制字符串，保留原页顺序。",
-                    "详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，"
-                    "非首块沿用原版本和字节偏移。",
+                    (
+                        "详情不与分页或摘要混用。指定 Agent 与轮次号或投递号之一，"
+                        "非首块沿用原版本和字节偏移。"
+                    ),
+                    "活动读取单独使用。after 传上次 revision，未变化时 text 为空，空版本要求撤回草稿。",
+                    "草稿仅保留最近 8192 字节的可见正文，最终结果以历史为准。",
                     "查询不建立新的投递或轮次关联。",
                 ],
                 "errors": {
                     "INVALID_ARGUMENT": "历史参数无效。",
+                    "TURN_NOT_FOUND": "活动投递与原室不符。",
                     "NOT_FOUND": "室内未找到目标。",
                     "ACCESS_DENIED": "入口未授权。",
                     "CORE_UNAVAILABLE": "历史未确认。",

@@ -2,12 +2,13 @@
 
 from typing import Literal, get_type_hints
 
+from pydantic import TypeAdapter
+
 from ghrah_subject.entity.template_config import TemplateWrite
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import index_routes
 from ghrah_subject.routing.routes import ROUTES
 from ghrah_subject.template_protocol import ACTIONS
-from pydantic import TypeAdapter
 
 _NOTES = {
     Action.CREATE: "在当前实例创建修订 1，命名空间和名称在归档后仍被保留。返回首次创建详情。",

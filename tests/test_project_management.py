@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
+
 from ghrah_subject.bootstrap.room_queries import room_queries
 from ghrah_subject.bootstrap.rooms import room_commands
 from ghrah_subject.entity.room_directory import (

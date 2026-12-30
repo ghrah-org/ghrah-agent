@@ -274,7 +274,7 @@ async def test_managed_project_agent_calls_http_model_and_settles_room_deliverie
                 r"^(?:agentconf_db_path|ability_install_root) = .*\n",
                 "",
                 manifest.read_text(),
-                flags=re.M,
+                flags=re.MULTILINE,
             )
             source = source.replace(f"data_dir = {json.dumps(str(tmp_path / 'subject'))}\n", "")
             source = source.replace(
@@ -547,6 +547,8 @@ async def test_room_branch_switch_replays_original_and_model_uses_only_fork_ance
             original_turn = await _wait_delivery(database, original["delivery_id"], "completed")
             assert requests["共同基点"] == [first_prompt, "共同基点"]
             assert model_parameters["共同基点"] == {
+                "stream": True,
+                "stream_options": {"include_usage": True},
                 "model": "future",
                 "reasoning_effort": "low",
                 "temperature": 0.4,
@@ -618,6 +620,8 @@ async def test_room_branch_switch_replays_original_and_model_uses_only_fork_ance
                 assert delivery["branch_id"] == branch_id
                 await _wait_delivery(database, delivery["delivery_id"], "completed")
             assert model_parameters["派生第二轮"] == {
+                "stream": True,
+                "stream_options": {"include_usage": True},
                 "model": "future-branch-endpoint",
                 "temperature": 0.8,
                 "max_completion_tokens": 2048,

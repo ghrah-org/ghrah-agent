@@ -9,8 +9,13 @@ from ghrah.legacy.chat.actor import Message, ModelError
 from ghrah.legacy.chat.store import open_store
 from ghrah.legacy.communication.submission import Submission
 from ghrah.project_runtime.endpoint_token_budget import EndpointTokenLimits
+
 from ghrah_subject.agent_runtime.models import open_model
-from ghrah_subject.agent_runtime.settings import ConfigurationError, load_settings, resolve_endpoint
+from ghrah_subject.agent_runtime.settings import (
+    ConfigurationError,
+    load_settings,
+    resolve_endpoint,
+)
 
 AGENT = """[agent]
 name = "测试 Agent"

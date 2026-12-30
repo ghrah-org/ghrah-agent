@@ -16,6 +16,14 @@ class Action(StrEnum):
     ARCHIVE = "template_archive"
     ENDPOINTS = "template_endpoints"
     MEMBER_OPTIONS = "template_member_options"
+    PERSONAL_CHAT_SEND = "personal_chat_send"
+    PERSONAL_CHAT_WORKSPACES = "personal_chat_workspaces"
+    PERSONAL_CHAT_DRAFT = "personal_chat_draft"
+    PERSONAL_CHAT_SWITCH = "personal_chat_switch"
+    PERSONAL_CHAT_FILES = "personal_chat_files"
+    PERSONAL_CHAT_SKILLS = "personal_chat_skills"
+    PERSONAL_CHAT_SKILL_SET = "personal_chat_skill_set"
+    PERSONAL_CHAT_LIST = "personal_chat_list"
     ROOM_LIST = "room_list"
     ROOM_GET = "room_get"
     ROOM_CREATE = "room_create"
@@ -43,7 +51,7 @@ def implements[F: Callable](action: Action) -> Callable[[F], F]:
     """标记门面所属动作以独立核对显式路由，不注册或发现处理器。"""
 
     def mark(method: F) -> F:
-        setattr(method, "__subject_action__", action)
+        method.__subject_action__ = action
         return method
 
     return mark

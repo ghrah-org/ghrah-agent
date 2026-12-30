@@ -343,7 +343,11 @@ async def test_unpublished_service_keeps_resource_grants(host, sample, monkeypat
 def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
     """用独立清单验证方法、输入输出类型、准入互斥和未迁移项。"""
     from ghrah_subject.bootstrap import validation
-    from ghrah_subject.bootstrap.declarations import LARGE_PAYLOADS, SCHEMES, TEMPLATE_PAYLOADS
+    from ghrah_subject.bootstrap.declarations import (
+        LARGE_PAYLOADS,
+        SCHEMES,
+        TEMPLATE_PAYLOADS,
+    )
     from ghrah_subject.routing.actions import Action
 
     with open_database(tmp_path / "rooms.db") as db:
@@ -378,6 +382,7 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
             "list get revisions members endpoints member_options create update archive",
         ),
         ("project_agent", "ProjectAgentFacade", "create"),
+        ("personal_chat", "PersonalChatFacade", "list workspaces draft switch files send skills"),
         ("room", "RoomDirectoryFacade", "list get create update archive restore"),
         ("room_member", "RoomMemberFacade", "list add remove set_default_branch"),
         ("room_attachment", "RoomAttachmentFacade", "read reserve begin append finish abort"),
@@ -390,7 +395,13 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
             dto = "".join(part.title() for part in name.removesuffix("_history").split("_"))
             expected[name] = (facade, method, dto + "InputDTO", dto + "OutputDTO")
     index = dispatch.index_routes(routes.ROUTES)
-    assert len(expected) == 30
+    expected["personal_chat_skill_set"] = (
+        "PersonalChatFacade",
+        "set_skill",
+        "PersonalChatSkillSetInputDTO",
+        "PersonalChatSkillSetOutputDTO",
+    )
+    assert len(expected) == 38
     assert {
         name: (r.facade.__name__, r.handler.__name__, r.input.__name__, r.output.__name__)
         for name, r in index.items()
@@ -407,11 +418,13 @@ def test_dispatch_inventory_and_legacy_coverage(tmp_path: Path) -> None:
         "room_chat_archive_history",
         "room_human_input_respond",
     }
-    schemes = harness.manifest("subject-project-v2/services/subject.toml")["schemes"]
+    import tomllib
+
+    schemes = tomllib.loads((TOOLS.parent / "services/subject.toml").read_text())["schemes"]
     declared = {name for spec in schemes.values() for name in spec["actions"]}
     # 受管清单把传统生命周期入口 publish 发布为 publish_ui。
     assert "publish_ui" in declared and "publish" not in declared
-    assert len(declared) == 103
+    assert len(declared) == 111
     assert declared - set(expected) == (set(legacy) - {"publish"}) | {"publish_ui"}
     for action in (*expected, *legacy):
         with pytest.raises(ValueError, match=action):

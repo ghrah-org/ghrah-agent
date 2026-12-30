@@ -1,6 +1,78 @@
 # ghrah-agent
 
-ghrah-agent 提供项目、Room、工作区挂载、Agent 模板和受管 Agent 的应用服务及 Web 界面。仓库名称与安装身份分开。现有实例沿用 `ghrah_subject` 模块、服务 ID 和原数据目录。
+ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent 模板和受管 Agent 的应用服务及 Web 界面。仓库名称与安装身份分开。现有实例沿用 `ghrah_subject` 模块、服务 ID 和原数据目录。
+
+## 给小九发第一条消息
+
+在启用完整 Agent 能力的组合中，打开 Agent 即可给小九发消息。上次选中的项目和标签会保留在「项目工作台」，需要时从对话侧栏打开。指定 Room 的链接和借用中的窗口仍进入对应工作台。对话列表读取失败时可以原地重试。只有一个模型时自动选中，有多个时在发送按钮旁选择。没有模型时，点发送按钮旁的“连接模型”打开 AgentConf Client。选供应商，按需填写连接信息并启用模型。点“返回对话”后自动刷新列表，草稿和输入焦点保留。已有模型时，展开模型菜单，点底部的“模型设置”即可打开连接页。已发出的对话沿用原模型，端点失效时可重连或选择其他模型。首次发送时才会装配助手和分支。超时后用原消息重试可取回同一次投递的回执。助手被手动停用后，需要明确选择“启动并发送”。
+
+使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 30 和 Web 修订 32。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
+
+点击「查看过程」可以回看各次工具调用前的中间回复、模型公开的思考摘要和工具状态。私聊有正文或摘要时默认展开。只收到思考信号时显示「已思考」，不保存隐藏推理。只有完整且已采用的模型步骤才进入历史，重启后仍可查看。旧记录可以恢复已经保存的工具前正文。
+
+## 发送附件
+
+点击输入框左下角的「+」多选文件，也可以拖入文件或粘贴图片。每条消息最多 7 个附件，单个文件不能是空文件，最大 8 MiB。上传完成后，可以只发附件，也可以附上要求，例如“把这份会议记录整理成行动清单”。历史消息支持预览图片和下载原文件。能否理解图片或读取某种文件取决于模型和运行方式。
+
+发送时，默认助手会将选中的附件复制到当前可直接新建文件的工作目录，路径为 `attachments/<附件编号>/<原文件名>`。同名附件分别保存，保留原始下载。其他能访问该目录的对话也能看到副本。切换目录不会搬迁副本，撤销访问不会删除文件。若同一附件的副本已被改动，请重新上传。
+
+有文件读取工具时，模型会获得相对路径，可按页读取文本。支持视觉的模型仍可直接查看图片。保存二进制文件不代表助手能够解析它。目录只读、文件访问已关闭或没有读取工具时沿用原有附件通道，文本须为不超过 64 KiB 的 UTF-8 文件。
+
+选中文件后会立即上传到当前实例。新对话会以首个有效文件名准备独立的 Room，发送前不会出现在最近对话里。上传失败时可重试。点「×」只从待发消息中移除附件，已上传的文件仍保存在实例中。添加附件不会授权助手访问文件所在的目录。
+
+## 查看执行过程
+
+私聊直接显示 Markdown 答复。有工具调用时，点「查看过程」可按顺序查看 Skill、读写文件等操作和结果。收起过程仍能阅读完整答复、查看文件和处理审批。图标随实际工具状态更新，短操作可能直接显示完成。
+
+## 继续一段对话
+
+从“最近对话”打开历史，点顶部“加载更早的消息”向前翻页。点标题右边的“•••”改名或归档。归档保留消息和草稿，在“最近对话”下拉菜单切换到“已归档”即可查看，恢复后可以续聊。草稿沿用当前窗口的存储规则。
+
+输入框底部可切换模型。下一次发送时只修改本对话的模型，继续使用原上下文。其他窗口已切换模型时，系统保留输入并提示核对。回复中仍可起草下一条消息，等待结束或点“停止回复”后即可继续发送、切换模型或归档。等待执行的消息尚未生成可停止的轮次，此时不会停止整位助手。
+
+每个 Subject 主库只认领一位小九。新对话使用独立的空分支，续聊沿用该对话的模型和历史。默认启用 `ghrah.core@0.6.0` 的 `conversation`，完整组合还会自动准备文件工具和会议技能。点击“项目工作台”可继续管理其他项目，原有 Room 链接、外借 Room 和已选项目仍进入原工作台。
+
+## 把会议记录交给小九
+
+选择支持工具调用的模型，点击“整理会议记录”，粘贴材料后发送。也可以直接发“请把会议记录整理成行动清单，保存为 Markdown。周五发布说明，负责人未定。”生成文件后，在这条回复下点文件名查看原文，或下载 Markdown。若文件被改动、移走或撤销访问，原卡片不会打开其他内容。
+
+## 在当前私聊选择目录
+
+输入框下方的状态栏显示本对话的工作区。自选目录会显示路径和访问权限，悬停可查看完整路径。点击状态栏即可切换目录。在支持目录选择的本机桌面点击“选择文件夹…”，即可使用系统对话框。所有入口都可以选择最近使用的目录，或输入九夏所在机器上已有目录的绝对路径。核对路径后选“只读使用”。要交付文件，可勾选“允许新建和修改文件”。覆盖、补建目录和受限的新建操作仍需逐次确认。普通网页不能把浏览器本机路径直接映射到远端九夏。
+
+新对话缺省使用“助手文件”，首次发送前选的目录随草稿保留。已有对话切换后立即记住选择，保留原模型、输入和历史。选择同一目录的对话可以看到彼此写入的文件。切换到别处不会删除文件，打开旧卡片须先切回原目录。已读入对话的文字会留在上下文中。
+
+回复期间可以撤销本对话的工作区访问，之后仍可聊天。切换目录须等回复结束或停止回复。撤销不会回滚已经完成的操作。目录离线或身份变化时请重新选择，助手不会自行改用其他目录。
+
+### 批准一次命令
+
+在装有 Bubblewrap 的 Linux 主机上，可直接请小九在当前目录运行命令。确认卡片会显示原始命令、工作目录、读取和写入范围及超时。批准只对这一次调用有效。命令在禁网沙箱内执行，只读选择不会获得写权限。批准可写命令后，命令可能修改或删除范围内的多个文件，不再逐个确认。拒绝不会启动命令。
+
+撤销本对话的工作区访问会停止这段对话内的在途命令，其他对话不受影响。已经写入的文件不会自动恢复。Windows 当前不开放私聊命令执行。隔离不可用时可以继续聊天和使用获准的文件工具。
+
+### 组合与升级
+
+首次有效发送在 `workspace_root` 下创建专用子目录。未设置时使用 Subject 数据目录同级的 `workspace/`。根目录受保护或目录身份变更会停用文件访问。已有私聊沿用原身份，保留手工设置和管理员拒绝。个人空间的 Workspace 库升级到 v6，已有 v5 对话沿用助手文件。回退应用前须从升级前的备份恢复配套数据库。请单独保存文件目录。
+
+要启用本机选择，先将 Observer 后端和桌面壳升级到修订 10 和 7，使用 0.3.0-alpha.3 或更新的 Tauri 宿主，再在组合的 `[settings.observer]` 中设置 `desktop_directory_pickers = ["subject"]`。保留普通 Web 入口时无须新增桌面专用声明。若已有 `desktop_applications.subject` 声明，还要把 `directoryPicker` 加入可选能力。只有获得许可的根视图会显示原生按钮，选择路径后仍需确认本对话的读写权限。
+
+私聊首次添加附件时调用 `POST /api/subject/project/personal-chat-draft`。完整组合向 Observer 授予 `personal_chat_draft` 以及 Room 已有的 `room_attachment_reserve`、`room_attachment_begin`、`room_attachment_append`、`room_attachment_finish`、`room_attachment_abort` 和 `room_attachment_read`。保留原有模型侧附件读取授权。缺少该组发布动作时私聊隐藏「+」，仍可发送文字。发送只带当前对话的 `attachment_ids`，重试保留原次序。
+
+私聊目录查询和切换通过 `POST /api/subject/project/personal-chat-workspaces` 与 `POST /api/subject/project/personal-chat-switch` 发布。完整组合需要给 Observer 同时增加 `personal_chat_workspaces` 和 `personal_chat_switch`。已有对话发送时携带 `workspace_revision`，缺省仅与从未切换的工作区兼容。首次发送可带上经用户确认的 `directory`。客户端不能指定分支、Agent 或项目地址。
+
+发布 `POST /api/subject/project/personal-chat-files` 需要给 Observer 增加 `personal_chat_files`，同时允许挂载、读写工作区配置、成员查询与更新、Room 人工答复。使用 `ghrah.fs@0.4.0` 的目录列表、文件搜索、读取和写入。获得完整文件和人工答复能力后，支持隔离的主机可另行绑定 `ghrah.shell@0.1.0` 的 `execute_command`。工具和界面需配套升级。工作区库以附加表 `shell_requests` 记录可以发起审批的投递。旧文件回执不授予命令权限，Skill 加载不授予脚本执行权限。
+
+在私聊右上角打开「技能」，按名称或用途搜索，选择「启用」或「停用」。设置适用于小九的所有私聊。首次打开可以先准备助手，不创建对话、不调用模型。启用从下一次发送起可用，停用会拒绝后续读取，已返回的文字仍在历史中。含多项技能时可以整组启停。同一组的普通工具、MCP、脚本及文件权限不会随之开放。
+
+完整组合为 Observer 同时发布 `personal_chat_skills` 与 `personal_chat_skill_set`，保留 `project_agent_ability_list` 和 `project_agent_ability_update_members`，允许 Subject 通过 `catalog_groups`、`catalog_list` 读取 Core 目录。私聊列表的 `skills_enabled` 控制入口，无需工作区。旧组合未提供这些动作时仍可聊天。
+
+首次打开「技能」或发送私聊时通过 `project_agent_ability_list` 和 `project_agent_ability_update_members` 装配 `ghrah.skill@0.1.0` 的 `search_skills`、`load_skill`。无需发布文件入口或建立工作区。装配回执仅用于避免重复添加，技能可用性由 Core 成员授权与可用状态决定。旧工作区中遗留的技能标志不再读写。
+
+[会议行动清单](src/ghrah_subject/personal_abilities/ability.yaml)随服务 wheel 交付。组合需为 Subject 到 Core 能力目录开放 `import_begin`、`import_append`、`import_finish`、`import_abort`，供服务导入固定的 `jiuxia.office@0.1.0`，随后按导入前的成员修订授予 `meeting-notes` 按需读取权限。新助手的模型请求不预置正文。已有成员保留常驻、按需、撤权或换版决定。撤权或移除后，后续发送不会重新添加已装配的成员。缺少导入授权或同版本内容冲突时，会议技能不可用，文件工具可以独立工作。
+
+[技能验收](tests/test_personal_skill_settings.py)默认用本机 HTTP 夹具验证开关和交付。可另设 `GHRAH_SKILL_TEST_PORT` 与 `GHRAH_SKILL_TEST_MODEL`，运行其中的 `test_local_model_chooses_skill`。它通过 `127.0.0.1` 调用指定端口的免认证 Chat Completions 测试模型，只发送临时助手与模拟会议材料，不预选工具。通过需先搜到会议技能、读取正文和清单，并在最终答复中填写表头、相对日期和缺失负责人。未设置时跳过真实模型实测。
+
+[完整服务声明](services/subject.toml)的 `observer.abilities` 发布 `POST /api/subject/project/personal-chat-list` 与 `POST /api/subject/project/personal-chat-send`。保留旧式授权清单的组合还要为 Observer 授予 `personal_chat_list` 和 `personal_chat_send`，并保留模板、受管 Agent、分支、成员、聊天、Room 更新与归档恢复、轮次控制动作。基础项目组合不发布私聊。快捷入口复用现有的导航、实例设置和 `connections` 插槽，沿用 AgentConf Client 的连接权限。缺少构件时仍可使用已配置的模型。首次打开结构匹配的 v15 主库会在同目录生成 `project.sqlite3.v15-*.bak`，随后事务升级到 v16。已有同名项目和模板不会被认作默认助手资源。
 
 ## 离线构建
 
@@ -13,7 +85,7 @@ mei recipe build web --out dist/web
 
 [服务配方](ghrah/recipe.toml)可单独运行，无需 Node。[Web 配方](web/ghrah/recipe.toml)可单独运行，无需安装服务。构建时用独立的宿主类型归档，共享运行中的 Observer 提供的 Vue。依赖目录和项目之间保留两级路径，避免 esbuild 写入的模块注释改变已有归档。
 
-正式交付使用 [deliver.py](tools/deliver.py)。前四个参数是上游制品目录，内容和摘要见[输入清单](tools/inputs.json)。`KERNEL` 指向 Kernel 修订 5 的交付目录。脚本按摘要区分同名 wheel。`WHEELS` 是[运行依赖锁](tools/runtime-linux-x86_64.txt)对应的本地 wheel 目录。Observer 参数指向发布客户端 0.1.0 和宿主类型 0.2.0 的联合交付目录。
+正式交付使用 [deliver.py](tools/deliver.py)。前四个参数是上游制品目录，内容和摘要见[输入清单](tools/inputs.json)。`KERNEL` 指向 Kernel 修订 5 的交付目录。脚本按摘要区分同名 wheel。`WHEELS` 是[运行依赖锁](tools/runtime-linux-x86_64.txt)对应的本地 wheel 目录。Observer 参数指向发布客户端 0.1.0 和宿主类型 0.4.0 的联合交付目录。
 
 ```sh
 python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
@@ -27,8 +99,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 8，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 7、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 6，导出 `subject` | 含文件权限设置和能力换版核对。联验使用 Observer 后端修订 9 和壳修订 6 |
+| ghrah-subject | 0.3.0-alpha.0 修订 32，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 30、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 32，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
@@ -48,7 +120,7 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 在 Agent 的“能力管理”中打开“工作区与文件权限”。选择“启用快捷设置”，勾选项目工作区，指定默认工作目录，核对区内外的权限后保存。预选档位允许工作区内读写、区外只读。也可以选择仅工作区内只读、内外只读或完全文件系统访问。区外包含未选中的本机目录，可能涉及个人资料。移出列表后按区外规则处理。如需禁止访问，请将该项设为禁止。
 
-文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。Shell 继续使用单独的显式路径授权。
+文件工具授权、权限档位、逐项限制和挂载上限共同决定访问范围。固定排除路径、文件系统与账号权限始终生效。文件工具跳过链接、特殊文件和无法确认所有路径均获授权的多硬链接文件。写入仍须满足目标挂载的创建或审批规则。修改权限后立即重新核验，默认目录在下次运行绑定时生效。项目 Shell 继续使用单独的显式路径授权。默认助手的私聊命令只使用当前投递对应的目录和一次审批，不写入 Agent 的全局命令授权。
 
 Windows 支持本机固定盘和可移动盘上的目录枚举、读取、搜索和受管写入。路径可相对工作目录，也可使用带盘符的绝对路径。区外授权覆盖本机磁盘，仍会排除禁止访问的目录。网络共享、设备路径、短名别名、备用数据流和重解析点（含目录联接）不可用。Windows 的命令沙箱仍未接入。
 
@@ -64,7 +136,7 @@ Windows 支持本机固定盘和可移动盘上的目录枚举、读取、搜索
 python3.15 -I -B tools/check_instance.py "$OLD_GENERATION" "$NEW_GENERATION" --out dist/replay
 ```
 
-对采用模型投影样本的组合加 `--custom-agentconf`，另选输出目录。核对 `observed.json` 中的对象标识、目录、请求和表摘要。项目库版本保持 15。禁止两个服务同时写入同一数据根。程序回退须恢复配套管理器、应用与 Observer 组合并保留数据和配置。
+对采用模型投影样本的组合加 `--custom-agentconf`，另选输出目录。核对 `observed.json` 中的对象标识、目录、请求和表摘要。项目库版本为 16。回退到修订 8 前须先停服，另存新版数据，并从升级前的快照恢复旧库。快照不含升级后的写入。禁止两个服务同时写入同一数据根。程序回退须恢复配套管理器、应用与 Observer 组合并保留数据和配置。
 
 **首次保存快捷设置前备份项目数据。** 已有实例继续保留原先的路径限制。首次保存新策略时，该项目的工作区库从版本 3 升到 4。旧程序无法读取新库。启用后如需退回旧程序，停机并恢复启用前的配套备份，另行保留之后的业务变更。上述旧实例重放只覆盖未启用快捷设置的回退。
 
@@ -80,4 +152,4 @@ python3.15 -I -B tools/check_instance.py "$OLD_GENERATION" "$NEW_GENERATION" --o
 
 迁仓时的 Git 作者署名包括 chenxya（另有同邮箱署名 ChenXYA）、AndrewY、dev、dengdeng1121、gcw_Nw1A9fs8、pen-duo、xiaoke。完整贡献记录见 `git log`。此处按历史记录致谢，版权归各自权利人所有。
 
-仓内的 [Observer 宿主类型归档](web/src/vendor/ghrah-observer-web-0.2.0.tgz)保留上游 Apache-2.0 许可，版本和摘要见[输入清单](tools/inputs.json)。
+仓内的 [Observer 宿主类型归档](web/src/vendor/ghrah-observer-web-0.4.0.tgz)保留上游 Apache-2.0 许可，版本和摘要见[输入清单](tools/inputs.json)。

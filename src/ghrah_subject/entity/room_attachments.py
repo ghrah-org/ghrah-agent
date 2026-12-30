@@ -46,6 +46,7 @@ class RoomAttachmentReadInputDTO:
     attachment_id: str
     offset: int = 0
     metadata_only: bool = False
+    model_delivery_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,11 @@ class Attachment:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceAttachment(Attachment):
+    workspace_path: str
+
+
+@dataclass(frozen=True, slots=True)
 class AttachmentBlock(Attachment):
     offset: int
     next_offset: int | None
@@ -65,7 +71,7 @@ class AttachmentBlock(Attachment):
 
 @dataclass(frozen=True, slots=True)
 class RoomAttachmentReadOutputDTO(QueryResult):
-    value: AttachmentBlock | Attachment
+    value: AttachmentBlock | WorkspaceAttachment | Attachment
 
 
 @dataclass(frozen=True, slots=True)

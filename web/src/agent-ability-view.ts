@@ -1,5 +1,17 @@
 import type { AgentAbility } from "./agent-manager-client.ts";
 
+/** Skill 可以只授予按需读取。旧回执没有独立授权字段。 */
+export function granted(item: AgentAbility): boolean {
+  return !item.adminDenied && (item.allowed ?? item.bind);
+}
+
+/** 只有按需授权需要扩展字段，普通成员保持原提交格式。 */
+export function memberInput(item: AgentAbility) {
+  const { ref, visible, bind } = item;
+  return { ref: { ...ref }, visible, bind,
+    ...(item.kind === "skill" && !bind && granted(item) ? { allowed: true } : {}) };
+}
+
 export type AbilityFilter = "all" | "bound" | "unbound" | "attention";
 
 export const abilityFilters: readonly { key: AbilityFilter; label: string }[] = [
@@ -36,7 +48,7 @@ export function memberEditState(error: string, next: string | null) {
 
 /** 统计实例成员池的授权、可见性与不可用成员数量。 */
 export function abilityCounts(items: AgentAbility[]): AbilityCounts {
-  const bound = items.filter((item) => item.bind).length;
+  const bound = items.filter(granted).length;
   return {
     total: items.length,
     bound,
@@ -49,8 +61,8 @@ export function abilityCounts(items: AgentAbility[]): AbilityCounts {
 /** 判断成员是否命中当前状态筛选与关键词。 */
 export function abilityMatches(item: AgentAbility, filter: AbilityFilter, rawQuery: string): boolean {
   const matchesFilter = filter === "all"
-    || (filter === "bound" && item.bind)
-    || (filter === "unbound" && !item.bind)
+    || (filter === "bound" && granted(item))
+    || (filter === "unbound" && !granted(item))
     || (filter === "attention" && abilityProblem(item) !== null);
   if (!matchesFilter) return false;
   const query = rawQuery.trim().toLocaleLowerCase();

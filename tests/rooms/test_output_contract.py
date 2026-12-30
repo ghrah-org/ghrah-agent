@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from ghrah_kernel.provider import ProviderFault
+
 from ghrah_subject.bootstrap import provider_host
 from ghrah_subject.bootstrap.rooms import room_commands
 from ghrah_subject.entity.common import CallContext

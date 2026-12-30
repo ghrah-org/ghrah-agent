@@ -10,6 +10,7 @@ from .settings import AgentSettings, ConfigurationError, resolve_endpoint
 CHAT = "openai.chat_completions"
 RESPONSES = "openai.responses"
 MESSAGES = "anthropic.messages"
+PREVIEW_FORMATS = (CHAT, RESPONSES)
 
 
 def model_parameters(api_format: str, options: ModelOptions, reasoning: bool) -> dict:

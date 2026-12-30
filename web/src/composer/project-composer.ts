@@ -70,7 +70,6 @@ export default defineComponent({
     scope: { type: Object as PropType<ProjectComposerScope>, required: true },
     branchSelectionEnabled: Boolean,
     roomName: String,
-    onRegisterInserter: Function as PropType<(fn: ((text: string) => boolean) | null) => void>,
   },
   setup(props) {
     const { projectId, roomId } = props.scope;
@@ -274,12 +273,6 @@ export default defineComponent({
     let withdraw: (() => void) | undefined;
     onMounted(() => {
       void readMembers();
-      props.onRegisterInserter?.((text: string) => {
-        if (lifetime.signal.aborted || props.scope.readOnly || sending.value || attempt.value
-          || props.scope.projectId !== projectId || props.scope.roomId !== roomId) return false;
-        draft.value += (draft.value ? "\n\n" : "") + text;
-        return true;
-      });
       withdraw = props.host.offer?.({
         get title() { return props.roomName || "Room"; },
         appendQuote(text) {
@@ -292,7 +285,6 @@ export default defineComponent({
       });
     });
     onUnmounted(() => {
-      props.onRegisterInserter?.(null);
       withdraw?.();
       lifetime.abort();
       memberRequest?.abort();

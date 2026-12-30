@@ -97,7 +97,15 @@
         "appearance_upload_abort",
         "project_member_list",
         "project_member_add",
-        "project_member_remove"
+        "project_member_remove",
+        "personal_chat_list",
+        "personal_chat_send",
+        "personal_chat_files",
+        "personal_chat_workspaces",
+        "personal_chat_switch",
+        "personal_chat_draft",
+        "personal_chat_skills",
+        "personal_chat_skill_set"
       ]
     },
     "lifecycle": {

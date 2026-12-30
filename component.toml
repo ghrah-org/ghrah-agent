@@ -1,6 +1,6 @@
 schema = 1
 id = "ghrah-subject"
-version = "0.3.0a0"
+version = "0.3.0a1"
 
 [build]
 backend = "uv"
@@ -52,6 +52,7 @@ actions = [
     "appearance_read", "appearance_save", "appearance_image_read", "appearance_upload_begin",
     "appearance_upload_append", "appearance_upload_finish", "appearance_upload_abort",
     "project_member_list", "project_member_add", "project_member_remove",
+    "personal_chat_list", "personal_chat_send", "personal_chat_files", "personal_chat_workspaces", "personal_chat_switch", "personal_chat_draft", "personal_chat_skills", "personal_chat_skill_set",
 ]
 
 [providers.subject.schemes.lifecycle]

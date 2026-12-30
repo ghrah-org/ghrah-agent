@@ -6,12 +6,13 @@ from contextlib import closing
 from threading import Barrier
 
 import pytest
+from template_fixture import TemplateFixture
+
 from ghrah_subject.bootstrap.composition import creation_registry
 from ghrah_subject.entity import ProjectAgentCreateInputDTO
 from ghrah_subject.entity.creation import CoreReceipt
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
-from template_fixture import TemplateFixture
 
 CONFIG = {"metadata": {"namespace": "demo", "name": "writer"}}
 

@@ -14,6 +14,10 @@ export type ActivityPhase =
   | "queued"
   | "preparing"
   | "generating"
+  | "paused"
+  | "pausing"
+  | "resume_queued"
+  | "thinking"
   | "model_returned"
   | "recent_step"
   | "drafting"
@@ -109,7 +113,15 @@ export interface ActionNode {
   }[];
 }
 
+export interface ModelStep {
+  readonly before_call: string | null;
+  readonly text: string;
+  /** null 表示无思考信号，空串表示模型没有公开摘要。 */
+  readonly thinking_summary: string | null;
+}
+
 export interface TurnDetailView {
+  readonly model_steps?: readonly ModelStep[];
   readonly turn: Pick<TurnCardView, "turn_id" | "agent_name" | "branch_id">;
   readonly nodes: readonly ActionNode[];
   readonly steps_before?: number;

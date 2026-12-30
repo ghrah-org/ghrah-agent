@@ -16,6 +16,7 @@ from ghrah.legacy.chat.actor import (
     ModelError,
 )
 from ghrah.legacy.chat.content import ContentBlock
+
 from ghrah_subject.agent_runtime.endpoint_options import RESPONSES
 from ghrah_subject.agent_runtime.models import EndpointModel
 

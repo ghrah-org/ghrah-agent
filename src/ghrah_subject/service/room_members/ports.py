@@ -4,7 +4,13 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 from ...entity.common import CallContext
-from ...entity.room_members import MemberKey, MemberRevision, Membership, MemberState, RoomMember
+from ...entity.room_members import (
+    MemberKey,
+    MemberRevision,
+    Membership,
+    MemberState,
+    RoomMember,
+)
 
 
 class MemberStateReader(Protocol):

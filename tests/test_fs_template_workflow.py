@@ -31,7 +31,7 @@ from ghrah_subject.adapters.kernel.ability_catalog import _CANDIDATE, _group
 from ghrah_subject.agent_access import ProjectAgentAccess
 from ghrah_subject.entity.template_catalog import AbilitySnapshot
 from ghrah_subject.projects import Projects
-from ghrah_subject.service.templates.catalog import _packages
+from ghrah_subject.service.templates.catalog import catalog_packages
 from ghrah_subject.storage import open_database
 from ghrah_subject.workspace_ability import CONTRACT
 from ghrah_subject.workspace_effects import WorkspaceEffects
@@ -78,7 +78,7 @@ async def _catalog(core, library, host, packages):
         cursor = page["next_cursor"]
         if cursor is None:
             break
-    catalog = _packages(AbilitySnapshot(groups, tuple(entries)))
+    catalog = catalog_packages(AbilitySnapshot(groups, tuple(entries)))
     return next(pkg for pkg in catalog if pkg.full_name == "ghrah.fs")
 
 

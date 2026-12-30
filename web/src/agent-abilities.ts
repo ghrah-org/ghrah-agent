@@ -12,7 +12,7 @@ import {
 } from "./agent-ability-pool.ts";
 import {
   abilityCounts, abilityFilters, abilityKindLabel, abilityLeaf, abilityMatches, abilityMonogram, abilityProblem,
-  memberEditState, type AbilityFilter,
+  granted, memberEditState, type AbilityFilter,
 } from "./agent-ability-view.ts";
 
 import { useMemberReview } from "./agent-ability-review.ts";
@@ -144,20 +144,20 @@ export const AgentAbilities = defineComponent({
     function removePackage(packageName: string): void {
       const rows = page.data.value.items.filter((item) => item.ref.package === packageName);
       if (!rows.length) return;
-      const bound = rows.filter((item) => item.bind).length;
+      const bound = rows.filter(granted).length;
       const message = `将移除 ${packageName} 的全部 ${rows.length} 个成员`
-        + (bound ? `，其中 ${bound} 个已绑定，将一并撤销授权与工具绑定` : "及其授权")
+        + (bound ? `，其中 ${bound} 个已授权，将一并撤销授权与工具绑定` : "及其授权")
         + "。\n\n继续移除整包？";
       if (!window.confirm(message)) return;
       changeItems(withoutPackage(page.data.value.items, packageName));
     }
     function bindingBlocked(item: AgentAbility): boolean {
-      return editingBlocked.value || item.adminDenied === true || (!item.bind && item.grantable === false);
+      return editingBlocked.value || item.adminDenied === true || (!granted(item) && item.grantable === false);
     }
     function toggleBinding(item: AgentAbility): void {
       if (bindingBlocked(item)) return;
       void review.change(page.data.value.items.map((row) => row === item
-        ? { ...item, bind: !item.bind, bindings: [] } : row), undefined, item);
+        ? { ...item, bind: !granted(item), allowed: !granted(item), bindings: [] } : row), undefined, item);
     }
     function removeMember(item: AgentAbility): void {
       changeItems(page.data.value.items.filter((row) => row !== item));
@@ -296,16 +296,16 @@ export const AgentAbilities = defineComponent({
       ]);
     }
     function bindingControl(item: AgentAbility) {
-      const label = item.bind ? "已授权" : "未授权";
+      const label = granted(item) ? "已授权" : "未授权";
       const track = [
         h("span", { class: "agent-ability-switch-track", "aria-hidden": "true" }, h("span", { class: "agent-ability-switch-thumb" })),
         h("span", { class: "agent-ability-switch-text" }, label),
       ];
       if (!props.editable) {
-        return h("span", { class: "agent-ability-switch is-readonly", "data-on": String(item.bind) }, track);
+        return h("span", { class: "agent-ability-switch is-readonly", "data-on": String(granted(item)) }, track);
       }
       return h("button", {
-        type: "button", role: "switch", class: "agent-ability-switch", "aria-checked": String(item.bind),
+        type: "button", role: "switch", class: "agent-ability-switch", "aria-checked": String(granted(item)),
         "aria-label": `${label} ${abilityLeaf(item.ref.member)}，切换授权`,
         disabled: bindingBlocked(item), onClick: () => toggleBinding(item),
       }, track);
@@ -313,7 +313,7 @@ export const AgentAbilities = defineComponent({
     function memberRow(item: AgentAbility) {
       const leaf = abilityLeaf(item.ref.member);
       const problem = abilityProblem(item);
-      return h("li", { key: JSON.stringify(item.ref), "data-bound": String(item.bind), title: problem ?? undefined }, [
+      return h("li", { key: JSON.stringify(item.ref), "data-bound": String(granted(item)), title: problem ?? undefined }, [
         h("div", { class: "agent-ability-row-control" }, bindingControl(item)),
         h("div", { class: "agent-ability-row-content" }, [
           h("div", { class: "agent-ability-row-heading" }, [
@@ -323,6 +323,7 @@ export const AgentAbilities = defineComponent({
             ]),
             h("div", { class: "agent-ability-row-badges" }, [
               h("span", { class: "agent-ability-kind", "data-kind": item.kind }, abilityKindLabel(item.kind)),
+              item.kind === "skill" && granted(item) && h("span", item.bind ? "常驻" : "按需加载"),
               h("span", { class: "agent-ability-visibility", "data-visible": String(item.visible) }, item.visible ? "可见" : "不可见"),
               h("span", { class: "agent-ability-version-badge" }, item.ref.version ? `v${item.ref.version}` : "未指定版本"),
             ]),
@@ -361,7 +362,7 @@ export const AgentAbilities = defineComponent({
     }
 
     const missingMembers = computed(() => page.data.value.items
-      .filter((item) => item.bind && abilityProblem(item) !== null));
+      .filter((item) => granted(item) && abilityProblem(item) !== null));
 
     function packageActions(name: string) {
       if (!props.editable) return null;
@@ -399,7 +400,7 @@ export const AgentAbilities = defineComponent({
       const isCollapsed = collapsed.value[name] ?? false;
       const regionId = `${id}-package-${index}-members`;
       const versions = [...new Set(all.map((item) => item.ref.version || "未指定"))];
-      const bound = all.filter((item) => item.bind).length;
+      const bound = all.filter(granted).length;
       const subtitle = filtering.value
         ? `显示 ${items.length} / ${all.length} 个成员 · ${versions.map((v) => `v${v}`).join(" / ")}`
         : `${all.length} 个成员 · ${versions.map((v) => `v${v}`).join(" / ")} · 已授权 ${bound}`;

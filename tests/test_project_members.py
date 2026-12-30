@@ -259,3 +259,27 @@ def test_extract_actor_rejects_untrusted_callers():
     actor, clean = extract_actor({"limit": 10, "_actor": ALICE}, allow=True)
     assert actor == ALICE
     assert clean == {"limit": 10}
+
+
+async def test_v15_members_survive_personal_chat_upgrade(tmp_path):
+    from ghrah_subject.storage import PROJECT_MEMBERS_SCHEMA
+
+    path = tmp_path / "subject.sqlite3"
+    pid = _create_v14_database(path)
+    with closing(sqlite3.connect(path, isolation_level=None)) as old:
+        old.executescript(PROJECT_MEMBERS_SCHEMA)
+        old.execute("PRAGMA user_version = 15")
+        old.execute(
+            "INSERT INTO project_members(project_id,user_id,role) VALUES (?,?,'owner')",
+            (pid, ALICE["user_id"]),
+        )
+    with open_database(path) as db:
+        proto = ProjectProtocol(db, data_dir=tmp_path)
+        assert proto.members.role(pid, ALICE["user_id"]) == "owner"
+        db.execute(
+            "INSERT INTO personal_assistant(singleton,seed,project_id) VALUES(1,'test',?)",
+            (pid,),
+        )
+        result = await proto.invoke(BROWSER, _browser_context(), "project_list", {}, actor=ALICE)
+        assert result["items"] == []
+    assert len(list(tmp_path.glob("subject.sqlite3.v15-*.bak"))) == 1

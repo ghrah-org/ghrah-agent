@@ -1,10 +1,11 @@
 """精确模板修订和未受理的项目创建请求。"""
 
 import pytest
+from template_fixture import TemplateFixture
+
 from ghrah_subject.entity import ProjectAgentCreateInputDTO
 from ghrah_subject.projects import Projects
 from ghrah_subject.storage import open_database
-from template_fixture import TemplateFixture
 
 
 @pytest.fixture

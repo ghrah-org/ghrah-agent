@@ -23,6 +23,7 @@ from ghrah_kernel.kernel_client import KernelClient
 from ghrah_kernel.provider import ProviderResult
 
 from . import agent_messages, appearance, project_members, workspace_preview
+from .adapters.persistence.personal import guard_private
 from .agent_access import ProjectAgentAccess
 from .agent_deletion import DELETE, AgentDeletions
 from .agent_manager_contract import (
@@ -46,6 +47,7 @@ from .project_agents import COLLECTION, MEMBER, USAGE, AgentControl, ProjectAgen
 from .projects import Projects
 from .routing.actions import Action
 from .routing.dispatch import Dispatcher
+from .service.personal_chat import require_idle
 from .service.room_attachments.commands import RoomAttachmentCommands
 from .storage import SubjectError, Write
 from .workspace_effects import DEFAULT_TIMEOUT, WorkspaceEffects
@@ -132,7 +134,39 @@ SCOPES += (
         ),
     ),
 )
+_CHAT_STEPS = frozenset(
+    {
+        "project_create",
+        "template_endpoints",
+        "template_create",
+        "project_agent_create",
+        "project_agent_get",
+        "project_agent_start",
+        "room_create",
+        "project_agent_branch_create",
+        "room_member_add",
+        "project_agent_branch_configuration",
+        "project_agent_branch_configure",
+        "room_chat_send",
+        "room_chat_read",
+    }
+)
+_CHAT_ACTIONS = (Action.PERSONAL_CHAT_LIST.value, Action.PERSONAL_CHAT_SEND.value)
+PERSONAL_REQUIRED = _CHAT_STEPS.union(_CHAT_ACTIONS)
+PERSONAL_ACTIONS = (
+    *_CHAT_ACTIONS,
+    Action.PERSONAL_CHAT_FILES.value,
+    Action.PERSONAL_CHAT_WORKSPACES.value,
+    Action.PERSONAL_CHAT_SWITCH.value,
+    Action.PERSONAL_CHAT_DRAFT.value,
+    Action.PERSONAL_CHAT_SKILLS.value,
+    Action.PERSONAL_CHAT_SKILL_SET.value,
+)
+PERSONAL_STEPS = _CHAT_STEPS.union(
+    {"project_agent_ability_list", "project_agent_ability_update_members"}
+)
 AGENT_REQUIRED = (
+    *PERSONAL_ACTIONS,
     *PROJECT_AGENT_ACTIONS,
     *ROOM_MEMBER_ACTIONS,
     *CHAT_ACTIONS,
@@ -177,6 +211,7 @@ def _resource(path: str) -> tuple[dict[str, str], tuple[str, ...]]:
             *ROOM_MEMBER_ACTIONS,
             *room_attachments.ACTIONS,
             *appearance.ACTIONS,
+            *PERSONAL_ACTIONS,
             *WORKSPACE_CONFIG,
             *workspace_preview.ACTIONS,
             *project_members.ACTIONS,
@@ -197,6 +232,7 @@ class ProjectProtocol:
         db: sqlite3.Connection,
         protected: list[str] | None = None,
         *,
+        personal_lifecycle: asyncio.Lock | None = None,
         shell_timeout: float = DEFAULT_TIMEOUT,
         can_attach: bool = False,
         data_dir: Path,
@@ -213,6 +249,8 @@ class ProjectProtocol:
         ):
             raise ValueError("project_agent_create 缺少受管创建服务")
         self._admission = asyncio.Lock()
+        self._db = db
+        self._personal_lifecycle = personal_lifecycle or asyncio.Lock()
         self._projects = Projects(db)
         self.members = project_members.ProjectMembers(db)
         queries = queries or room_queries(db)
@@ -356,15 +394,65 @@ class ProjectProtocol:
         if scope and ("room_id" in scope or action in ROOM_COLLECTION):
             self._require_resource(scope, path)
         parameters = {**arguments, **scope}
+        if (
+            action in ("project_agent_start", "project_agent_stop")
+            and self._db.execute(
+                "SELECT 1 FROM personal_assistant WHERE agent_id=?",
+                (
+                    parameters.get("agent_id")
+                    if isinstance(parameters.get("agent_id"), str)
+                    else None,
+                ),
+            ).fetchone()
+        ):
+            async with self._personal_lifecycle:
+                result = await self._dispatch(path, context, action, parameters, actor=actor)
+                self._db.execute("UPDATE personal_assistant SET started=1")
+                return result
+        room_id = parameters.get("room_id")
+        if (
+            action == "room_archive"
+            and isinstance(room_id, str)
+            and self._db.execute(
+                "SELECT 1 FROM personal_chats WHERE room_id=?", (room_id,)
+            ).fetchone()
+        ):
+            # 与私聊发送保持相同的取锁顺序，避免在切换模型与提交消息之间归档。
+            async with self._personal_lifecycle, self._admission:
+                page = await self._dispatch(
+                    path,
+                    context,
+                    "room_chat_read",
+                    {
+                        "project_id": parameters.get("project_id"),
+                        "room_id": room_id,
+                        "summary": True,
+                    },
+                    actor=actor,
+                )
+                require_idle(page)
+                return await self._dispatch(path, context, action, parameters, actor=actor)
         if action in ADMISSION_WRITES:
             async with self._admission:
+                guard_private(self._db, action, parameters)
                 return await self._dispatch(path, context, action, parameters, actor=actor)
         return await self._dispatch(path, context, action, parameters, actor=actor)
+
+    async def personal_step(self, ctx: CallContext, action: str, parameters: dict) -> dict:
+        """只供已核准的私聊命令复用项目服务，不经 HTTP 或重复获取准入锁。"""
+        if ctx.resource != BROWSER or action not in PERSONAL_STEPS or not self._enabled(action):
+            raise SubjectError("ACCESS_DENIED", "个人助手所需动作未启用")
+        if action in ADMISSION_WRITES:
+            async with self._admission:
+                result = await self._dispatch(BROWSER, ctx, action, parameters)
+        else:
+            result = await self._dispatch(BROWSER, ctx, action, parameters)
+        return result.value if isinstance(result, (Write, ProviderResult)) else result
 
     async def _dispatch(
         self,
         path: str,
-        context: ProviderContext,
+        context: ProviderContext | CallContext,
         action: str,
         parameters: dict,
         *,

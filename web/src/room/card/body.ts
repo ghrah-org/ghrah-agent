@@ -51,13 +51,13 @@ function renderSteps(view: BodyView) {
       }),
     ]);
   }
-  if (detail?.nodes.length)
+  if (detail?.nodes.length || detail?.model_steps?.length)
     return timeline(detail, view.inserts, t, view.locale, view.titleId);
   if (turn.stats.node_count) return loading();
   return h("div", { class: "tc-empty" }, t("room.card.emptyNodes"));
 }
 
-function renderReply(entry: TranscriptEntryView, t: Translate) {
+export function renderReply(entry: TranscriptEntryView, t: Translate) {
   const blocks = entry.blocks;
   const content =
     blocks?.length &&

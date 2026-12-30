@@ -52,10 +52,12 @@ class SQLiteProjectReader:
             return _read(self._db, project_id)
 
     def scan(self, after: str, count: int, include_archived: bool) -> list[Project]:
-        """读取按项目 ID 排序的候选页。"""
+        """目录隐藏助手的内部项目，跨项目隔离检查仍覆盖全部项目。"""
         with _storage_errors():
             rows = self._db.execute(
                 f"""SELECT {_COLUMNS} FROM projects WHERE project_id > ? AND (? OR NOT archived)
+                    AND NOT EXISTS (SELECT 1 FROM personal_assistant AS a
+                                    WHERE a.project_id = projects.project_id)
                     ORDER BY project_id LIMIT ?""",
                 (after, include_archived, count),
             )
@@ -72,6 +74,8 @@ class SQLiteProjectReader:
                    FROM projects p
                    JOIN project_members pm ON pm.project_id = p.project_id
                    WHERE pm.user_id = ? AND p.project_id > ? AND (? OR NOT p.archived)
+                     AND NOT EXISTS (SELECT 1 FROM personal_assistant a
+                                     WHERE a.project_id = p.project_id)
                    ORDER BY p.project_id LIMIT ?""",
                 (user_id, after, include_archived, count),
             )

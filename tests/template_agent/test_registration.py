@@ -5,6 +5,8 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
+from template_fixture import TemplateFixture
+
 from ghrah_subject.agent_store import AgentStore
 from ghrah_subject.bootstrap.composition import creation_registry
 from ghrah_subject.bootstrap.rooms import member_commands, room_commands
@@ -13,7 +15,6 @@ from ghrah_subject.entity.creation import CoreReceipt
 from ghrah_subject.entity.room_directory import RoomCreateInputDTO
 from ghrah_subject.entity.room_members import RoomMemberAddInputDTO
 from ghrah_subject.projects import Projects
-from template_fixture import TemplateFixture
 
 
 def test_conditional_backfill_rolls_back_and_preserves_original(creation):
@@ -90,7 +91,7 @@ async def test_room_only_accepts_explicit_writable_registered_identity(creation)
     )
     assert not db.execute("SELECT 1 FROM room_members").fetchall()
     assert not db.execute("SELECT 1 FROM project_workspaces").fetchall()
-    scope = dict(project_id=project, room_id=room.room_id, expected_revision=room.revision)
+    scope = {"project_id": project, "room_id": room.room_id, "expected_revision": room.revision}
     for key, code in zip(
         "bcde", ("NOT_FOUND", "AGENT_ARCHIVED", "AGENT_RETIRED", "NOT_FOUND"), strict=True
     ):

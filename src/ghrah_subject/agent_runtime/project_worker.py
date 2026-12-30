@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import os
-from contextlib import suppress
 from pathlib import Path
 
 from aiohttp import ClientSession
@@ -35,8 +34,10 @@ from ghrah_kernel.payloads import decode_payload, encode_payload
 from ghrah_kernel.provider import Provider, ProviderFault, ProviderResult
 from ghrah_kernel.worker import connect_worker
 
+from .endpoint_options import PREVIEW_FORMATS
 from .model_assets import download_asset
 from .model_results import ModelResults
+from .model_stream import WorkerPreviews
 from .models import EndpointModel, ProjectModels
 from .project_model import generate_step
 from .settings import ConfigurationError
@@ -151,69 +152,6 @@ def _configure_worker_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler])
 
 
-class _PreviewRelay:
-    """将流式预览异步合并推送到 Core，绝不阻塞主模型响应读取。"""
-
-    def __init__(self, caller: KernelClient, path: str, arguments: dict) -> None:
-        self._caller = caller
-        self._path = path
-        self._agent_id = arguments["agent_id"]
-        self._base = {
-            "turn_id": arguments["turn_id"],
-            "delivery_id": arguments["delivery_id"],
-            "call_id": arguments["call_id"],
-            "generation": arguments["generation"],
-        }
-        self._seq = 0
-        self._pending: dict | None = None
-        self._wake = asyncio.Event()
-        self._closed = False
-        self._task = asyncio.create_task(self._pump())
-
-    async def emit(self, text: str, reasoning: str, tool_names: tuple[str, ...]) -> None:
-        if self._closed:
-            return
-        self._seq += 1
-        self._pending = {
-            **self._base,
-            "seq": self._seq,
-            "text": text,
-            "reasoning": reasoning,
-            "tool_names": list(tool_names),
-            "done": False,
-        }
-        self._wake.set()
-
-    async def _send(self, preview: dict) -> None:
-        with suppress(CoreError, RemoteError, OSError, TimeoutError, asyncio.CancelledError):
-            await call_provider(
-                self._caller,
-                self._path,
-                "project_agent_model",
-                {"agent_id": self._agent_id, "preview": preview},
-                timeout_ms=1000,
-            )
-
-    async def _pump(self) -> None:
-        while not self._closed:
-            await self._wake.wait()
-            self._wake.clear()
-            while (payload := self._pending) is not None and not self._closed:
-                self._pending = None
-                await self._send(payload)
-
-    async def close(self) -> None:
-        self._closed = True
-        self._pending = None
-        self._wake.set()
-        self._task.cancel()
-        with suppress(asyncio.CancelledError):
-            await self._task
-        if self._seq > 0:
-            self._seq += 1
-            await self._send({**self._base, "seq": self._seq, "done": True})
-
-
 async def run() -> None:
     """由 Init 确认可承接受信模型步骤的受管实例。"""
     _configure_worker_logging()
@@ -229,6 +167,7 @@ async def run() -> None:
         mapping_windows = False
         result_windows = worker.caller.supports_mapping_windows
         results = ModelResults()
+        previews = WorkerPreviews()
 
         def open_resource(context: ProviderContext, path: str) -> dict:
             if ready is None or path != "/" or provider.bound[context.scheme_id]["name"] != SCHEME:
@@ -254,6 +193,8 @@ async def run() -> None:
                 if context.provider_object_id != ready["instance_id"]:
                     raise ProviderFault("ACCESS_DENIED", "模型句柄不属于本实例", effect="NO_EFFECT")
 
+                if "read_preview" in arguments:
+                    return ProviderResult(previews.read(context, arguments), "NO_EFFECT")
                 if "release_model_result" in arguments:
                     call_id = arguments["release_model_result"]
                     if arguments.keys() != {"release_model_result"} or not isinstance(call_id, str):
@@ -262,6 +203,7 @@ async def run() -> None:
                         )
                     results.release(context, call_id)
                     return ProviderResult({}, "NO_EFFECT")
+                preview = arguments.pop("preview_token", None)
                 mapped = arguments.pop("result_windows", False)
                 if type(mapped) is not bool or (mapped and not result_windows):
                     raise ProviderFault("NOT_SUPPORTED", "模型结果映射不可用", effect="NO_EFFECT")
@@ -298,10 +240,20 @@ async def run() -> None:
                         "MODEL_CONFIGURATION_UNAVAILABLE", str(exc), effect="NO_EFFECT"
                     ) from exc
                 limits = model.token_limits if isinstance(model, EndpointModel) else None
+                streaming = isinstance(model, EndpointModel) and model.format in PREVIEW_FORMATS
+                if preview is not None and (
+                    not streaming
+                    or not isinstance(preview, str)
+                    or len(preview) != 32
+                    or arguments["purpose"] != "dialogue"
+                    or "messages" not in arguments
+                ):
+                    raise ProviderFault("INVALID_ARGUMENT", "模型预览参数无效", effect="NO_EFFECT")
                 if "messages" not in arguments:
                     return ProviderResult(
                         {
                             "revision": revision,
+                            "preview_v1": streaming,
                             "supports_attachments": callable(
                                 getattr(model, "generate_with_assets", None)
                             ),
@@ -321,28 +273,16 @@ async def run() -> None:
                         "输入与输出预留超过模型窗口",
                         effect="NO_EFFECT",
                     )
-                relay = (
-                    _PreviewRelay(worker.caller, core_agent_path, arguments)
-                    if arguments.get("purpose") == "dialogue"
-                    else None
-                )
                 try:
                     async with asyncio.timeout_at(context.deadline):
-                        result = await generate_step(
-                            model,
-                            endpoint,
-                            arguments,
-                            read_asset,
-                            mapped=mapped,
-                            on_preview=relay.emit if relay is not None else None,
-                        )
+                        with previews.capture(context, arguments["call_id"], preview):
+                            result = await generate_step(
+                                model, endpoint, arguments, read_asset, mapped=mapped
+                            )
                 except TimeoutError as exc:
                     raise ProviderFault(
                         "MODEL_TIMEOUT", "模型步骤超时", effect="NO_EFFECT"
                     ) from exc
-                finally:
-                    if relay is not None:
-                        await asyncio.shield(relay.close())
                 if mapped:
                     offer = results.offer(
                         context, arguments["call_id"], encode_payload(result.value)

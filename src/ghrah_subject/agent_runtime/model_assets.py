@@ -117,5 +117,10 @@ async def model_content(
                 raise ModelError("MODEL_FILE_UNSUPPORTED") from exc
             if "\0" in value:
                 raise ModelError("MODEL_FILE_UNSUPPORTED")
-            content.append({"type": "text", "text": f"附件 {filename}\n{value}"})
+            content.append(
+                {
+                    "type": "text",
+                    "text": f"附件 {filename}（正文已随消息提供，无需到工作目录查找）\n{value}",
+                }
+            )
     return content, total

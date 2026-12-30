@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ghrah_subject.storage import SubjectError, open_database
 from jsonschema import Draft202012Validator
 from template_fixture import TemplateFixture
+
+from ghrah_subject.storage import SubjectError, open_database
 
 SAMPLE = Path(__file__).parents[1] / "fixtures/template_creation_v15.json"
 

@@ -62,3 +62,21 @@ test("实例成员池保留缺失实现原因供页面列出", async () => {
   assert.equal(result.items[0]?.available, false);
   assert.equal(result.items[0]?.problem, "可执行实现未装配");
 });
+
+test("按需技能显示为已授权，整表编辑保留未绑定和按需读取", async () => {
+  const { abilityCounts, abilityMatches, memberInput } = await import("../../src/agent-ability-view.ts");
+  const ref = { package: "a.b", version: "1.0.0", member: "a.b.guide" };
+  const api = { call: async () => ({
+    items: [{ ref, description: "", kind: "skill", visible: true, bind: false, allowed: true,
+      available: true, problem: null, versions: ["1.0.0"], bindings: [] }], next_cursor: null,
+  }) } as unknown as ManagementApi;
+  const page = await agentManagerApi(api).abilities({
+    project_id: "project", agent_id: "agent",
+  }, null, new AbortController().signal);
+  const item = page.items[0]!;
+  assert.equal(abilityCounts(page.items).bound, 1);
+  assert.equal(abilityMatches(item, "bound", "guide"), true);
+  assert.equal(abilityMatches(item, "unbound", ""), false);
+  assert.deepEqual(memberInput(item), { ref, visible: true, bind: false, allowed: true });
+  assert.deepEqual(memberInput({ ...item, allowed: false }), { ref, visible: true, bind: false });
+});

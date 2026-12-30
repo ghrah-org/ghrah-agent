@@ -51,11 +51,13 @@ export const WorkspaceApproval = defineComponent({
           h("p", ["Agent 申请理由 ", h("span", request.request_reason)]),
           h("p", ["有效期至 ", new Date(request.expires_at * 1000).toLocaleString()]),
         ] : shell ? [
+          h("strong", "允许执行这条命令吗？"),
           h("pre", { "aria-label": "Shell 命令" }, request.command),
           h("p", ["工作目录 ", h("code", request.cwd)]),
           h("p", ["读取范围 ", h("code", request.read_roots.join("、"))]),
           h("p", ["可写范围 ", request.write_roots.length ? h("code", request.write_roots.join("、")) : "无"]),
-          h("p", `禁用网络，最长 ${request.timeout_ms / 1000} 秒`),
+          request.write_roots.length > 0 && h("p", "命令可在可写范围内修改或删除文件。"),
+          h("p", `禁用网络，最长 ${request.timeout_ms / 1000} 秒。仅本次有效。`),
         ] : [
           requested && h("strong", "申请执行本次文件写入"),
           requested && h("p", ["Workspace 限制 ", h("span", request.reason)]),

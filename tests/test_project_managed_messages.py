@@ -7,8 +7,6 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from ghrah_kernel.integration.identity import Subject
-from ghrah_subject.agent_messages import AgentMessages
-from ghrah_subject.storage import SubjectError
 from project_execution_fixture import change_member, model_edition
 from test_project_execution import (
     CONVERSATION,
@@ -18,6 +16,9 @@ from test_project_execution import (
     _wait_state,
 )
 from test_project_managed_tools import _reply
+
+from ghrah_subject.agent_messages import AgentMessages
+from ghrah_subject.storage import SubjectError
 
 _AGENT = "project/project-agent-"
 _EFFECT = {"package": "ghrah.project_message", "version": "0.2.0", "member": "send"}

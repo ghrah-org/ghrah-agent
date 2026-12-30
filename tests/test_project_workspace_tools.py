@@ -398,7 +398,9 @@ async def test_project_text_and_branch_info_survive_unavailable_workspace(
                 prompt = f"{stage}查询"
                 turn = await send(room, prompt, key)
                 assert results[prompt].pop("branch_info")["agent"]["name"]
-                assert results[prompt] == dict.fromkeys(effect_calls, {"error": "TOOL_UNAVAILABLE"})
+                assert results[prompt] == {
+                    name: {"error": "TOOL_UNAVAILABLE"} for name in effect_calls
+                }
                 assert {item["name"]: item["error"] for item in turn["tool_calls"]} == {
                     "branch_info": None,
                     **dict.fromkeys(effect_calls, "TOOL_UNAVAILABLE"),

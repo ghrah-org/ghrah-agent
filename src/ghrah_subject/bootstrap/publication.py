@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from .. import appearance, storage_settings
 from ..ability_choices import ACTION as ABILITY_CHOICES
 from ..project_agents import ACTIONS as PROJECT_AGENT_ACTIONS
-from ..protocol import BROWSER, MOUNT
+from ..protocol import BROWSER, MOUNT, PERSONAL_ACTIONS
 from ..template_protocol import template_route_path
 from . import room_attachments, room_chat
 from .declarations import (
@@ -189,7 +189,11 @@ def browser_publication(
                 "method": "POST",
                 "path": f"{HTTP_ROOT}/{name.replace('_', '-')}",
                 "action": name,
-                **({"timeout_ms": 12000} if name in PROJECT_AGENT_ACTIONS else {}),
+                **(
+                    {"timeout_ms": 12000}
+                    if name in (*PROJECT_AGENT_ACTIONS, *PERSONAL_ACTIONS)
+                    else {}
+                ),
                 **({"request_body_bytes": "rpc"} if name in LARGE_WRITES else {}),
             }
             for name in browser_actions

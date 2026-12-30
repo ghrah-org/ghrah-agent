@@ -8,6 +8,7 @@ type CreateProject = (name: string, description: string, accepted: () => void) =
 
 export const ProjectSelector = defineComponent({
   props: {
+    openChat: Function as PropType<() => void>,
     projects: { type: Array as PropType<readonly Project[]>, required: true },
     selected: String,
     error: { type: String, required: true },
@@ -46,6 +47,9 @@ export const ProjectSelector = defineComponent({
             h("path", { d: "M12.5 12.5L16.5 16.5" }),
           ]),
         ]),
+        props.openChat && h("button", {
+          class: "project-add", type: "button", title: "返回私聊", onClick: props.openChat,
+        }, "私聊"),
         h("ul", { class: "project-list" }, props.projects.map((project) => {
           const label = project.archived ? `${project.name}（已归档）` : project.name;
           return h("li", { key: project.project_id }, [

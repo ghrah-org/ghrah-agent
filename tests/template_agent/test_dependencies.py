@@ -51,9 +51,7 @@ def _violations(source: str, package: str, layer: str) -> list[str]:
                 layer == "adapters"
                 and annotation
                 and re.search(r"\b(routing|bootstrap)\b", ast.unparse(annotation))
-            ):
-                issues.append(ast.unparse(annotation))
-            elif (
+            ) or (
                 layer != "adapters"
                 and annotation
                 and re.search(

@@ -12,6 +12,8 @@ from ghrah.legacy.ability.package.library import AbilityLibrary
 from ghrah.legacy.agents.service.management import AgentManagement
 from ghrah.legacy.core import Core, open_core
 from ghrah.project_runtime.contracts import SUBJECT_PRINCIPAL
+from template_fixture import TemplateFixture
+
 from ghrah_subject.agent_store import AgentStore
 from ghrah_subject.bootstrap.composition import creation_registry
 from ghrah_subject.bootstrap.rooms import room_commands
@@ -21,7 +23,6 @@ from ghrah_subject.entity.room_directory import RoomCreateInputDTO
 from ghrah_subject.projects import Projects
 from ghrah_subject.serialization import encode
 from ghrah_subject.storage import open_database
-from template_fixture import TemplateFixture
 
 from .host import SubjectHarness
 

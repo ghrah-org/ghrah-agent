@@ -1,11 +1,12 @@
 """从已确认投递和当前 Core 事实定位轮次，绝不推断共享分支的来源。"""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 
 from ...entity.common import CallContext, SubjectError
 from ...entity.identifiers import resource_id
 from ...entity.room_history import (
+    ActivitySnapshot,
     DeliveryDetail,
     DetailBlock,
     HistoryPage,
@@ -75,6 +76,28 @@ class RoomHistoryQueries:
             raise SubjectError("NOT_FOUND", "项目下没有该收件人")
         return name
 
+    def _activity(self, request: RoomChatReadInputDTO) -> None:
+        target = request.activity
+        if target is None:
+            return
+        if (
+            request.before is not None
+            or request.summary
+            or request.detail is not None
+            or target.generation < 1
+            or len(target.after) > 32
+            or not 0 < len(target.instance_id) <= 256
+        ):
+            raise SubjectError("INVALID_ARGUMENT", "活动地址无效")
+        project, room, agent = (
+            request.project_id,
+            request.room_id,
+            resource_id(target.agent_id),
+        )
+        self.origins.require_control(project, room, agent, asdict(target))
+        if not self.origins.reader.active(project, room, agent):
+            raise SubjectError("NOT_FOUND", "成员不在活动房间内")
+
     def _check(self, request: RoomChatReadInputDTO) -> None:
         if request.before is not None and not _cursor(request.before):
             raise SubjectError("INVALID_ARGUMENT", "历史游标无效")
@@ -131,8 +154,14 @@ class RoomHistoryQueries:
         info = self.origins.reader.room(project, room)
         if not info:
             raise SubjectError("NOT_FOUND", "项目下没有该 Room")
+        self._activity(request)
         self._check(request)
         result = await self.core.read(ctx, request)
+        if request.activity is not None or isinstance(result, ActivitySnapshot):
+            self._activity(request)
+            if request.activity is None or not isinstance(result, ActivitySnapshot):
+                raise SubjectError("CORE_UNAVAILABLE", "活动响应模式不符")
+            return RoomChatReadOutputDTO(result)
         if isinstance(result, DetailBlock):
             if request.detail is None:
                 raise SubjectError("CORE_UNAVAILABLE", "历史响应模式不符")

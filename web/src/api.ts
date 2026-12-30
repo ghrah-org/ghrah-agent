@@ -2,7 +2,6 @@ import type { ObserverHost, ObserverJson } from "@ghrah/observer-web/host";
 import type { AppearanceScope } from "./appearance.ts";
 import type { RoomDirectory } from "./room-directory.ts";
 import type { ProjectView } from "./project-navigation.ts";
-import type { SettingsAccess } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
 
 export type Arguments = Record<string, ObserverJson>;
@@ -90,7 +89,6 @@ export interface ProjectNavigationScope extends ProjectSlotScope {
   readonly settingsTarget: HTMLElement | null;
   readonly appearance: AppearanceScope;
   readonly userId?: string | null;
-  setSettingsAccess?(access: SettingsAccess | null): void;
   selectView(view: ProjectView): void;
 }
 

@@ -4,13 +4,17 @@ import sqlite3
 from unittest.mock import AsyncMock
 
 import pytest
+
 from ghrah_subject.adapters.persistence.member_writer import SQLiteMemberTransaction
 from ghrah_subject.agent_deletion import AgentDeletions
 from ghrah_subject.agent_store import AgentStore
 from ghrah_subject.bootstrap.rooms import member_commands, room_commands
 from ghrah_subject.entity.common import StorageError, SubjectError
 from ghrah_subject.entity.room_directory import RoomArchiveInputDTO, RoomCreateInputDTO
-from ghrah_subject.entity.room_members import RoomMemberAddInputDTO, RoomMemberRemoveInputDTO
+from ghrah_subject.entity.room_members import (
+    RoomMemberAddInputDTO,
+    RoomMemberRemoveInputDTO,
+)
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.service.room_members.commands import retire_members
 from ghrah_subject.storage import open_database, transaction
@@ -154,7 +158,7 @@ async def test_main_commit_rolls_back_and_recovery_uses_current_relations(
         _facts(db, sample, third, finished=True)
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
 
 
 async def test_busy_core_withdraws_only_current_intent(sample: Sample) -> None:

@@ -28,6 +28,7 @@ from ghrah_subject.entity.template_config import TemplateDetail, TemplateWrite
 from ghrah_subject.protocol import ProjectProtocol
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import Dispatcher, index_routes
+from ghrah_subject.routing.facades.personal_chat import PersonalChatFacade
 from ghrah_subject.routing.facades.project_agents import ProjectAgentFacade
 from ghrah_subject.routing.facades.room_attachments import RoomAttachmentFacade
 from ghrah_subject.routing.facades.room_chat import RoomChatFacade
@@ -46,9 +47,9 @@ REF = {"template_id": "a" * 32}
 
 def test_index_is_exhaustive_unique_and_read_only():
     index = index_routes(ROUTES)
-    assert set(index) == set(Action) and len(index) == 30
-    assert len({route.handler for route in ROUTES}) == 30
-    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 60
+    assert set(index) == set(Action) and len(index) == 38
+    assert len({route.handler for route in ROUTES}) == 38
+    assert len({dto for route in ROUTES for dto in (route.input, route.output)}) == 76
     with pytest.raises(TypeError):
         index["template_get"] = ROUTES[0]
     first, other = ROUTES[:2]
@@ -223,6 +224,7 @@ async def test_invalid_input_never_reaches_business_service(action, body):
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
     with pytest.raises(SubjectError) as exc:
@@ -301,6 +303,7 @@ def test_canonical_table_cannot_redirect_detail_to_members(monkeypatch, swap):
                 RoomAttachmentFacade: None,
                 RoomHistoryFacade: None,
                 RoomChatFacade: None,
+                PersonalChatFacade: None,
             }
         )
 
@@ -325,11 +328,13 @@ def test_project_payload_cannot_override_template_result(tmp_path):
 
 
 def test_agent_management_must_have_explicit_creation_binding(tmp_path):
-    with open_database(tmp_path / "subject.db") as db:
-        with pytest.raises(ValueError, match="project_agent_create"):
-            ProjectProtocol(
-                db, data_dir=tmp_path, agent_management=(None, "core", {"path": "", "token": ""})
-            )
+    with (
+        open_database(tmp_path / "subject.db") as db,
+        pytest.raises(ValueError, match="project_agent_create"),
+    ):
+        ProjectProtocol(
+            db, data_dir=tmp_path, agent_management=(None, "core", {"path": "", "token": ""})
+        )
 
 
 @pytest.mark.parametrize("scheme", ["project", "agent-templates"])
@@ -358,7 +363,10 @@ def test_duplicate_bindings_report_both_sources_before_merging():
 
 
 async def test_third_facade_needs_no_dispatcher_branch(monkeypatch):
-    from ghrah_subject.entity.template_dto import TemplateListInputDTO, TemplateListOutputDTO
+    from ghrah_subject.entity.template_dto import (
+        TemplateListInputDTO,
+        TemplateListOutputDTO,
+    )
     from ghrah_subject.routing import routes
     from ghrah_subject.routing.actions import implements
 
@@ -383,6 +391,7 @@ async def test_third_facade_needs_no_dispatcher_branch(monkeypatch):
         RoomAttachmentFacade: None,
         RoomHistoryFacade: None,
         RoomChatFacade: None,
+        PersonalChatFacade: None,
     }
     with pytest.raises(ValueError, match="template_list"):
         Dispatcher(bindings)
@@ -417,16 +426,19 @@ def test_missing_or_explicitly_disabled_creation_cannot_enable_agent_management(
             RoomAttachmentFacade: None,
             RoomHistoryFacade: None,
             RoomChatFacade: None,
+            PersonalChatFacade: None,
         }
     )
-    with open_database(tmp_path / "subject.db") as db:
-        with pytest.raises(ValueError, match="project_agent_create"):
-            ProjectProtocol(
-                db,
-                data_dir=tmp_path,
-                dispatcher=dispatcher,
-                agent_management=(None, "core", {"path": "", "token": ""}),
-            )
+    with (
+        open_database(tmp_path / "subject.db") as db,
+        pytest.raises(ValueError, match="project_agent_create"),
+    ):
+        ProjectProtocol(
+            db,
+            data_dir=tmp_path,
+            dispatcher=dispatcher,
+            agent_management=(None, "core", {"path": "", "token": ""}),
+        )
 
 
 def test_only_template_configuration_writes_use_compatibility_decoder():

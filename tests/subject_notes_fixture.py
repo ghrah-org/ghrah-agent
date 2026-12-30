@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ghrah.legacy.ability.host import HostCall, HostOffer
 from ghrah.legacy.ability.records import ToolRef
+
 from ghrah_subject.__main__ import run
 from ghrah_subject.ability_hosts import CONTRACT, HostRegistration, SubjectHosts
 

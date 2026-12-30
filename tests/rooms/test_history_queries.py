@@ -13,11 +13,16 @@ from ghrah.legacy.communication.records import DeliveryClaim, RoomAddress
 from ghrah.legacy.communication.submission import Submission
 from ghrah.legacy.core import Core
 from ghrah_kernel.provider import ProviderResult
+from jsonschema import Draft202012Validator
+
 from ghrah_subject.entity.common import CallContext, SubjectError
-from ghrah_subject.entity.room_history import RoomChatReadInputDTO, SummaryPage, Transcript
+from ghrah_subject.entity.room_history import (
+    RoomChatReadInputDTO,
+    SummaryPage,
+    Transcript,
+)
 from ghrah_subject.project_agents import AgentControl
 from ghrah_subject.service.room_history.queries import RoomHistoryQueries, TurnOrigins
-from jsonschema import Draft202012Validator
 
 from . import host as harness
 from .conftest import Sample

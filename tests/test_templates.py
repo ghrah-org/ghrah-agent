@@ -6,13 +6,19 @@ from sqlite3 import connect
 
 import pytest
 from agentconf import AgentsConfig
+from template_fixture import TemplateFixture
+
 from ghrah_subject.adapters.persistence import template_reader
 from ghrah_subject.bootstrap.composition import compose_templates
 from ghrah_subject.bootstrap.provider_host import invoke_template
 from ghrah_subject.entity.common import CallContext
-from ghrah_subject.storage import APPLICATION_ID, SCHEMA_VERSION, SubjectError, open_database
+from ghrah_subject.storage import (
+    APPLICATION_ID,
+    SCHEMA_VERSION,
+    SubjectError,
+    open_database,
+)
 from ghrah_subject.validation import PAGE_BYTES, PAGE_SIZE
-from template_fixture import TemplateFixture
 
 MEMBER = {
     "namespace": "example",

@@ -4,16 +4,17 @@ import sqlite3
 from contextlib import closing
 from typing import Annotated, Literal, get_type_hints
 
+from pydantic import BaseModel, Field
+from room_handlers import handlers as room_handlers
+from template_handlers import _schema
+from template_handlers import handlers as template_handlers
+
 from ghrah_subject.projects import RESTART_POLICIES, Projects
 from ghrah_subject.protocol import REQUEST_ACTIONS
 from ghrah_subject.routing.actions import Action
 from ghrah_subject.routing.dispatch import index_routes
 from ghrah_subject.routing.routes import ROUTES
 from ghrah_subject.validation import PAGE_SIZE
-from pydantic import BaseModel, Field
-from room_handlers import handlers as room_handlers
-from template_handlers import _schema
-from template_handlers import handlers as template_handlers
 
 Identifier = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$", max_length=32)]
 Access = Literal["read", "write"] | None
@@ -85,11 +86,15 @@ def creation_handler() -> dict:
         "semantics": "按精确模板修订创建并登记 Agent，返回当前项目关系。"
         "不会启动、入室或授予工作目录。",
         "constraints": [
-            "浏览器须提供 project_id。"
-            "使用 /projects/{project_id}/agents 句柄时可省略，同名字段必须与路径一致。",
+            (
+                "浏览器须提供 project_id。"
+                "使用 /projects/{project_id}/agents 句柄时可省略，同名字段必须与路径一致。"
+            ),
             "省略 abilities 或传 null 选择全部成员。空数组不授予任何成员。",
-            "首次受理冻结指定修订的 temperature、top_p、top_k 和 max_output_tokens。"
-            "兼容 max_tokens。端点协议限制在运行时核验。审批及正向路径申请不产生授权。",
+            (
+                "首次受理冻结指定修订的 temperature、top_p、top_k 和 max_output_tokens。"
+                "兼容 max_tokens。端点协议限制在运行时核验。审批及正向路径申请不产生授权。"
+            ),
             "无法实施的路径拒绝、非默认窗口或上下文覆盖、无映射的模型参数需要先修订模板。",
         ],
         "example": {

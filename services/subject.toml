@@ -47,6 +47,7 @@ actions = [
     "appearance_read", "appearance_save", "appearance_image_read", "appearance_upload_begin",
     "appearance_upload_append", "appearance_upload_finish", "appearance_upload_abort",
     "project_member_list", "project_member_add", "project_member_remove",
+    "personal_chat_list", "personal_chat_send", "personal_chat_files", "personal_chat_workspaces", "personal_chat_switch", "personal_chat_draft", "personal_chat_skills", "personal_chat_skill_set",
 ]
 
 [schemes.lifecycle]
@@ -110,6 +111,14 @@ scheme = "project"
 resource = "/browser"
 
 [observer.abilities.routes]
+personal-chat-list = { method = "POST", path = "/api/subject/project/personal-chat-list", action = "personal_chat_list", timeout_ms = 12000 }
+personal-chat-workspaces = { method = "POST", path = "/api/subject/project/personal-chat-workspaces", action = "personal_chat_workspaces", timeout_ms = 12000 }
+personal-chat-switch = { method = "POST", path = "/api/subject/project/personal-chat-switch", action = "personal_chat_switch", timeout_ms = 12000 }
+personal-chat-skills = { method = "POST", path = "/api/subject/project/personal-chat-skills", action = "personal_chat_skills", timeout_ms = 12000 }
+personal-chat-skill-set = { method = "POST", path = "/api/subject/project/personal-chat-skill-set", action = "personal_chat_skill_set", timeout_ms = 12000 }
+personal-chat-draft = { method = "POST", path = "/api/subject/project/personal-chat-draft", action = "personal_chat_draft", timeout_ms = 12000 }
+personal-chat-files = { method = "POST", path = "/api/subject/project/personal-chat-files", action = "personal_chat_files", timeout_ms = 12000 }
+personal-chat-send = { method = "POST", path = "/api/subject/project/personal-chat-send", action = "personal_chat_send", timeout_ms = 12000 }
 project-list = { method = "POST", path = "/api/subject/project/project-list", action = "project_list" }
 project-create = { method = "POST", path = "/api/subject/project/project-create", action = "project_create" }
 project-get = { method = "POST", path = "/api/subject/project/project-get", action = "project_get" }

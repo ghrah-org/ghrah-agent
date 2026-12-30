@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import pytest
 from ghrah_kernel.kernel_client import KernelClient
 from ghrah_kernel.provider import ProviderFault
+from template_fixture import TemplateFixture
+
 from ghrah_subject.agent_store import AgentStore
 from ghrah_subject.bootstrap.room_queries import room_queries
 from ghrah_subject.project_agents import AgentControl, ProjectAgents
@@ -12,7 +14,6 @@ from ghrah_subject.projects import Projects
 from ghrah_subject.storage import open_database
 from ghrah_subject.workspace_runs import WorkspaceRuns
 from ghrah_subject.workspaces import Workspaces
-from template_fixture import TemplateFixture
 
 
 @pytest.mark.asyncio

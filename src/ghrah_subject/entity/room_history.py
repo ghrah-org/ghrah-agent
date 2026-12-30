@@ -1,4 +1,4 @@
-"""Room 历史三种读法的公开结构。摘要也可出现在超出单页预算的普通页。"""
+"""Room 历史与活动读取的公开结构。摘要也可出现在超出单页预算的普通页。"""
 
 from dataclasses import dataclass, field
 from typing import Literal
@@ -23,12 +23,32 @@ class TurnDetail:
 
 
 @dataclass(frozen=True, slots=True)
+class ActivityTarget:
+    agent_id: str
+    branch_id: str
+    turn_id: str
+    delivery_id: str
+    instance_id: str
+    generation: int
+    after: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ActivitySnapshot:
+    delivery_id: str
+    revision: str
+    text: str | None
+    truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RoomChatReadInputDTO:
     project_id: str
     room_id: str
     before: str | None = None
     summary: bool = False
     detail: DeliveryDetail | TurnDetail | None = None
+    activity: ActivityTarget | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +76,13 @@ class ToolTarget:
     package: str
     version: str
     member: str
+
+
+@dataclass(frozen=True, slots=True)
+class ModelStep:
+    before_call: str | None
+    text: str
+    thinking_summary: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,14 +163,6 @@ class Reply:
 
 
 @dataclass(frozen=True, slots=True)
-class GenerationPreview:
-    seq: int
-    text: str
-    reasoning: str = ""
-    tool_names: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
 class TurnStatus:
     turn_id: str | None
     delivery_id: str
@@ -190,11 +209,11 @@ class TurnData(TurnMessage):
 class HistoryTurn(TurnData):
     room_id: str
     agent_name: str
+    model_steps: tuple[ModelStep, ...] | None = field(default=None, metadata={"omit_none": True})
     tool_calls: tuple[ToolStatus, ...] | None = field(default=None, metadata={"omit_none": True})
     human_input: Ask | WriteApproval | ShellApproval | OperationApproval | None = field(
         default=None, metadata={"omit_none": True}
     )
-    preview: GenerationPreview | None = field(default=None, metadata={"omit_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,4 +247,4 @@ class SummaryPage(Page):
 
 @dataclass(frozen=True, slots=True)
 class RoomChatReadOutputDTO(QueryResult):
-    value: HistoryPage | SummaryPage | DetailBlock
+    value: HistoryPage | SummaryPage | DetailBlock | ActivitySnapshot

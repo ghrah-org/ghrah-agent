@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from agentconf import AgentsConfig
 from aiohttp import web
-from ghrah_subject.agent_manager_contract import TURN_ACTIONS, manager_browser_grants
 from project_execution_fixture import model_edition
 from test_project_execution import CONVERSATION, _create_agent, _edition, _wait_delivery
+
+from ghrah_subject.agent_manager_contract import TURN_ACTIONS, manager_browser_grants
 
 _AGENT = "project/project-agent-"
 _SEND = "/api/project-room/messages"

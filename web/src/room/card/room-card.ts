@@ -3,7 +3,8 @@
 
 import { computed, defineComponent, h, ref, useId, watch } from "vue";
 import type { PropType } from "vue";
-import { cardBody } from "./body.ts";
+import { directProgress, progressLine } from "./activity.ts";
+import { cardBody, renderReply } from "./body.ts";
 import { AbortControl, cardButton } from "./controls.ts";
 import { cardLabels } from "./labels.ts";
 import {
@@ -55,6 +56,7 @@ export const RoomCard = defineComponent({
     loading: Boolean,
     error: String,
     canOperate: Boolean,
+    direct: Boolean,
     locale: { type: String, default: "zh-CN" },
   },
   setup(props, { slots }) {
@@ -90,6 +92,15 @@ export const RoomCard = defineComponent({
         props.activity ??
         (props.placeholder ? { ...props.placeholder, steps: 0 } : undefined),
     );
+    // 私聊的已结算正文不随输入框编辑或其他轮次计时反复解析。
+    const answers = computed<readonly TranscriptEntryView[]>((previous) => {
+      const replies = props.direct ? props.replies ?? [] : [];
+      return previous?.length === replies.length && replies.every((item, i) =>
+        item.entry_id === previous[i]?.entry_id && item.content === previous[i]?.content &&
+        item.blocks === previous[i]?.blocks && item.ability === previous[i]?.ability)
+        ? previous : replies;
+    });
+    const directAnswers = computed(() => answers.value.map(reply => renderReply(reply, t.value)));
     const now = computed(() => props.now ?? Date.now());
     const phase = computed<Phase>(() => {
       const facts = props.turn
@@ -99,7 +110,7 @@ export const RoomCard = defineComponent({
       if (
         live.value &&
         (facts.kind === "idle" ||
-          (facts.kind === "acting" && live.value.lastSignalAt !== undefined))
+          (facts.kind === "acting" && ["paused", "pausing", "resume_queued", "stale"].includes(live.value.phase)))
       ) {
         return { kind: live.value.phase };
       }
@@ -142,7 +153,8 @@ export const RoomCard = defineComponent({
     );
     const remembered = ref<boolean | null>(null);
     const expanded = computed(
-      () => remembered.value ?? (props.turn?.status === "waiting_hitl"
+      () => remembered.value ?? ((props.direct && !!detail.value?.model_steps?.some(step => step.text || step.thinking_summary))
+        || props.turn?.status === "waiting_hitl"
         || props.turn?.status === "waiting_human_input"),
     );
     const earlierBusy = ref(false);
@@ -241,6 +253,27 @@ export const RoomCard = defineComponent({
       const { turn, placeholder, actions, locale } = props;
       const labels = t.value;
       const name = props.agentDisplayName?.trim() || agent.value;
+      if (props.direct && turn && detail.value) {
+        const steps = nodes.value;
+        const state = directProgress(phase.value, steps, live.value?.preview, labels);
+        const hasProcess = steps.length > 0 || !!detail.value.model_steps?.length;
+        if (!steps.length && hasProcess && phase.value.kind === "done") state.label = labels("room.card.thought");
+        const show = hasProcess || phase.value.kind !== "done" || !answers.value.length;
+        return h("article", {
+          class: "turn-card tc-direct", "aria-label": name, "data-turn-id": turn.turn_id,
+          "data-expanded": String(expanded.value), "data-status": turn.status,
+        }, [
+          show && progressLine(state, duration.value, hasProcess
+            ? { bodyId, expanded: expanded.value, toggle } : undefined),
+          hasProcess && cardBody({
+            id: bodyId, titleId, turn, expanded: expanded.value, detail: detail.value,
+            loading: false, earlierBusy: false, earlierFailed: false, inserts: inserts.value,
+            waits: [], locale, t: labels, loadEarlier,
+          }),
+          state.draft && !answers.value.length && h("div", { class: "tc-draft", "aria-live": "off" }, state.draft),
+          ...directAnswers.value,
+        ]);
+      }
       const stamp = turn?.opened_at ?? placeholder?.startedAt;
       const summary =
         compact.value?.tokensBefore != null &&
@@ -288,6 +321,7 @@ export const RoomCard = defineComponent({
                 toggle,
                 name,
                 phase: phase.value,
+                activeTool: phase.value.kind === "acting" ? nodes.value[phase.value.step - 1] : undefined,
                 stamp: stamp === undefined ? "" : formatClock(stamp, locale),
                 trigger: turn
                   ? triggerText(turn, props.opener ?? null, labels)
@@ -324,7 +358,9 @@ export const RoomCard = defineComponent({
                   }),
                 )
               : null,
-            !expanded.value && summary && h("p", { class: "tc-last" }, summary),
+            turn?.status === "open" && phase.value.kind === "drafting" && live.value?.preview && !answers.value.length
+              ? h("div", { class: "tc-draft", "aria-live": "off" }, live.value.preview)
+              : !expanded.value && summary && h("p", { class: "tc-last" }, summary),
             turn &&
               cardBody({
                 id: bodyId,

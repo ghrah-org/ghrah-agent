@@ -1,5 +1,3 @@
-import { QuickChat } from "./quick-chat.ts";
-import { quickStyles } from "./quick-styles.ts";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
 import {
@@ -11,10 +9,10 @@ import { managementApi, project, room } from "./api.ts";
 import { useAppearance } from "./appearance.ts";
 import ProjectComposer from "./composer/project-composer.ts";
 import Instance from "./instance.ts";
-import type { SettingsAccess } from "./settings-contract.ts";
 import { notice, useCommands, usePage } from "./controls.ts";
 import type { ProjectView } from "./project-navigation.ts";
 import { projectViews } from "./project-navigation.ts";
+import { PersonalChat } from "./personal-chat.ts";
 import { ProjectSelector } from "./project-selector.ts";
 import { ProjectSettings } from "./project-settings.ts";
 import { RoomDetails } from "./room-details.ts";
@@ -29,8 +27,7 @@ import { workspaceStyles } from "./workspace-styles.ts";
 import { WorkspacePanel } from "./workspace-panel.ts";
 import { WorkspaceTabStrip } from "./workspace-tab-strip.ts";
 import type { WorkspaceTab } from "./workspace-tabs.ts";
-import { initialWorkspace, saveWorkspace, tabKey, useWorkspaceTabs, writeRoomUrl } from "./workspace-tabs.ts";
-import { useSubjectDesktopBridge } from "./project-desktop-bridge.ts";
+import { initialWorkspace, saveWorkspace, startsInChat, tabKey, useWorkspaceTabs, writeRoomUrl } from "./workspace-tabs.ts";
 import { userScopeId } from "./user-scope.ts";
 
 function isMissingOrDenied(error: unknown) {
@@ -45,13 +42,15 @@ export default defineComponent({
     const api = managementApi(host);
     const projects = usePage(api.projects);
     const rooms = useRoomDirectory(api);
-    const initial = initialWorkspace(new URL(window.location.href), userId);
+    const url = new URL(window.location.href);
+    const initial = initialWorkspace(url, userId);
+    const direct = ref(startsInChat(url, host));
+    const canChat = !host.borrowed;
     const tabs = useWorkspaceTabs(initial);
     const selected = ref(initial.selected);
     let selectionVersion = 0;
     const profileTarget = shallowRef<HTMLElement | null>(null);
     const settingsTarget = shallowRef<HTMLElement | null>(null);
-    const settingsAccess = shallowRef<SettingsAccess | null>(null);
     const appearance = useAppearance(host);
     const workspace = ref<HTMLDivElement | null>(null);
     const roomArchive = shallowRef<Room | null>(null);
@@ -63,7 +62,6 @@ export default defineComponent({
     const details = shallowReactive(new Map<string, Project>());
     const detailErrors = shallowReactive(new Map<string, string>());
     const detailRequests = new Map<string, AbortController>();
-    let activeDraftInserter: ((text: string) => boolean) | null = null;
     const panelId = useId();
     const drawerId = useId();
 
@@ -102,13 +100,14 @@ export default defineComponent({
       }
     }
 
-    watch(selected, (projectId) => {
+    watch([selected, direct], ([projectId, chatting]) => {
       selectionVersion += 1;
-      if (!projectId) return;
+      if (chatting || !projectId) return;
       void readProject(projectId);
       void rooms.read(projectId);
     }, { immediate: true });
-    watch(tabs.active, (tab, _, onCleanup) => {
+    watch([tabs.active, direct], ([tab, chatting], _, onCleanup) => {
+      if (chatting) return;
       writeRoomUrl(tab);
       if (workspace.value) workspace.value.scrollTop = 0;
       if (tab && !details.has(tab.projectId) && !detailRequests.has(tab.projectId)) {
@@ -120,20 +119,21 @@ export default defineComponent({
       void refreshTabRoom(tab, request.signal);
     }, { immediate: true });
     watch([selected, tabs.tabs, tabs.activeKey], ([selected, tabs, activeKey]) => {
-      saveWorkspace({ selected, tabs, activeKey }, userId);
+      if (!direct.value) saveWorkspace({ selected, tabs, activeKey }, userId);
     }, { immediate: true });
     const restoreRequest = new AbortController();
     onUnmounted(() => {
       restoreRequest.abort();
       for (const request of detailRequests.values()) request.abort();
     });
-    onMounted(() => {
+    function restoreWorkbench() {
       void projects.read();
-      for (const tab of initial.tabs) {
+      for (const tab of tabs.tabs.value) {
         if (!details.has(tab.projectId) && !detailRequests.has(tab.projectId)) void readProject(tab.projectId);
         if (tab.kind === "room" && tab !== tabs.active.value) void refreshTabRoom(tab, restoreRequest.signal);
       }
-    });
+    }
+    onMounted(() => { if (!direct.value) restoreWorkbench(); });
 
     const command = useCommands(api, async () => {
       await projects.read();
@@ -173,16 +173,6 @@ export default defineComponent({
         : { kind: "rooms", projectId: record.project_id });
     }
 
-    function setSettingsAccess(access: SettingsAccess | null) {
-      settingsAccess.value = access;
-    }
-
-    function openQuickChat(current: Project, chat: Room) {
-      details.set(current.project_id, current);
-      rooms.accept(chat, true);
-      openRoom(chat);
-      void projects.read();
-    }
 
     function openDetails(projectId: string, roomId: string) {
       detailsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -265,23 +255,15 @@ export default defineComponent({
       return { title: label, project };
     }
 
-    useSubjectDesktopBridge({
-      host,
-      api,
-      projects: () => projects.data.value.items,
-      reloadProjects: () => projects.read(),
-      details,
-      rooms,
-      selected,
-      activeTab: () => tabs.active.value,
-      openTabs: () => tabs.tabs.value,
-      selectProject,
-      openRoom,
-      selectView,
-      insertDraft: (text: string) => activeDraftInserter ? activeDraftInserter(text) : false,
-    });
+    function workbench() {
+      direct.value = false;
+      void nextTick(restoreWorkbench);
+    }
 
     return () => {
+      if (direct.value) return h(PersonalChat, { host, onWorkbench: workbench }, {
+        navigation: slots.navigation,
+      });
       const project = selected.value ? details.get(selected.value) ?? null : null;
       const listed = projects.data.value.items;
       const projectItems = project && !listed.some((item) => item.project_id === project.project_id)
@@ -294,14 +276,10 @@ export default defineComponent({
       const detailsOpen = Boolean(roomInDrawer && projectInDrawer && tab?.kind === "room"
         && tab.projectId === roomInDrawer.project_id && tab.roomId === roomInDrawer.room_id);
       const scope: ProjectSlotScope = { project };
-      const canConfigureModels = Boolean(settingsAccess.value?.available.includes("connections"));
-      const openModelSettings = canConfigureModels
-        ? (onClose?: () => void) => Boolean(settingsAccess.value?.open("connections", onClose))
-        : undefined;
       const navigation: ProjectNavigationScope = {
         project, view: tab?.projectId === selected.value && tab.kind !== "room" ? tab.kind : null,
         rooms, profileTarget: profileTarget.value, settingsTarget: settingsTarget.value, appearance,
-        userId, setSettingsAccess,
+        userId,
         selectView, openRoom, manageRoom,
         archiveRoom: askArchive, createRoom,
         creatingRoom: roomWrite.busy.value,
@@ -323,7 +301,6 @@ export default defineComponent({
               }, {
                 composer: (scope: ProjectComposerScope) => h(ProjectComposer, {
                   host, scope, branchSelectionEnabled: viewed.agent_branch_read, roomName: shownRoom?.name,
-                  onRegisterInserter: (fn: ((text: string) => boolean) | null) => { activeDraftInserter = fn; },
                 }),
               })]
             : slots.room?.({ ...roomScope }))
@@ -336,9 +313,11 @@ export default defineComponent({
         "data-ghrah-text-scale": visual.text_scale === 100 ? undefined : "",
         style: visual.text_scale === 100 ? undefined : { "--ghrah-text-scale": visual.text_scale / 100 },
       }, [
-        h("style", styles + roomWorkspaceStyles + workspaceStyles + quickStyles),
+        h("style", styles + roomWorkspaceStyles + workspaceStyles),
         h(ProjectSelector, {
-          projects: projectItems, selected: selected.value ?? undefined, error: creation.error.value,
+          projects: projectItems,
+          openChat: canChat ? () => { writeRoomUrl(null); direct.value = true; } : undefined,
+          selected: selected.value ?? undefined, error: creation.error.value,
           busy: creation.busy.value, loading: projects.loading.value, hasMore: projects.data.value.next !== null, create,
           onMore: () => projects.read(true), onSelect: selectProject,
         }),
@@ -347,7 +326,7 @@ export default defineComponent({
             h(RoomNavigation, { key: project?.project_id, scope: navigation }),
             h(Instance, { host, scope: {
               target: profileTarget.value, settingsTarget: settingsTarget.value,
-              appearance, setSettingsAccess,
+              appearance,
             } }),
           ]),
         ]),
@@ -361,7 +340,6 @@ export default defineComponent({
             tabs.tabs.value.length ? h(WorkspaceTabStrip, {
               tabs: tabs.tabs.value, active: tabs.activeKey.value, panelId, tabLabel, activate, close,
             }) : h("h1", "Project 管理"),
-            tab && h(QuickChat, { host, modal: true, open: openQuickChat, openModelSettings }),
           ]),
           visual.imageUrl && h("img", {
             class: "project-workspace-background", src: visual.imageUrl, alt: "", "aria-hidden": "true",
@@ -374,7 +352,7 @@ export default defineComponent({
           }, chat ? [chat] : [
             h("div", { class: "project-management-views" }, [
               notice(projects.error.value || detailErrors.get(tab?.projectId ?? selected.value ?? "") || ""),
-              !tab && h(QuickChat, { host, open: openQuickChat, openModelSettings }),
+              !tab && h("p", { class: "project-empty" }, selected.value ? "从侧栏打开一个 Room 或管理视图。" : "选择项目，或新建项目。"),
               tab?.kind === "room" && h("p", "Room 构件暂不可用。"),
               viewed && tab?.kind === "settings" && h(ProjectSettings, {
                 key: viewed.project_id, project: viewed, busy: command.busy.value, host, api,

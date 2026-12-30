@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Linux Shell 的文件边界与无网络执行档案。"""
+"""Linux Bubblewrap 的文件边界与无网络进程执行。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,16 @@ from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryFile
+
+from .sandbox import (
+    Availability,
+    PlanChangedError,
+    PreparedProcess,
+    ProcessReport,
+    ProcessSpec,
+    RunControl,
+    SandboxUnavailable,
+)
 
 _RUNTIME = ("/usr", "/bin", "/lib", "/lib64", "/sbin")
 _RESERVED = (*_RUNTIME, "/proc", "/dev", "/sys", "/run")
@@ -53,23 +63,12 @@ class Mounts:
         }
 
 
-class MountChangedError(ValueError):
+class MountChangedError(PlanChangedError):
     """沙箱启动前的目录身份已与计划不符。"""
 
 
 def _identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
-
-
-@dataclass(frozen=True, slots=True)
-class ShellExecution:
-    """进程结果及 Bubblewrap 确认的开始状态。"""
-
-    exit_code: int
-    stdout: str
-    stderr: str
-    started: bool
-    timed_out: bool = False
 
 
 def _overlap(left: Path, right: Path) -> bool:
@@ -201,7 +200,7 @@ def _export_socket_filter(fd: int) -> None:
         seccomp.seccomp_release(context)
 
 
-async def _read_output(stream: asyncio.StreamReader, limit: int) -> str:
+async def _read_output(stream: asyncio.StreamReader, limit: int) -> tuple[str, bool]:
     output = bytearray()
     truncated = False
     while chunk := await stream.read(65536):
@@ -211,18 +210,60 @@ async def _read_output(stream: asyncio.StreamReader, limit: int) -> str:
     text = output.decode("utf-8", errors="replace")
     if truncated:
         text += f"\n[truncated at {limit} bytes]"
-    return text
+    return text, truncated
 
 
-async def execute_linux_shell(
-    command: str,
-    mounts: Mounts,
-    *,
-    timeout: float,
-    max_output_bytes: int,
-    expected_dirs: dict[Path, tuple[int, int]] | None = None,
-) -> ShellExecution:
-    """按调用创建 Bubblewrap 沙箱，在其中执行完整 Shell 文本。"""
+class BubblewrapSandbox:
+    """用固定的运行时、环境白名单和私有临时目录执行一次非交互进程。"""
+
+    backend = "bubblewrap"
+
+    async def probe(self) -> Availability:
+        """检查 Bubblewrap 是否存在，实际启动仍可能失败。"""
+        available = backend_available()
+        return Availability(self.backend, available, "" if available else "Linux Bubblewrap 不可用")
+
+    def prepare_now(self, spec: ProcessSpec) -> PreparedProcess:
+        """保留本地同步预览，挂载与目录身份检查先于平台可用性检查。"""
+        mounts = prepare_mounts(
+            str(spec.cwd),
+            tuple(map(str, spec.read)),
+            tuple(map(str, spec.write)),
+            tuple(map(str, spec.excluded)),
+        )
+        if mounts.directory != spec.cwd:
+            raise ValueError("工作目录已改变")
+        identities = tuple(mounts.directory_identities().items())
+        if not backend_available():
+            raise SandboxUnavailable("Linux Bubblewrap 不可用")
+        if not spec.argv or not Path(spec.argv[0]).is_absolute() or spec.network != "disabled":
+            raise ValueError("无效的进程执行配置")
+        return PreparedProcess(
+            spec=spec,
+            backend=self.backend,
+            read=mounts.read,
+            write=mounts.write,
+            directory_ids=identities,
+            runtime_read_paths=tuple(mounts.runtime_read_paths),
+            private_tmp="/tmp",
+            policy_evidence=mounts.runtime,
+        )
+
+    async def prepare(self, spec: ProcessSpec) -> PreparedProcess:
+        """生成可跨审批等待复算的只读计划。"""
+        return self.prepare_now(spec)
+
+    async def run(self, plan: PreparedProcess, control: RunControl) -> ProcessReport:
+        """使用当前运行时和已核准的目录对象启动一次。"""
+        if self.prepare_now(plan.spec) != plan:
+            raise MountChangedError("Linux sandbox plan changed before launch")
+        return await _execute(plan, control)
+
+
+async def _execute(plan: PreparedProcess, control: RunControl) -> ProcessReport:
+    spec = plan.spec
+    expected_dirs = dict(plan.directory_ids)
+    max_output_bytes = spec.max_output_bytes
     bwrap = shutil.which("bwrap", path=os.defpath) if sys.platform == "linux" else None
     if bwrap is None:
         raise RuntimeError("Linux sandbox requires Bubblewrap on the system PATH")
@@ -263,18 +304,18 @@ async def execute_linux_shell(
             str(256 * 1024 * 1024),
             "--tmpfs",
             "/tmp",
-            *(argument for entry in mounts.runtime for argument in entry),
+            *(argument for entry in plan.policy_evidence for argument in entry),
         ]
         fds = [status.fileno(), seccomp.fileno()]
         # 先挂只读父目录，再给已获授的子树单独挂载可写绑定。
         for mount_option, root in (
-            *(("--ro-bind-fd", path) for path in mounts.read),
-            *(("--bind-fd", path) for path in mounts.write),
+            *(("--ro-bind-fd", path) for path in plan.read),
+            *(("--bind-fd", path) for path in plan.write),
         ):
             fd = os.open(root, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
             stack.callback(os.close, fd)
             if os.readlink(f"/proc/self/fd/{fd}") != str(root) or (
-                expected_dirs is not None and _identity(os.fstat(fd)) != expected_dirs[root]
+                _identity(os.fstat(fd)) != expected_dirs[root]
             ):
                 raise MountChangedError(
                     "Linux sandbox mount root changed before it could be mounted"
@@ -283,11 +324,10 @@ async def execute_linux_shell(
             argv.extend((mount_option, str(fd), str(root)))
         for key, value in _ENV.items():
             argv.extend(("--setenv", key, value))
-        argv.extend(
-            ("--remount-ro", "/", "--chdir", str(mounts.directory), "--", "/bin/sh", "-c", command)
-        )
-        if expected_dirs is not None and mounts.directory_identities() != expected_dirs:
+        argv.extend(("--remount-ro", "/", "--chdir", str(spec.cwd), "--", *spec.argv))
+        if any(_identity(path.stat()) != identity for path, identity in plan.directory_ids):
             raise MountChangedError("Linux sandbox directory changed before launch")
+        control.confirm_start(plan)
         launch = asyncio.create_task(
             asyncio.create_subprocess_exec(
                 *argv,
@@ -310,7 +350,7 @@ async def execute_linux_shell(
         stdout_task = asyncio.create_task(_read_output(process.stdout, max_output_bytes))
         stderr_task = asyncio.create_task(_read_output(process.stderr, max_output_bytes))
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout_at(control.deadline):
                 exit_code = await process.wait()
                 stdout, stderr = await asyncio.gather(stdout_task, stderr_task)
         except (TimeoutError, asyncio.CancelledError) as exc:
@@ -322,8 +362,25 @@ async def execute_linux_shell(
                 raise
             status.seek(0)
             started = any("child-pid" in json.loads(line) for line in status)
-            return ShellExecution(-1, "", f"Command timed out after {timeout}s", started, True)
+            return ProcessReport(
+                plan.backend,
+                started,
+                -1,
+                "",
+                f"Command timed out after {spec.timeout}s",
+                cleanup="reaped",
+                timed_out=True,
+            )
 
         status.seek(0)
         started = any("exit-code" in json.loads(line) for line in status)
-        return ShellExecution(exit_code, stdout, stderr, started)
+        return ProcessReport(
+            plan.backend,
+            started,
+            exit_code,
+            stdout[0],
+            stderr[0],
+            cleanup="reaped",
+            stdout_truncated=stdout[1],
+            stderr_truncated=stderr[1],
+        )

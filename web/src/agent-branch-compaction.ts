@@ -124,26 +124,45 @@ export const BranchCompaction = defineComponent({
       const message = outcome(current?.request);
       const automatic = current?.automatic;
       const summary = current?.summary;
-      return h("section", { "aria-label": "分支上下文压缩", "aria-busy": reading.value }, [
-        h("div", { class: "project-agent-session-controls" }, [
-          props.editable && h("button", {
-            type: "button", disabled: !current || reading.value || command.busy.value || pending(current.request),
-            onClick: requestCompaction,
-          }, "压缩所选分支"),
-          message && h("span", { role: "status" }, message),
+      const budget = current?.budget;
+      const limit = budget?.windowTokens == null ? 0 : budget.windowTokens - budget.reservedOutputTokens;
+      const percent = budget?.inputTokens != null && limit > 0 ? 100 * budget.inputTokens / limit : null;
+      const pendingRequest = pending(current?.request);
+      const failed = current?.request?.state === "failed" || automatic?.state === "failed" || !!readError.value;
+      const brief = readError.value ? "读取失败"
+        : command.error.value ? "操作未完成"
+        : pendingRequest ? outcome(current?.request)
+        : failed ? "上次压缩未完成"
+        : automatic?.state === "running" ? automaticStates.running
+        : current ? (percent === null ? "暂无占用估算" : `估算占用 ${percent.toFixed(0)}%`) : "正在读取…";
+      return h("details", {
+        class: "ac-compaction", "aria-label": "分支上下文压缩", "aria-busy": reading.value,
+      }, [
+        h("summary", [
+          h("strong", "上下文与压缩"),
+          h("span", { class: failed ? "ac-disclosure-note ac-disclosure-alert" : "ac-disclosure-note" }, brief),
         ]),
-        summary && h("p", `摘要已覆盖至投递序号 ${summary.throughSequence}。`),
-        summary?.modelEndpoint && h("p", `摘要模型端点 · ${summary.modelEndpoint}`),
-        automatic && h("p", { "aria-live": "polite" },
-          `${automaticStates[automatic.state]}${automatic.reason ? `（${reasons[automatic.reason] ?? automatic.reason}）` : ""}。`),
-        current && h("p", { class: "ac-muted" }, "当前模型端点 · " + (current.modelEndpoint ?? "未配置")),
-        current?.budget ? budgetView(current.budget) : h("p", { class: "ac-muted" }, "暂无上下文占用估算"),
-        renderUsage("本分支实际对话", current?.usage.dialogue),
-        renderUsage("本分支实际压缩", current?.usage.compaction),
-        current?.request?.state === "failed" && notice(`分支压缩未完成（${reasons[current.request.error ?? ""] ?? current.request.error}）。`),
-        notice(command.error.value),
-        notice(readError.value),
-        readError.value && h("button", { type: "button", onClick: read }, "重新读取压缩进度"),
+        h("div", { class: "ac-compaction-body" }, [
+          h("div", { class: "project-agent-session-controls" }, [
+            props.editable && h("button", {
+              type: "button", disabled: !current || reading.value || command.busy.value || pendingRequest,
+              onClick: requestCompaction,
+            }, "压缩所选分支"),
+            message && h("span", { role: "status" }, message),
+          ]),
+          summary && h("p", `摘要已覆盖至投递序号 ${summary.throughSequence}。`),
+          summary?.modelEndpoint && h("p", `摘要模型端点 · ${summary.modelEndpoint}`),
+          automatic && h("p", { "aria-live": "polite" },
+            `${automaticStates[automatic.state]}${automatic.reason ? `（${reasons[automatic.reason] ?? automatic.reason}）` : ""}。`),
+          current && h("p", { class: "ac-muted" }, "当前模型端点 · " + (current.modelEndpoint ?? "未配置")),
+          current?.budget ? budgetView(current.budget) : h("p", { class: "ac-muted" }, "暂无上下文占用估算"),
+          renderUsage("本分支实际对话", current?.usage.dialogue),
+          renderUsage("本分支实际压缩", current?.usage.compaction),
+          current?.request?.state === "failed" && notice(`分支压缩未完成（${reasons[current.request.error ?? ""] ?? current.request.error}）。`),
+          notice(command.error.value),
+          notice(readError.value),
+          readError.value && h("button", { type: "button", onClick: read }, "重新读取压缩进度"),
+        ]),
       ]);
     };
   },

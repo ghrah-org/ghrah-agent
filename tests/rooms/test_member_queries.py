@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pytest
+
 from ghrah_subject.bootstrap.room_queries import room_queries
 from ghrah_subject.entity.common import SubjectError
 from ghrah_subject.entity.room_members import RoomMember, RoomMemberListInputDTO

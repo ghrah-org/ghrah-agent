@@ -12,11 +12,12 @@ from creation_fixture import creation_dispatcher
 from ghrah_kernel.context import ProviderContext
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.provider import ProviderFault
+from template_fixture import TemplateFixture
+
 from ghrah_subject.entity.common import StorageError, SubjectError
 from ghrah_subject.projects import Projects
 from ghrah_subject.protocol import ProjectProtocol
 from ghrah_subject.serialization import encode
-from template_fixture import TemplateFixture
 
 AGENT = "c" * 32
 CTX = ProviderContext("owner", "session", None, None, "project", "/browser", "call", 123.0)

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 chenxya <chenxya@ghrah.org>
+# SPDX-License-Identifier: Apache-2.0
+format: ghrah.ability-definition
+schema_version: '2'
+identity: {namespace: jiuxia, name: office, version: '0.1.0'}
+title: 九夏日常工作
+description: 根据用户提供的材料生成可核对的文档。
+members:
+  - namespace: jiuxia
+    name: office
+    member: jiuxia.office.meeting-notes
+    type: skill
+    version: '0.1.0'
+    ability_type: external
+    data:
+      title: 会议行动清单
+      description: 将会议记录、会议纪要和讨论整理为包含负责人、截止时间和待确认事项的 Markdown 行动清单。
+      path: jiuxia/office/0.1.0/skills/meeting-notes/SKILL.md
+      media_type: text/markdown
+      references:
+        checklist: {path: skills/meeting-notes/references/checklist.md, media_type: text/markdown}

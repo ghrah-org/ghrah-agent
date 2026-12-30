@@ -36,21 +36,73 @@ export const actionChainCanvasStyles = `
 }
 .agent-chain .ac-toolbar h4, .agent-chain .ac-inspector header h5 { margin: 0; }
 .agent-chain .ac-toolbar > button:last-child { margin-inline-start: auto; }
+.agent-chain .ac-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-inline-start: auto; }
 .agent-chain .ac-branch-toolbar {
-  padding: .65rem .75rem; border-block: 1px solid var(--project-border);
+  display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .9rem;
+  padding: .55rem .75rem; border: 1px solid var(--project-border);
   background: var(--project-canvas); border-radius: var(--project-radius-md);
+}
+.agent-chain .ac-branch-picker {
+  display: inline-flex; align-items: center; gap: .45rem; margin: 0;
+  color: var(--project-muted); font-size: var(--project-font-size-secondary); white-space: nowrap;
+}
+.agent-chain .ac-branch-picker select {
+  inline-size: auto; min-inline-size: 7.5rem; max-inline-size: 14rem; padding: .25rem .5rem;
+  border: 1px solid var(--project-border-strong); border-radius: var(--project-radius-sm);
+  background: var(--project-field); color: var(--project-text); font: inherit;
 }
 .agent-chain .ac-muted, .ac-muted { color: var(--project-muted); font-size: var(--project-font-size-caption); }
 .agent-chain .ac-control-turn { margin: 0; padding: 0; list-style: none; }
 .agent-chain .ac-control-turn li { display: flex; align-items: center; gap: .5rem; }
-.agent-chain .ac-branch-menu summary, .agent-chain .ac-visible summary { cursor: pointer; }
-.agent-chain .ac-branch-menu button { margin: .5rem .35rem 0 0; }
-.agent-chain .ac-visible { margin-block: .6rem; }
+.agent-chain :is(.ac-branch-manage, .ac-compaction, .ac-visible, .ac-timeline, .ac-history) > summary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; min-inline-size: 0;
+  list-style: none; cursor: pointer; color: var(--project-text);
+  font-size: var(--project-font-size-secondary); font-weight: 650; line-height: 1.35;
+}
+.agent-chain :is(.ac-branch-manage, .ac-compaction, .ac-visible, .ac-timeline, .ac-history) > summary::-webkit-details-marker {
+  display: none;
+}
+.agent-chain :is(.ac-branch-manage, .ac-compaction, .ac-visible, .ac-timeline, .ac-history) > summary::before {
+  content: ""; flex: none; inline-size: .375rem; block-size: .375rem; margin-inline-start: .1rem;
+  border-inline-end: 1.5px solid var(--project-muted); border-block-end: 1.5px solid var(--project-muted);
+  transform: rotate(-45deg); transition: transform 120ms ease;
+}
+.agent-chain :is(.ac-branch-manage, .ac-compaction, .ac-visible, .ac-timeline, .ac-history)[open] > summary::before {
+  transform: rotate(45deg);
+}
+.agent-chain :is(.ac-branch-manage, .ac-compaction, .ac-visible, .ac-timeline, .ac-history) > summary:focus-visible {
+  outline: .125rem solid var(--project-focus); outline-offset: .2rem; border-radius: var(--project-radius-sm);
+}
+.agent-chain :is(.ac-disclosure-note, .ac-disclosure-alert) {
+  margin-inline-start: auto; color: var(--project-muted);
+  font-size: var(--project-font-size-caption); font-weight: 400; text-align: end; overflow-wrap: anywhere;
+}
+.agent-chain .ac-disclosure-alert { color: var(--project-danger); }
+.agent-chain .ac-branch-manage { margin-inline-start: auto; }
+.agent-chain .ac-branch-manage[open] { flex-basis: 100%; }
+.agent-chain .ac-branch-manage-panel {
+  display: grid; gap: .65rem; margin-block-start: .6rem; padding: .7rem .75rem;
+  border: 1px solid var(--project-border); border-radius: var(--project-radius-md); background: var(--project-surface);
+  font-size: var(--project-font-size-secondary); font-weight: 400;
+}
+.agent-chain .ac-branch-manage-panel p { margin: 0; }
+.agent-chain .ac-branch-manage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.agent-chain .ac-branch-manage-panel form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; }
+.agent-chain .ac-branch-manage-panel label { display: grid; gap: .3rem; color: var(--project-muted); font-size: var(--project-font-size-caption); }
+.agent-chain .ac-branch-manage-panel input { padding: .35rem .5rem; }
+.agent-chain .ac-compaction, .agent-chain .ac-visible, .agent-chain .ac-history {
+  border-block-start: 1px solid var(--project-border); padding-block-start: .7rem;
+}
+.agent-chain .ac-compaction-body { display: grid; gap: .55rem; margin-block-start: .65rem; }
+.agent-chain .ac-compaction-body > p { margin: 0; }
+.agent-chain .ac-visible[open] { display: grid; gap: .65rem; }
+.agent-chain .ac-visible[open] > :not(summary) { margin: 0; justify-self: start; }
 .agent-chain .ac-visible fieldset {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: .4rem;
   border: 1px solid var(--project-border); border-radius: var(--project-radius-md); padding: .6rem;
 }
 .agent-chain .ac-visible fieldset label { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.agent-chain .ac-history > :not(summary) { margin-block-start: .65rem; }
 .agent-chain .ac-lanes {
   display: flex; flex-wrap: wrap; gap: .35rem .8rem; list-style: none; margin: 0; padding: .5rem .75rem;
   border-block-end: 1px solid var(--project-border);
@@ -60,8 +112,11 @@ export const actionChainCanvasStyles = `
 .agent-chain .ac-fork-label { fill: var(--project-muted); font-size: 11px; font-weight: 700; }
 .agent-chain .ac-legend > button { margin-inline-start: auto; }
 .agent-chain .ac-lane-rule { stroke: var(--project-border); stroke-dasharray: 3 6; }
-.agent-chain .ac-timeline { margin-block: .75rem; }
-.agent-chain .ac-timeline ol { display: grid; gap: .35rem; list-style: none; padding: 0; }
+.agent-chain .ac-timeline {
+  border-block-start: 1px solid var(--project-border); padding-block-start: .7rem;
+}
+.agent-chain .ac-timeline-body { display: grid; gap: .55rem; margin-block-start: .65rem; }
+.agent-chain .ac-timeline ol { display: grid; gap: .35rem; list-style: none; padding: 0; margin: 0; }
 .agent-chain .ac-timeline li > button {
   display: flex; width: 100%; flex-wrap: wrap; align-items: baseline; gap: .3rem .75rem; text-align: start;
 }

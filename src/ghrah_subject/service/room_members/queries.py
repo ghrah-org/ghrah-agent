@@ -5,7 +5,11 @@ from dataclasses import asdict, dataclass
 from ...entity.common import SubjectError
 from ...entity.identifiers import resource_id
 from ...entity.paging import page_args, page_length
-from ...entity.room_members import MemberKey, RoomMemberListInputDTO, RoomMemberListOutputDTO
+from ...entity.room_members import (
+    MemberKey,
+    RoomMemberListInputDTO,
+    RoomMemberListOutputDTO,
+)
 from .ports import RoomMemberReader
 
 

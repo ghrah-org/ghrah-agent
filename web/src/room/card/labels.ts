@@ -9,6 +9,7 @@ const labels: Record<"zh-CN" | "en", Messages> = {
   "zh-CN": {
     room: {
       card: {
+        thought: "已思考",
         turnIndex: "第 {n} 轮",
         steps: "{n} 步",
         tokens: "入 {in} / 出 {out} tok",
@@ -54,14 +55,15 @@ const labels: Record<"zh-CN" | "en", Messages> = {
         rolledBack: "已回滚",
         waitingHitl: "等待审批",
         waitingHumanInput: "等待用户答复",
-        acting: "最近一步：{ability}（第 {n} 步）",
+        acting: "正在{ability}（第 {n} 步）",
+        paused: "已暂停", pausing: "正在暂停", resume_queued: "等待继续", thinking: "思考中",
         queued: "等待接手",
         preparing: "已接手 · 准备中",
         generating: "正在生成",
         model_returned: "模型已返回",
         recent_step: "最近一步",
         drafting: "已产出中间文本",
-        stale: "暂无新进展",
+        stale: "进度暂不可用",
         reason: "{label} · {reason}",
       },
       activity: {
@@ -161,6 +163,7 @@ const labels: Record<"zh-CN" | "en", Messages> = {
   en: {
     room: {
       card: {
+        thought: "Thought",
         turnIndex: "Turn {n}",
         steps: "{n} steps",
         tokens: "in {in} / out {out} tok",
@@ -209,7 +212,8 @@ const labels: Record<"zh-CN" | "en", Messages> = {
         rolledBack: "Rolled back",
         waitingHitl: "Waiting for approval",
         waitingHumanInput: "Waiting for your answer",
-        acting: "Last step: {ability} (step {n})",
+        acting: "{ability} (step {n})",
+        paused: "Paused", pausing: "Pausing", resume_queued: "Waiting to resume", thinking: "Thinking",
         queued: "Waiting to be picked up",
         preparing: "Picked up · Preparing",
         generating: "Generating",

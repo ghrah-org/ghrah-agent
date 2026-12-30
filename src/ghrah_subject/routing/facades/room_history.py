@@ -14,5 +14,5 @@ class RoomHistoryFacade:
 
     @implements(Action.ROOM_CHAT_READ)
     async def read(self, ctx: CallContext, request: RoomChatReadInputDTO) -> RoomChatReadOutputDTO:
-        """按项目和 Room 读取历史页、摘要或详情块。"""
+        """按项目和 Room 读取历史页、摘要、详情块或当前回复草稿。"""
         return await self.queries.read(ctx, request)

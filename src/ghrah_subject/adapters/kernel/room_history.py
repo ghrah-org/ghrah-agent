@@ -9,6 +9,7 @@ from ghrah_kernel.provider import ProviderFault
 
 from ...entity.common import CallContext
 from ...entity.room_history import (
+    ActivitySnapshot,
     DetailBlock,
     HistoryTurn,
     RoomChatReadInputDTO,
@@ -21,7 +22,7 @@ from ...serialization import encode, project_fields
 
 def _page(request: RoomChatReadInputDTO, raw: dict) -> Transcript:
     if not isinstance(raw["turns"], list):
-        raise ValueError("轮次页无效")
+        raise TypeError("轮次页无效")
     turns = []
     for row in raw["turns"]:
         if (
@@ -40,13 +41,15 @@ class KernelTranscriptReader:
 
     async def read(
         self, ctx: CallContext, request: RoomChatReadInputDTO
-    ) -> Transcript | DetailBlock:
+    ) -> Transcript | DetailBlock | ActivitySnapshot:
         """保留 Core 对原室、轮次或投递与版本的核验，不重新编码详情字节。"""
         args = {
             "project_id": request.project_id,
             "room_id": request.room_id,
             "before": request.before,
         }
+        if request.activity is not None:
+            args["activity"] = encode(request.activity)
         if request.summary:
             args["summary"] = True
         if request.detail is not None:
@@ -58,6 +61,19 @@ class KernelTranscriptReader:
                 raw.get(k, args[k]) != args[k] for k in ("project_id", "room_id")
             ):
                 raise ValueError("历史范围不符")
+            if request.activity is not None:
+                snapshot = project_fields(ActivitySnapshot, raw)
+                if (
+                    snapshot.delivery_id != request.activity.delivery_id
+                    or len(snapshot.revision) > 32
+                    or (snapshot.text is not None and len(snapshot.text.encode()) > 8192)
+                    or (
+                        (snapshot.text is not None)
+                        != bool(snapshot.revision and snapshot.revision != request.activity.after)
+                    )
+                ):
+                    raise ValueError("活动快照无效")
+                return snapshot
             if request.detail is None:
                 return _page(request, raw)
             part = project_fields(DetailBlock, raw)

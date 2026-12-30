@@ -2,7 +2,7 @@ import { readDraft, writeDraft } from "./draft.ts";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { Attachment } from "../room/attachment-data.ts";
 import { attachmentId, attachmentScope, isAttachment, MAX_ATTACHMENT_BYTES, MAX_ROOM_BLOCKS, object, readPart } from "../room/attachment-data.ts";
-import type { ProjectComposerScope, ProjectRoomAddress } from "../room/composer-slot.ts";
+import type { ProjectRoomAddress } from "../room/composer-slot.ts";
 import type { ShallowRef } from "vue";
 import { reactive, shallowRef } from "vue";
 
@@ -54,7 +54,17 @@ async function confirmUpload(
   }
 }
 
-export function useRoomUploads(host: ObserverHost, scope: ProjectComposerScope, draftKey: string) {
+export function fileProblem(file: File) {
+  const name = file.name.trim();
+  if (!name || name === "." || name === ".." || Array.from(name).length > 255 ||
+    Array.from(name).some(c => c === "/" || c === "\\" || c.charCodeAt(0) < 32)) {
+    return "文件名无效，请重命名后再添加。";
+  }
+  if (!file.size || file.size > MAX_ATTACHMENT_BYTES) return file.name + " 为空或超过 8 MiB。";
+  return "";
+}
+
+export function useRoomUploads(host: ObserverHost, scope: ProjectRoomAddress, draftKey: string) {
   const key = `${draftKey}:attachments`;
   const address = { projectId: scope.projectId, roomId: scope.roomId };
   const drafts: Uploads = byHost.get(host) ?? new Map();
@@ -118,7 +128,7 @@ export function useRoomUploads(host: ObserverHost, scope: ProjectComposerScope, 
       item.status = "failed";
       const code = codeOf(error);
       item.error = code === "ROOM_READ_ONLY" || code === "PROJECT_ARCHIVED"
-        ? "此 Room 已归档。" : "上传失败，可重试。";
+        ? "此对话已归档。" : "上传失败，可重试。";
     } finally {
       item.transfer = undefined;
     }
@@ -131,8 +141,9 @@ export function useRoomUploads(host: ObserverHost, scope: ProjectComposerScope, 
         errors.push(`每条消息最多添加 ${maxFiles} 个附件。`);
         break;
       }
-      if (!file.size || file.size > MAX_ATTACHMENT_BYTES) {
-        errors.push(`${file.name} 为空或超过 8 MiB。`);
+      const problem = fileProblem(file);
+      if (problem) {
+        errors.push(problem);
         continue;
       }
       const item = reactive<UploadItem>({

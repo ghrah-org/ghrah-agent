@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
 from ghrah_subject.bootstrap.rooms import room_bindings
 from ghrah_subject.entity import ProjectAgentCreateInputDTO, ProjectAgentCreateOutputDTO
 from ghrah_subject.entity.common import CallContext
@@ -14,9 +15,13 @@ from ghrah_subject.routing.facades.project_agents import ProjectAgentFacade
 from ghrah_subject.routing.facades.templates import TemplateFacade
 from ghrah_subject.storage import SubjectError, open_database
 
-ARGS = dict(
-    request_id="a", project_id="a" * 32, template_id="b" * 32, template_revision=2, name="项目助手"
-)
+ARGS = {
+    "request_id": "a",
+    "project_id": "a" * 32,
+    "template_id": "b" * 32,
+    "template_revision": 2,
+    "name": "项目助手",
+}
 ACTION = "project_agent_create"
 
 
@@ -64,7 +69,13 @@ async def test_context_and_scoped_input_are_checked_before_call(tmp_path):
                     {
                         **short,
                         "abilities": [
-                            dict(package="a", version="1", member="b", kind="operation", extra=1)
+                            {
+                                "package": "a",
+                                "version": "1",
+                                "member": "b",
+                                "kind": "operation",
+                                "extra": 1,
+                            }
                         ],
                     },
                 ),

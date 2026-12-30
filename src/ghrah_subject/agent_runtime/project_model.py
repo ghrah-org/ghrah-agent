@@ -3,7 +3,11 @@
 import logging
 from dataclasses import asdict
 
-from ghrah.legacy.agents.service.model_tool_wire import call_wire, read_inputs, read_tools
+from ghrah.legacy.agents.service.model_tool_wire import (
+    call_wire,
+    read_inputs,
+    read_tools,
+)
 from ghrah.legacy.chat.actor import MAX_REPLY_BYTES, Message, ModelError, TextModel
 from ghrah.legacy.errors import CoreError
 from ghrah.legacy.validation import encoded_size
@@ -12,8 +16,8 @@ from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.provider import ProviderFault, ProviderResult
 
 from .model_assets import ReadBlock
+from .model_stream import current_draft
 from .models import EndpointModel
-from .stream_parser import PreviewCallback
 
 LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +29,6 @@ async def generate_step(
     read_asset: ReadBlock,
     *,
     mapped: bool = False,
-    on_preview: PreviewCallback | None = None,
 ) -> ProviderResult:
     """在已验证的领取范围内执行单次模型调用。"""
     try:
@@ -46,9 +49,7 @@ async def generate_step(
         if structured:
             if not isinstance(model, EndpointModel):
                 raise ModelError("MODEL_TOOLS_UNSUPPORTED")
-            received = await model.generate_tool_step(
-                inputs, tools, token, read_asset, on_preview=on_preview
-            )
+            received = await model.generate_tool_step(inputs, tools, token, read_asset)
             result, usage, error, calls = (
                 received.text,
                 received.usage,
@@ -57,9 +58,7 @@ async def generate_step(
             )
             diagnostic = received.diagnostic
         elif isinstance(model, EndpointModel):
-            received = await model.generate_measured(
-                messages, token, read_asset, on_preview=on_preview
-            )
+            received = await model.generate_measured(messages, token, read_asset)
             result, usage, error = received.text, received.usage, received.error
             diagnostic = received.diagnostic
         elif any(message.blocks for message in messages):
@@ -93,6 +92,11 @@ async def generate_step(
         ):
             del reply["tool_calls"]
             reply["error"] = "REPLY_TOO_LARGE"
+    draft = current_draft.get()
+    if reply["error"] is None and draft is not None and draft.thinking_summary is not None:
+        reply["thinking_summary"] = draft.thinking_summary
+        if not mapped and len(encode_payload(reply)) > MAX_INPUT_BYTES:
+            del reply["thinking_summary"]
     if reply["error"] is not None:
         reply["diagnostic"] = diagnostic or "stage=model_port"
         LOGGER.warning(

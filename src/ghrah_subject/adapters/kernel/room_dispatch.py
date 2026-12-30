@@ -38,7 +38,7 @@ class KernelRoomMessages:
             raise ChatError(exc.code, str(exc), exc.effect) from exc
         try:
             if not isinstance(result.value, dict):
-                raise ValueError("回执必须是对象")
+                raise TypeError("回执必须是对象")
             for key in ("project_id", "room_id", "agent_id"):
                 if key in args and result.value.get(key, args[key]) != args[key]:
                     raise ValueError("回执归属不符")

@@ -15,6 +15,8 @@ from ghrah.project_runtime.contracts import SUBJECT_PRINCIPAL
 from ghrah_kernel.client import RemoteError
 from ghrah_kernel.kernel_client import CallResult
 from ghrah_kernel.protocol import ErrorRecord
+from template_fixture import TemplateFixture
+
 from ghrah_subject.adapters.kernel.core_agents import KernelCoreAgents
 from ghrah_subject.bootstrap.composition import creation_registry, project_agents
 from ghrah_subject.bootstrap.lifecycle import recover_creations
@@ -26,7 +28,6 @@ from ghrah_subject.serialization import encode
 from ghrah_subject.service.project_agents.creation import AgentCreation
 from ghrah_subject.service.project_agents.recovery import CreationRecovery
 from ghrah_subject.storage import open_database
-from template_fixture import TemplateFixture
 
 CTX = CallContext("owner", "/browser", None, None)
 LOOKUP = "agent_creation_get"

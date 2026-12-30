@@ -6,6 +6,31 @@ import { contentStyles, surfaceStyles } from "./surface-styles.ts";
 /** Room 卡片的样式由会话容器挂载一次。 */
 export const roomCardStyles = `
 ${surfaceStyles}
+@keyframes tc-scan { 0%,100% { transform: translateY(0) } 55% { transform: translateY(10px) } }
+@keyframes tc-sketch { 0%,100% { transform: translate(-2px,1px) } 55% { transform: translate(2px,-1px) } }
+@keyframes tc-rotate { to { transform: rotate(360deg) } }
+@keyframes tc-blink { 50% { opacity: .25 } }
+@keyframes tc-peek { 50% { transform: translate(3px,2px) } }
+@scope (.room-card-surface) {
+.tc-symbol { width: 1.15rem; height: 1.15rem; flex: none; vertical-align: middle; align-self: center }
+.tc-symbol[data-action="read"], .tc-symbol[data-action="search"] { color: var(--chain-read) }
+.tc-symbol[data-action="write"] { color: var(--chain-write) }
+.tc-symbol[data-action="warn"] { color: var(--color-danger) }
+.tc-symbol[data-action="done"] { color: var(--color-success) }
+.node-rail:has(.tc-symbol) { padding-top: 1px; align-items: start }
+.node-rail .tc-symbol { align-self: start; width: 1rem; height: 1rem }
+@media (prefers-reduced-motion: no-preference) {
+  .tc-moving[data-action="read"] .tc-motion { animation: tc-scan 1.2s ease-in-out infinite }
+  .tc-moving[data-action="write"] .tc-motion { animation: tc-sketch 1s ease-in-out infinite }
+  .tc-moving[data-action="search"] .tc-motion { animation: tc-peek 1.2s ease-in-out infinite }
+  .tc-moving[data-action="tool"] .tc-motion { transform-origin: center; animation: tc-rotate 1s linear infinite }
+  .tc-moving[data-action="execute"] .tc-motion, .tc-moving circle:not(:only-of-type), .tc-draft::after {
+    animation: tc-blink 1.4s ease-in-out infinite
+  }
+  .tc-moving circle:nth-child(2) { animation-delay: .18s }
+  .tc-moving circle:nth-child(3) { animation-delay: .36s }
+}
+}
 @scope (.room-card-surface) {
 .room-message-row {
   --room-avatar-size: 2.5rem;
@@ -47,6 +72,15 @@ ${surfaceStyles}
   }
 }
 
+.turn-card .tc-draft, .tc-model-step p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tc-model-step { min-width: 0; line-height: 1.6; }
+.tc-model-step p { margin: .25rem 0; }
+.tc-thought {
+  border-inline-start: 2px solid var(--color-border);
+  padding-inline-start: .75rem;
+  color: var(--color-text-muted);
+  font-size: .92em;
+}
 .tc-last,
 .tc-injected {
   margin: 0;
