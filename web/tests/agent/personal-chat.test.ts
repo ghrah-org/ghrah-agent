@@ -9,8 +9,9 @@ import { renderToString } from "vue/server-renderer";
 import { personalApproval } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
+import { workspaceGroups, useWorkspaceSidebar } from "../../src/personal-sidebar.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
-import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, restoreDraft, type Send } from "../../src/personal-data.ts";
+import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, openingSelection, restoreDraft, type Send } from "../../src/personal-data.ts";
 
 const attempt: Send = {
   chat_id: newId(), client_request_id: newId(), mode: "new", endpoint: "example", text: "你好",
@@ -30,6 +31,25 @@ test("只接受原发送的回执和原会话的地址", () => {
   const page = { name: "小九", items: [{ ...chat, revision: 1 }], next_before: 36 };
   assert.equal(chatList(page).next, 36);
   assert.throws(() => chatList({ ...page, items: [{ ...chat, chat_id: "bad" }] }));
+});
+
+test("启动优先恢复选中的会话或工作区草稿，无选择时只在空白页续接最近对话", () => {
+  const empty = restoreDraft(null, null);
+  const text = { ...empty, text: "正在输入" };
+  const key = "new-" + "a".repeat(64);
+  assert.equal(openingSelection(null, empty).resume, true);
+  assert.equal(openingSelection(null, text).resume, false);
+  assert.equal(openingSelection("new", empty).resume, false);
+  assert.deepEqual(openingSelection(key, empty), { draftId: key, resume: false });
+  assert.equal(openingSelection(attempt.chat_id, text).chatId, attempt.chat_id);
+  assert.equal(openingSelection(attempt.chat_id, { ...text, attempt }).resume, false);
+});
+
+test("恢复工作区首发时保留原权限修订，拒绝损坏的修订", () => {
+  const directory = { path: "/甲", write: true, token: "a".repeat(64), preset_revision: 2 };
+  const raw = JSON.stringify({ text: attempt.text, attempt: { ...attempt, directory } });
+  assert.deepEqual(restoreDraft(raw, null).attempt?.directory, directory);
+  assert.equal(directoryGrant({ ...directory, preset_revision: -1 }), false);
 });
 
 test("私聊附件仅在服务明确支持时启用，重试保留同一草稿的附件顺序", () => {
@@ -178,17 +198,18 @@ test("目录选择按宿主能力出现，等待回复时隐藏选择和输入�
   assert.match(await render(true, true), /撤销会停止本对话正在执行的命令/);
 });
 
-test("状态栏显示完整工作区路径与权限，保留切换入口", async () => {
+test("状态栏只显示工作区路径和权限，不提供交互入口", async () => {
   const path = "/资料/会议记录/本周";
   for (const write of [false, true]) {
     const html = await renderToString(createSSRApp({
       setup() {
         const folders = usePersonalDirectories({} as ObserverHost, ref(null), ref(false), () => {});
         folders.draft.value = { path, token: "a".repeat(64), write };
-        return () => folders.statusBar(false);
+        return () => folders.statusBar();
       },
     }));
-    assert.match(html, /aria-label="切换工作区"/);
+    assert.match(html, /role="status" aria-label="当前工作区"/);
+    assert.doesNotMatch(html, /button|aria-haspopup|切换工作区/);
     assert.ok(html.includes(">" + path + "<"));
     assert.ok(html.includes(write ? ">可修改<" : ">只读<"));
   }
@@ -241,4 +262,41 @@ test("旧组合隐藏技能入口，面板能区分部分启用、不可用和�
   assert.throws(() => skillPage({ ...data, revision: "" }));
   assert.throws(() => skillPage({ ...data, items: [group, group] }));
   assert.throws(() => skillPage({ ...data, items: [{ ...group, enabled: 3 }] }));
+});
+
+test("按完整路径分组，区分同名目录，保留空组、未迁移会话和撤权记录", () => {
+  const a = accepted(receipt, attempt, null);
+  const b = { ...a, chat_id: newId() }, c = { ...a, chat_id: newId() };
+  const paths = new Map([[a.chat_id, "/甲/资料"], [b.chat_id, "off"]]);
+  const directory = { path: "/乙/资料", token: "a".repeat(64), write: false };
+  const presets = [{ directory, revision: 1 }];
+  const groups = workspaceGroups([a, b, c], paths, presets, undefined, false);
+  assert.deepEqual(groups.map(g => [g.label, g.items]), [
+    ["助手文件", [c]], ["/乙/资料", []], ["/甲/资料", [a]], ["已撤销访问", [b]],
+  ]);
+  assert.deepEqual(workspaceGroups([a], paths, presets, undefined, true).map(g => g.key), ["/甲/资料"]);
+});
+
+test("侧栏按页读取归属和默认权限，分组浏览不发切换请求", async () => {
+  const chat = accepted(receipt, attempt, null);
+  const directory = { path: "/甲/资料", token: "a".repeat(64), write: true };
+  const host = { async request(url: string, method: string, { body }: { body: { chat_ids: string[]; after: number } }) {
+    assert.match(url, /personal-chat-workspaces$/);
+    assert.equal(method, "POST");
+    if (body.after === 0) {
+      assert.deepEqual(body.chat_ids, [chat.chat_id]);
+      return { groups: [{ chat_id: chat.chat_id, path: directory.path, revoked: false }], presets: [], next_after: 8 };
+    }
+    assert.equal(body.after, 8);
+    return { groups: [], presets: [{ directory, revision: 1 }], next_after: null };
+  } };
+  const sidebar = useWorkspaceSidebar(host as unknown as ObserverHost, ref(chat), ref(false), () => assert.fail());
+  await sidebar.load([chat], new AbortController().signal, true);
+  assert.deepEqual(sidebar.preset(directory.path)?.directory, directory);
+  const html = await renderToString(createSSRApp({
+    render: () => sidebar.render([chat], undefined, false, () => assert.fail(), () => assert.fail()),
+  }));
+  assert.match(html, /在“资料”中新建会话/);
+  assert.match(html, /管理本对话的工作区/);
+  assert.match(html, /aria-current="true"/);
 });

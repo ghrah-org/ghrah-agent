@@ -12,7 +12,7 @@ export const personalStyles = `
   color: var(--ghrah-ui-color-text, light-dark(#242840,#ececf6));
   background: var(--pc-bg); height: 100%; min-width: 0;
   font: var(--ghrah-ui-font-size-body, 14px)/1.6 var(--ghrah-ui-font-family,system-ui,sans-serif);
-  display: grid; grid-template-columns: clamp(190px,22%,276px) minmax(0,1fr);
+  display: grid; grid-template-columns: clamp(214px,24%,290px) minmax(0,1fr);
   grid-template-rows: minmax(0,1fr); container-type: size;
 }
 .subject-direct * { box-sizing: border-box }
@@ -25,7 +25,7 @@ export const personalStyles = `
 .subject-direct small { color: var(--pc-muted); font-size: .92em }
 .subject-direct aside {
   background: var(--pc-faint); border-inline-end: 1px solid var(--pc-line);
-  display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px 12px;
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; padding: 16px 10px;
 }
 .subject-direct aside small { display: block; padding: 0 10px }
 .subject-direct aside > small { margin-top: 12px }
@@ -35,6 +35,24 @@ export const personalStyles = `
 .subject-direct nav button { width: 100%; display: block; text-align: start; margin-bottom: 4px }
 .subject-direct :is(nav button,header small,footer small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .subject-direct [aria-current=true] { background: var(--pc-bg); font-weight: 600 }
+.subject-direct .pc-sidebar-toggle, .subject-direct .pc-curtain { display: none }
+.subject-direct .pc-group { margin: 2px 0 6px }
+.subject-direct .pc-group-row, .subject-direct .pc-chat-row { display: flex; align-items: center; gap: 2px }
+.subject-direct .pc-group-row button, .subject-direct .pc-chat-row button { width: auto; margin: 0; padding: 6px 8px }
+.subject-direct .pc-group .pc-fold { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; color: var(--pc-muted) }
+.subject-direct .pc-fold span { width: 10px; line-height: 1; flex: none }
+.subject-direct .pc-fold svg { flex: none }
+.subject-direct .pc-fold bdi { overflow: hidden; text-overflow: ellipsis; font-weight: 550 }
+.subject-direct .pc-here .pc-fold { color: inherit }
+.subject-direct .pc-here .pc-fold svg { color: var(--pc-accent) }
+.subject-direct .pc-group .pc-icon { flex: none; width: 28px; height: 30px; padding: 0; text-align: center; color: var(--pc-muted) }
+.subject-direct .pc-group .pc-plus { font-size: 1.2em }
+.subject-direct .pc-children { margin-inline-start: 15px; padding-inline-start: 7px; border-inline-start: 1px solid var(--pc-line) }
+.subject-direct .pc-children:empty { display: none }
+.subject-direct .pc-blank { padding: 6px 8px; border-radius: 9px }
+.subject-direct .pc-chat-row { margin-top: 2px; border-radius: 9px }
+.subject-direct .pc-chat-row:has([aria-current=true]) { background: var(--pc-bg) }
+.subject-direct .pc-chat-row .pc-title { flex: 1; min-width: 0; font-size: .96em }
 .subject-direct .pc-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
 .subject-direct header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--pc-line) }
 .subject-direct strong { flex: none; font-size: 1.1em }
@@ -153,12 +171,13 @@ export const personalStyles = `
   display: flex; align-items: center; gap: 7px; width: 100%; margin-top: 5px; padding: 5px 12px;
   color: var(--pc-muted); font-size: .92em;
 }
-.subject-direct .pc-directory:enabled:hover { color: inherit; background: var(--pc-faint) }
+
 .subject-direct .pc-directory svg, .subject-direct .pc-access { flex: none }
 .subject-direct .pc-path {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
 }
 .subject-direct .pc-access { margin-inline-start: auto }
+.subject-direct .pc-directory { user-select: text; overflow: hidden }
 .subject-direct dialog.pc-directories { width: min(468px,94%); overflow-wrap: anywhere }
 .subject-direct .pc-directory-title, .subject-direct .pc-current-path, .subject-direct .pc-grant {
   display: flex; align-items: center; gap: 10px;
@@ -233,14 +252,17 @@ export const personalStyles = `
   .subject-direct .pc-skills .pc-skill-actions { flex-direction: column; max-width: 94px }
 }
 @container (max-width: 650px) {
-  .subject-direct aside, .subject-direct .pc-main { grid-column: 1/-1 }
-  .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px; gap: 4px; align-items: center; align-self: start; height: 54px }
-  .subject-direct .pc-main { grid-row: 1; margin-top: 54px }
-  .subject-direct aside select { max-width: 92px; padding: 6px; align-self: center; flex: none }
-  .subject-direct aside small { display: none }
-  .subject-direct nav { display: flex; min-width: 0 }
-  .subject-direct nav button { max-width: 150px; flex: none; margin: 0 }
-  .subject-direct aside > button { flex: none; padding: 6px }
+  .subject-direct .pc-main { grid-column: 1/-1; grid-row: 1 }
+  .subject-direct .pc-sidebar-toggle { display: block; padding: 6px 8px }
+  .subject-direct aside { display: none }
+  .subject-direct aside.pc-open {
+    display: flex; grid-row: 1; grid-column: 1/-1; width: min(300px,86%); z-index: 5;
+    background: var(--pc-bg); box-shadow: 0 0 24px #10132533;
+  }
+  .subject-direct .pc-curtain {
+    display: block; grid-column: 1/-1; grid-row: 1; z-index: 4; border-radius: 0; background: #0c122b66;
+  }
+  .subject-direct .pc-curtain:enabled:hover { background: #0c122b66 }
   .subject-direct header { padding: 8px 14px }
   .subject-direct .pc-directories { padding: 15px }
 }

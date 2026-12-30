@@ -253,6 +253,8 @@ def _fingerprint(req: PersonalChatSendInputDTO) -> str:
         parts.append(
             [req.workspace_revision, [folder.path, folder.token, folder.write] if folder else None]
         )
+        if folder and folder.preset_revision is not None:
+            parts.append({"preset_revision": folder.preset_revision})
     if req.attachment_ids:
         parts.append({"attachment_ids": req.attachment_ids})
     payload = json.dumps(parts, ensure_ascii=False)

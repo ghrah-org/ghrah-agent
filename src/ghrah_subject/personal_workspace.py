@@ -27,6 +27,7 @@ from .entity.personal_chat import (
     PersonalChatFilesInputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSwitchInputDTO,
+    PersonalChatWorkspacesInputDTO,
     PersonalChatWorkspacesOutputDTO,
 )
 from .entity.room_attachments import Attachment
@@ -34,9 +35,9 @@ from .fs_tools import WorkspaceFileScope, read
 from .personal_abilities import FILES, add_members
 from .personal_directories import (
     choose,
-    describe,
-    inspect_directory,
+    group_page,
     readonly,
+    register_folder,
     resolve_mount,
     selection,
     upgrade,
@@ -266,27 +267,15 @@ class PersonalWorkspace:
         return None
 
     def workspaces(
-        self, project: str | None, branch: str | None, path: str | None
+        self, project: str | None, branch: str | None, request: PersonalChatWorkspacesInputDTO
     ) -> PersonalChatWorkspacesOutputDTO:
-        """草稿只验证路径，不创建项目、目录或挂载。"""
-        current = ChatWorkspace(0, "助手文件", None, "default", True)
-        if project:
-            with self.spaces.open(project) as db:
-                upgrade(db)
-                if db.execute("PRAGMA user_version").fetchone()[0] == 6:
-                    if branch:
-                        current = describe(self.spaces, db, branch)
-                    recent = []
-                    for row in db.execute("""SELECT path FROM mounts WHERE workspace_id !=
-                            (SELECT workspace_id FROM assistant_files) ORDER BY last_selected DESC,rowid DESC LIMIT 8"""):
-                        if sum(len(p.encode()) for p in recent) + len(row[0].encode()) <= 8000:
-                            recent.append(row[0])
-                    candidate = (
-                        inspect_directory(self.spaces, path, db) if path is not None else None
-                    )
-                    return PersonalChatWorkspacesOutputDTO(current, tuple(recent), candidate)
-        candidate = inspect_directory(self.spaces, path) if path is not None else None
-        return PersonalChatWorkspacesOutputDTO(current, (), candidate)
+        """批量读取侧栏归属。查询和草稿检查均不登记目录。"""
+        return group_page(self.db, self.spaces, project, branch, request)
+
+    def register(self, project: str, request: PersonalChatSwitchInputDTO) -> ChatWorkspace:
+        """只登记新对话的默认选择，不改已有分支或助手的权限。"""
+        with self.spaces.open(project, writable=True) as db, transaction(db):
+            return register_folder(self.spaces, db, self.root, request)
 
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace:
         """核对同一分支的原修订，再更新对话范围。"""
