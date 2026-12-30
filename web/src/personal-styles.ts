@@ -61,6 +61,43 @@ export const personalStyles = `
 .subject-direct .pc-file > span:last-child { flex: none; color: var(--pc-accent) }
 .subject-direct .room-human-input p { margin: 6px 0 }
 .subject-direct .room-human-input button { background: var(--pc-bg); margin-inline-end: 8px }
+.subject-direct .pc-context-tag { display: block; margin-top: 4px; font-size: .82em; opacity: .78 }
+.subject-direct .pc-desktop-plan {
+  margin: 10px 0 14px 44px; padding: 14px 16px; border: 1px solid var(--pc-line);
+  border-radius: 14px; background: var(--pc-faint); overflow-wrap: anywhere;
+}
+.subject-direct .pc-desktop-plan.is-executed { background: color-mix(in srgb, var(--pc-faint), var(--pc-bg) 40%) }
+.subject-direct .pc-desktop-plan.is-failed { border-color: color-mix(in srgb, var(--color-danger, #c43d3d), var(--pc-line) 55%) }
+.subject-direct .pc-desktop-plan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+.subject-direct .pc-desktop-plan-head strong { flex: 1; min-width: 0; font-size: 1em }
+.subject-direct .pc-desktop-plan-status {
+  flex: none; padding: 2px 8px; border-radius: 99px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line); color: var(--pc-muted); font-size: .84em;
+}
+.subject-direct .pc-desktop-plan-toggle { padding: 2px 8px; font-size: .86em; color: var(--pc-accent) }
+.subject-direct .pc-desktop-plan-steps {
+  list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px;
+}
+.subject-direct .pc-desktop-step {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px;
+  border-radius: 10px; background: var(--pc-bg); border: 1px solid var(--pc-line);
+}
+.subject-direct .pc-desktop-step-main { flex: 1; min-width: 0; display: grid; gap: 3px }
+.subject-direct .pc-desktop-step-title { font-weight: 550 }
+.subject-direct .pc-desktop-step-args {
+  font: .85em/1.5 ui-monospace,monospace; color: var(--pc-muted); overflow-wrap: anywhere;
+}
+.subject-direct .pc-desktop-step-text summary { cursor: pointer; color: var(--pc-accent); font-size: .88em }
+.subject-direct .pc-desktop-step-text pre {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-faint);
+  white-space: pre-wrap; max-height: 180px; overflow: auto; font: .86em/1.6 ui-monospace,monospace;
+}
+.subject-direct .pc-desktop-risk { color: var(--color-danger, #c43d3d); font-weight: 550 }
+.subject-direct .pc-desktop-step-btn { flex: none; padding: 4px 10px; font-size: .86em; background: var(--pc-faint) }
+.subject-direct .pc-desktop-plan-actions {
+  margin-top: 12px; display: flex; gap: 8px; justify-content: flex-start; flex-wrap: wrap;
+}
+.subject-direct .pc-desktop-plan-actions button:not(.pc-send) { background: var(--pc-bg); border: 1px solid var(--pc-line) }
 .subject-direct .pc-skills { flex: none; margin-inline-start: auto }
 .subject-direct .pc-skills > button { background: var(--pc-faint); font-weight: 550 }
 .subject-direct .pc-skills + .pc-options, .subject-direct .pc-place + .pc-skills { margin-inline-start: 0 }

@@ -11,6 +11,10 @@ import {
   pauseQueue, popQueuedItem, removeQueuedItem, restoreFailedHead, resumeQueueAuto, updateQueuedItem,
   type QueueAutoContext,
 } from "../../src/personal-queue.ts";
+import {
+  fallbackParseDesktopReply, formatFollowupReceipt, needsDesktopFollowup,
+  resolveTakeover, sanitizeDesktopPreview, stripDesktopContext,
+} from "../../src/personal-desktop.ts";
 import { extractToolFeedback, formatToolOutput } from "../../src/personal-step-details.ts";
 import { historyPollDelay, historyRetryDelay, personalApproval } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
@@ -402,4 +406,36 @@ test("工具执行步骤详情可提取目标路径、耗时、退出码与失�
   assert.equal(feedback.c2?.durationMs, 1500);
   assert.equal(feedback.c3?.badge, "审批已拒绝");
   assert.equal(formatToolOutput("list_directory", JSON.stringify({ dir_path: "/work/src", total_entries: 3, entries: [{ name: "app.ts", type: "file" }] }), null, 50, "2026-12-30T03:00:00Z")?.badge, "3 项");
+});
+
+test("桌面上下文剥离、流式脱敏、草稿重发匹配与回执跟进判定", () => {
+  const ctx = "\n[[OBSERVER_DESKTOP_CONTEXT]]\n{\"client_tools\":\"v2\"}\n[[/OBSERVER_DESKTOP_CONTEXT]]";
+  const stripped = stripDesktopContext("把壁纸换成海上清晨" + ctx);
+  assert.deepEqual(stripped, { userText: "把壁纸换成海上清晨", hasContext: true, observation: false });
+  assert.equal(stripDesktopContext("[桌面执行回执] widgets.read_widgets" + ctx).observation, true);
+
+  // 草稿暂存干净正文，重试原请求保留附带的桌面上下文载荷
+  const chat = accepted(receipt, attempt, null);
+  const desktopAttempt: Send = { ...attempt, mode: "existing", text: "把壁纸换成海上清晨" + ctx };
+  const restored = restoreDraft(JSON.stringify({ text: "把壁纸换成海上清晨", attempt: desktopAttempt }), chat);
+  assert.equal(restored.text, "把壁纸换成海上清晨");
+  assert.equal(restored.attempt?.client_request_id, desktopAttempt.client_request_id);
+  assert.equal(restored.attempt?.text, desktopAttempt.text);
+
+  // 流式预览与离线回看均不暴露协议头
+  assert.equal(sanitizeDesktopPreview("[[OBSERVER_PLAN_V1]]{\"steps\":[]}\n便签正文"), "便签正文");
+  assert.equal(sanitizeDesktopPreview("正在规划\n```desktop-actions\n{\"steps\":[{\"target\":"), "正在规划");
+  assert.equal(fallbackParseDesktopReply("[[OBSERVER_PLAN_V1]]{\"summary\":\"换壁纸\",\"steps\":[{}]}\n").prose, "换壁纸");
+  assert.ok(fallbackParseDesktopReply("[[OBSERVER_INVALID_PLAN]]").parseError);
+
+  // 仅 continueAfter + read 步骤产生自动回执跟进
+  const readPlan = { id: "p1", summary: "读便签", continueAfter: true, steps: [{ target: "widgets", action: "read_widgets", args: {}, reason: "" }] };
+  const readResult = {
+    planId: "p1", turnId: "t1", status: "executed" as const, summary: "读便签",
+    steps: [{ index: 0, target: "widgets", action: "read_widgets", args: {}, reason: "", risk: "read" as const, status: "done" as const, summary: "已读取", data: { note_text: "明天开会" }, canUndo: false }],
+  };
+  assert.equal(needsDesktopFollowup(readPlan, readResult), true);
+  assert.match(formatFollowupReceipt(readResult), /^\[桌面执行回执\] widgets\.read_widgets/);
+  assert.equal(needsDesktopFollowup({ ...readPlan, continueAfter: false }, readResult), false);
+  assert.equal(resolveTakeover({} as ObserverHost), null);
 });

@@ -15,6 +15,7 @@ from ghrah.project_runtime.model_contract import MAX_INPUT_BYTES
 from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.provider import ProviderFault, ProviderResult
 
+from .desktop_tools import client_reply, desktop_tools, model_tools
 from .model_assets import ReadBlock
 from .model_stream import current_draft
 from .models import EndpointModel
@@ -37,6 +38,27 @@ async def generate_step(
     except (CoreError, ModelError) as exc:
         raise ProviderFault("INVALID_ARGUMENT", "模型步骤输入格式无效", effect="NO_EFFECT") from exc
     messages = tuple(item for item in inputs if isinstance(item, Message))
+    registry = {}
+    core_names = frozenset(t["name"] for t in tools)
+    if (
+        arguments["purpose"] == "dialogue"
+        and isinstance(model, EndpointModel)
+        and model.supports_tool_calls
+    ):
+        registry = desktop_tools(inputs, tools)
+        if registry:
+            tools = (*tools, *model_tools(registry))
+            limits = model.token_limits
+            if (
+                limits
+                and limits.measure({**arguments, "tools": list(tools)}, None).fits_model_context
+                is False
+            ):
+                raise ProviderFault(
+                    "MODEL_CONTEXT_BUDGET_EXCEEDED",
+                    "桌面工具及消息超过模型窗口",
+                    effect="NO_EFFECT",
+                )
     structured = bool(tools) or len(messages) != len(inputs)
     if structured and arguments["purpose"] != "dialogue":
         raise ProviderFault("INVALID_ARGUMENT", "当前模型步骤不允许工具", effect="NO_EFFECT")
@@ -50,6 +72,8 @@ async def generate_step(
             if not isinstance(model, EndpointModel):
                 raise ModelError("MODEL_TOOLS_UNSUPPORTED")
             received = await model.generate_tool_step(inputs, tools, token, read_asset)
+            if registry:
+                received = client_reply(received, registry, core_names)
             result, usage, error, calls = (
                 received.text,
                 received.usage,

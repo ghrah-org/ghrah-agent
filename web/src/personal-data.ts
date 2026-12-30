@@ -85,6 +85,16 @@ export function accepted(value: unknown, request: Send, previous: Chat | null): 
     title: previous?.title ?? Array.from(request.text.trim().split(/\r?\n/)[0]!).slice(0, 36).join(""), endpoint: request.endpoint };
 }
 
+const DESKTOP_CONTEXT_BEGIN = "[[OBSERVER_DESKTOP_CONTEXT]]";
+const DESKTOP_CONTEXT_END = "[[/OBSERVER_DESKTOP_CONTEXT]]";
+
+function matchesDraftText(attemptText: string, draftText: string) {
+  if (attemptText === draftText) return true;
+  const start = attemptText.indexOf(DESKTOP_CONTEXT_BEGIN);
+  const end = attemptText.indexOf(DESKTOP_CONTEXT_END);
+  if (start === -1 || end === -1 || end < start) return false;
+  return (attemptText.slice(0, start) + attemptText.slice(end + DESKTOP_CONTEXT_END.length)).trim() === draftText.trim();
+}
 export function restoreDraft(raw: string | null, current: Chat | null) {
   const empty: { text: string; endpoint: string; attempt: Send | null; directory?: DirectoryGrant; attachments?: AttachmentDraft } =
     { text: "", endpoint: "", attempt: null };
@@ -99,7 +109,8 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
     if ((!current || value.base === current.endpoint) && typeof value.endpoint === "string") {
       empty.endpoint = value.endpoint;
     }
-    if (object(a) && valid(a.chat_id) && valid(a.client_request_id) && a.text === value.text
+    if (object(a) && valid(a.chat_id) && valid(a.client_request_id)
+      && typeof a.text === "string" && matchesDraftText(a.text, value.text)
       && (a.attachment_ids === undefined || (Array.isArray(a.attachment_ids) && a.attachment_ids.length > 0
         && a.attachment_ids.length < MAX_ROOM_BLOCKS && a.attachment_ids.every(valid)
         && new Set(a.attachment_ids).size === a.attachment_ids.length
@@ -111,7 +122,7 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
         ? a.mode === "existing" && a.chat_id === current.chat_id && (a.endpoint === current.endpoint || a.expected_endpoint === current.endpoint)
         : a.mode === "new")) {
       empty.attempt = { chat_id: a.chat_id, client_request_id: a.client_request_id,
-        mode: current ? "existing" : "new", text: value.text, endpoint: a.endpoint,
+        mode: current ? "existing" : "new", text: a.text, endpoint: a.endpoint,
         ...(current && typeof a.expected_endpoint === "string" ? { expected_endpoint: a.expected_endpoint } : {}) };
       if (Array.isArray(a.attachment_ids)) empty.attempt.attachment_ids = a.attachment_ids;
       if (directoryGrant(a.directory)) empty.directory = empty.attempt.directory = a.directory;

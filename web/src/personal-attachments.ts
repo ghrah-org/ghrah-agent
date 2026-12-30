@@ -6,6 +6,7 @@ import { computed, h, onUnmounted, ref, shallowRef, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { fileProblem, useRoomUploads } from "./composer/room-uploads.ts";
 import { attachmentDraft, newId, type AttachmentDraft, type Chat } from "./personal-data.ts";
+import { stripDesktopContext } from "./personal-desktop.ts";
 import { AttachmentView } from "./room/attachment-view.ts";
 import type { TurnData } from "./room/turn-data.ts";
 
@@ -121,10 +122,19 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
         ]))),
     ];
   }
+  function formatUserText(raw: string) {
+    const split = stripDesktopContext(raw);
+    if (split.observation) return h("small", { class: "pc-context-tag" }, "已回传桌面读取结果");
+    if (!split.hasContext) return split.userText;
+    return [
+      split.userText ? h("div", split.userText) : null,
+      h("small", { class: "pc-context-tag" }, "已附带桌面上下文"),
+    ];
+  }
   function message(turn: TurnData) {
     const current = chat.value;
-    if (!turn.blocks?.length || !current) return turn.text;
-    return turn.blocks.map(block => block.type === "text" ? h("div", block.text) :
+    if (!turn.blocks?.length || !current) return formatUserText(turn.text);
+    return turn.blocks.map(block => block.type === "text" ? h("div", formatUserText(block.text)) :
       enabled.value ? h(AttachmentView, {
         key: block.attachment_id, host, scope: scope(current), attachmentId: block.attachment_id,
         image: block.type === "image",

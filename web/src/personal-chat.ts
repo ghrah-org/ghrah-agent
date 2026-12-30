@@ -28,6 +28,10 @@ import {
   resumeQueueAuto, updateQueuedItem, type ChatQueue, type QueuedMessage,
 } from "./personal-queue.ts";
 import { usePersonalStepDetails } from "./personal-step-details.ts";
+import {
+  formatFollowupReceipt, needsDesktopFollowup, sanitizeDesktopPreview,
+  stripDesktopContext, usePersonalDesktop, type DesktopTakeoverPlan,
+} from "./personal-desktop.ts";
 import type { ChatConnectionsScope } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
 
@@ -80,6 +84,7 @@ export const PersonalChat = defineComponent({
     const { log, turns, reading, waiting, active } = history;
     const files = usePersonalFiles(host, current, turns, log);
     const stepDetails = usePersonalStepDetails(host, current);
+    const desktop = usePersonalDesktop(host, current);
     const nav = ref<HTMLElement>();
     const text = ref("");
     const busy = ref(false);
@@ -108,6 +113,7 @@ export const PersonalChat = defineComponent({
     const currentQueue = computed(() => queueOf(current.value?.chat_id));
     const inFlight = computed(() => waiting.value || (!busy.value && !!outgoing.value));
     const hasPendingApproval = computed(() => turns.value.some(t => !!personalApproval(t)));
+    const hasPendingDesktopPlan = computed(() => desktop.hasPendingPlan(current.value, turns.value));
     function currentActiveDeliveryId(): string | null {
       const pending = [...turns.value].reverse().find(t => t.state === "pending");
       return active.value?.delivery_id ?? pending?.delivery_id
@@ -355,7 +361,7 @@ export const PersonalChat = defineComponent({
         && !busy.value && !inFlight.value && !history.stopping.value
         && !history.failed.value && !(reading.value && !history.older.value)
         && !configuring.value && !modelError.value && !checking.value
-        && !attempt && !hasPendingApproval.value
+        && !attempt && !hasPendingApproval.value && !hasPendingDesktopPlan.value
         && (!hasAttachments || attachments.enabled.value)
         && (!!item.text.trim() || hasAttachments)
         && models.value.includes(model);
@@ -391,6 +397,86 @@ export const PersonalChat = defineComponent({
       return history.respond(turn, answer);
     }
 
+    async function sendDesktopFollowup(rawText: string, followup = true) {
+      const chat = current.value;
+      const model = endpoint.value;
+      if (!chat || chat.archived || history.readOnly.value || busy.value || inFlight.value
+        || history.stopping.value || !models.value.includes(model)) return;
+      const payloadText = desktop.attachContextIfNeeded(rawText, followup);
+      const request: Send = {
+        chat_id: chat.chat_id,
+        client_request_id: newId(),
+        ...(folders.current.value.revision ? { workspace_revision: folders.current.value.revision } : {}),
+        mode: "existing",
+        endpoint: model,
+        text: payloadText,
+        ...(model !== chat.endpoint ? { expected_endpoint: chat.endpoint } : {}),
+      };
+      selection?.abort();
+      busy.value = true;
+      outgoing.value = request;
+      void nextTick(toBottom);
+      problem.value = "";
+      try {
+        const ack = await api.call("personal-chat-send", { ...request, confirm_start: false }, signal);
+        if (signal.aborted) return;
+        const updated = accepted(ack, request, chat);
+        const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
+        if (deliveryId) lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+        list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
+        current.value = updated;
+        setQueue(updated.chat_id, armNextDelivery(queueOf(updated.chat_id), deliveryId));
+        void history.read(false, true);
+      } catch (error) {
+        outgoing.value = null;
+        problem.value = code(error) || "UNKNOWN";
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    async function runDesktopPlan(plan: DesktopTakeoverPlan, turn: TurnData, onlyIndex?: number) {
+      const chat = current.value;
+      if (!desktop.controller || !chat || desktop.running.value) return;
+      const result = await desktop.controller.runPlan(plan, turn.turn_id ?? turn.delivery_id, onlyIndex);
+      if (signal.aborted || current.value?.chat_id !== chat.chat_id) return;
+      if (result.status === "failed" || result.status === "partial") {
+        if (queueOf(chat.chat_id).items.length) {
+          setQueue(chat.chat_id, pauseQueue(queueOf(chat.chat_id), "turn_failed"));
+        }
+        return;
+      }
+      if (onlyIndex === undefined && needsDesktopFollowup(plan, result)) {
+        const rounds = desktop.followupRounds.get(chat.chat_id) ?? 0;
+        if (rounds < 3) {
+          desktop.followupRounds.set(chat.chat_id, rounds + 1);
+          await sendDesktopFollowup(formatFollowupReceipt(result), true);
+        }
+      }
+    }
+
+    async function rejectDesktopPlan(plan: DesktopTakeoverPlan, turn: TurnData) {
+      const chat = current.value;
+      if (!desktop.controller || !chat) return;
+      if (queueOf(chat.chat_id).items.length) {
+        setQueue(chat.chat_id, pauseQueue(queueOf(chat.chat_id), "approval_denied"));
+      }
+      await desktop.controller.rejectPlan(plan, turn.turn_id ?? turn.delivery_id);
+    }
+
+    async function undoDesktopPlan(planId: string) {
+      if (!desktop.controller || desktop.running.value) return;
+      await desktop.controller.undoPlan(planId);
+    }
+
+    async function retryDesktopPlan(turn: TurnData) {
+      const original = stripDesktopContext(turn.text).userText.trim();
+      const prompt = original
+        ? `${original}\n请重新按上下文 caps 与 desktop_batch 工具格式规划桌面操作，不要输出无效 JSON。`
+        : "请重新按上下文 caps 与 desktop_batch 工具格式规划桌面操作。";
+      await sendDesktopFollowup(prompt, true);
+    }
+
     async function dispatchQueued(itemId?: string, confirm = false) {
       const chat = current.value;
       const model = endpoint.value;
@@ -400,6 +486,7 @@ export const PersonalChat = defineComponent({
       if (!targetItem || !canDispatchQueued(targetItem, model)) return;
       const isHead = beforeQueue.items[0]?.id === targetItem.id;
       if (isHead && beforeQueue.error === "START_REQUIRED" && !confirm) return;
+      const wireText = desktop.attachContextIfNeeded(targetItem.text);
       const request: Send = targetItem.request ?? {
         chat_id: chat.chat_id,
         client_request_id: targetItem.client_request_id,
@@ -407,7 +494,7 @@ export const PersonalChat = defineComponent({
         ...(folders.current.value.revision ? { workspace_revision: folders.current.value.revision } : {}),
         mode: "existing",
         endpoint: model,
-        text: targetItem.text,
+        text: wireText,
         ...(model !== chat.endpoint ? { expected_endpoint: chat.endpoint } : {}),
       };
       if (editingQueueId.value === targetItem.id) cancelEditQueued();
@@ -456,12 +543,14 @@ export const PersonalChat = defineComponent({
     async function send(confirm = false) {
       const model = endpoint.value;
       if (!canSend(model) || (problem.value === "START_REQUIRED" && !confirm)) return;
+      if (current.value) desktop.followupRounds.delete(current.value.chat_id);
+      const wireText = desktop.attachContextIfNeeded(text.value);
       const request = attempt ?? {
         chat_id: current.value?.chat_id ?? attachments.draft.value?.chat_id ?? newId(), client_request_id: newId(),
         ...(attachments.ids.value.length ? { attachment_ids: attachments.ids.value } : {}),
         ...(current.value ? (folders.current.value.revision ? { workspace_revision: folders.current.value.revision } : {})
           : folders.draft.value ? { directory: folders.draft.value } : {}),
-        mode: current.value ? "existing" : "new", endpoint: model, text: text.value,
+        mode: current.value ? "existing" : "new", endpoint: model, text: wireText,
         ...(current.value && model !== current.value.endpoint ? { expected_endpoint: current.value.endpoint } : {}),
       };
       selection?.abort();
@@ -537,7 +626,7 @@ export const PersonalChat = defineComponent({
             readOnly: !!(chat.archived || history.readOnly.value),
             configuring: configuring.value,
             hasAttempt: !!attempt,
-            hasApproval: hasPendingApproval.value,
+            hasApproval: hasPendingApproval.value || hasPendingDesktopPlan.value,
             editing: editingQueueId.value !== null,
             canDispatchHead: !!head && canDispatchQueued(head, endpoint.value),
           }) : { action: "noop" as const },
@@ -582,7 +671,7 @@ export const PersonalChat = defineComponent({
       const missing = !checking.value && !modelError.value && (unavailable || !models.value.length);
       const confirm = problem.value === "START_REQUIRED";
       const queueHint = queue.paused ? queuePauseLabels[queue.paused]
-        : hasPendingApproval.value ? "等待审批确认，暂不自动发送"
+        : (hasPendingApproval.value || hasPendingDesktopPlan.value) ? "等待审批确认，暂不自动发送"
         : editingQueueId.value ? "正在修改排队消息，暂不自动发送"
         : "当前回复完成后自动发送";
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
@@ -631,8 +720,24 @@ export const PersonalChat = defineComponent({
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
               ...turns.value.map(t => {
-                const card = turnCard(t, name.value, history.preview(t), stepDetails.forTurn(t.turn_id));
+                const parsedDesktop = desktop.parseTurnReply(chat, t);
+                const displayTurn = parsedDesktop && t.reply && (parsedDesktop.plan || parsedDesktop.parseError)
+                  ? {
+                    ...t,
+                    reply: {
+                      ...t.reply,
+                      text: parsedDesktop.parseError
+                        ? parsedDesktop.parseError
+                        : parsedDesktop.prose || `已生成桌面操作计划：${parsedDesktop.plan!.summary}`,
+                    },
+                  }
+                  : t;
+                const card = turnCard(displayTurn, name.value, sanitizeDesktopPreview(history.preview(t)), stepDetails.forTurn(t.turn_id));
                 const approval = personalApproval(t);
+                const copyText = parsedDesktop?.plan
+                  ? (parsedDesktop.prose || parsedDesktop.plan.summary)
+                  : (displayTurn.reply?.text ?? "");
+                const refillText = stripDesktopContext(t.text).userText;
                 return h("div", { key: t.delivery_id }, [
                   message(attachments.message(t), true),
                   chat && card ? h("div", { class: "pc-message" }, [
@@ -649,26 +754,40 @@ export const PersonalChat = defineComponent({
                       ]),
                     ]),
                   ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
+                  parsedDesktop?.plan && desktop.renderPlanCard(parsedDesktop.plan, t, {
+                    disabled: busy.value || waiting.value || history.stopping.value,
+                    readOnly: !!readOnly,
+                    onRun: (plan, row, idx) => void runDesktopPlan(plan, row, idx),
+                    onReject: (plan, row) => void rejectDesktopPlan(plan, row),
+                    onUndo: (planId) => void undoDesktopPlan(planId),
+                    onStop: () => desktop.controller?.stop(),
+                  }),
+                  parsedDesktop?.parseError && !readOnly && desktop.available && h("div", { class: "pc-actions" }, [
+                    h("button", {
+                      type: "button", disabled: busy.value || inFlight.value || history.stopping.value,
+                      onClick: () => void retryDesktopPlan(t),
+                    }, "重试桌面规划"),
+                  ]),
                   approval && h(WorkspaceApproval, {
                     key: approval.request_id, request: approval,
                     canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
                     respond: (answer: ApprovalAnswer) => respondToApproval(t, answer),
                   }),
                   files.cards(t.delivery_id),
-                  t.reply?.text && h("div", { class: "pc-actions" }, [
-                    h("button", { type: "button", onClick: () => copyReply(t.delivery_id, t.reply!.text) },
+                  copyText && !parsedDesktop?.parseError && h("div", { class: "pc-actions" }, [
+                    h("button", { type: "button", onClick: () => copyReply(t.delivery_id, copyText) },
                       copied.value === t.delivery_id ? "已复制" : copyFailed.value === t.delivery_id ? "复制失败，请手动复制" : "复制回复"),
                   ]),
-                  !readOnly && (t.state === "failed" || t.state === "interrupted") && t.text.trim()
+                  !readOnly && (t.state === "failed" || t.state === "interrupted") && refillText.trim()
                     && h("div", { class: "pc-actions" }, [
                       h("button", { type: "button", disabled: busy.value || !!attempt || !!text.value || !!attachments.ids.value.length,
-                        onClick: () => { edit(t.text); focus(); } }, "重新填入文本"),
+                        onClick: () => { edit(refillText); focus(); } }, "重新填入文本"),
                       t.blocks?.some(b => b.type !== "text") && h("small", "附件需重新添加"),
                     ]),
                 ]);
               }),
               pending && h("div", { key: pending.client_request_id }, [
-                message([pending.text, pending.attachment_ids?.length ? "附件 × " + pending.attachment_ids.length : ""].filter(Boolean).join("\n"), true),
+                message([stripDesktopContext(pending.text).observation ? "已回传桌面读取结果" : stripDesktopContext(pending.text).userText, pending.attachment_ids?.length ? "附件 × " + pending.attachment_ids.length : ""].filter(Boolean).join("\n"), true),
                 h("small", { class: "pc-pending", role: "status" },
                   busy.value ? "正在发送…" : history.failed.value ? "已发送，等待同步" : "已发送，等待回复…"),
               ]),
