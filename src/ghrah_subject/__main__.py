@@ -324,6 +324,12 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                     "personal_chat_draft",
                     *room_attachments.ACTIONS,
                 } <= published_actions
+                personal.service.fork_enabled = {
+                    "personal_chat_fork",
+                    "project_agent_chain_fork",
+                    "project_agent_chain_turn",
+                    "project_agent_branch_transcript",
+                } <= published_actions
             if (
                 published_actions.intersection(PERSONAL_ACTIONS)
                 and not PERSONAL_REQUIRED <= published_actions

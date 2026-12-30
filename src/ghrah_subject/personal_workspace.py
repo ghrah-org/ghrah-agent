@@ -308,6 +308,29 @@ class PersonalWorkspace:
             )
         return result
 
+    def inherit_branch(self, project: str, source_branch: str, target_branch: str) -> None:
+        """分叉出的新分支继承来源分支已选的工作目录配置（修订号从 0 起步）。"""
+        if not self.enabled:
+            return
+        try:
+            with self.spaces.open(project, writable=True) as db:
+                upgrade(db)
+                if db.execute("PRAGMA user_version").fetchone()[0] != 6:
+                    return
+                row = db.execute(
+                    "SELECT workspace_id,path,access FROM chat_workspaces WHERE branch_id=?",
+                    (source_branch,),
+                ).fetchone()
+                if row is not None:
+                    with transaction(db):
+                        db.execute(
+                            """INSERT OR IGNORE INTO chat_workspaces(branch_id,workspace_id,path,access,revision)
+                               VALUES(?,?,?,?,0)""",
+                            (target_branch, row["workspace_id"], row["path"], row["access"]),
+                        )
+        except (OSError, sqlite3.Error, SubjectError):
+            pass
+
     def shell_scope(self, call: HostCall, project: str) -> Scope:
         """只向这次待审批命令提供当前投递的单个目录，不继承项目显式根。"""
         if call.ref != SHELL or self.shell_unavailable is not None:

@@ -6,7 +6,11 @@ import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, re
 import { managementApi } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
 import { avatar, greeting } from "./personal-art.ts";
-import { accepted, chatList, draftEndpoint, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
+import { accepted, chatList, draftEndpoint, forkedChat, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
+import {
+  PersonalApprovalMenu, readApprovalMode, shouldAutoApproveTool, shouldAutoRunDesktopPlan,
+  writeApprovalMode, type ApprovalMode,
+} from "./personal-approval.ts";
 import { personalStyles } from "./personal-styles.ts";
 import { object, type Attachment } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget, type TurnData } from "./room/turn-data.ts";
@@ -68,6 +72,31 @@ function workbenchIcon() {
   ]);
 }
 
+function copyIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("rect", { x: 9, y: 5, width: 10, height: 12, rx: 2 }),
+    h("path", { d: "M5 9v9a2 2 0 0 0 2 2h8" }),
+  ]);
+}
+
+function checkIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "m5 12 5 5L20 7" }),
+  ]);
+}
+
+function forkIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M14 20V5" }),
+    h("path", { d: "m10 9 4-4 4 4" }),
+    h("path", { d: "M14 15c0-3.2-2.2-5-5.5-5H5" }),
+    h("path", { d: "M8.5 6.5 5 10l3.5 3.5" }),
+  ]);
+}
+
 function retryIcon() {
   return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
     "stroke-width": 2.1, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
@@ -121,7 +150,14 @@ export const PersonalChat = defineComponent({
     const modelError = ref(false);
     const configuring = ref(false);
     const skillsEnabled = ref(false);
+    const forkEnabled = ref(false);
+    const forking = ref(false);
+    const forkError = ref("");
+    const approvalMode = ref<ApprovalMode>(readApprovalMode(host));
     const settingsReady = ref(false);
+    const sessionDeliveries = new Set<string>();
+    const autoHandledPlans = new Set<string>();
+    const autoHandledApprovals = new Set<string>();
     let catalog: AbortController | undefined;
     const input = ref<HTMLTextAreaElement>();
     const history = usePersonalHistory(host, current);
@@ -269,6 +305,7 @@ export const PersonalChat = defineComponent({
         if (pending.aborted) return;
         name.value = page.name;
         skillsEnabled.value = page.skills;
+        forkEnabled.value = page.fork;
         attachments.enabled.value = page.attachments;
         const ids = new Set(list.value.map(c => c.chat_id));
         list.value = list.value.concat(page.items.filter(c => !ids.has(c.chat_id)));
@@ -474,7 +511,10 @@ export const PersonalChat = defineComponent({
         if (signal.aborted) return;
         const updated = accepted(ack, request, chat);
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
-        if (deliveryId) lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+        if (deliveryId) {
+          lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+          sessionDeliveries.add(deliveryId);
+        }
         list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
         current.value = updated;
         setQueue(updated.chat_id, armNextDelivery(queueOf(updated.chat_id), deliveryId));
@@ -562,7 +602,10 @@ export const PersonalChat = defineComponent({
         if (signal.aborted) return;
         const updated = accepted(ack, request, chat);
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
-        if (deliveryId) lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+        if (deliveryId) {
+          lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+          sessionDeliveries.add(deliveryId);
+        }
         if (archived.value) showList(false);
         list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
         current.value = updated;
@@ -617,7 +660,10 @@ export const PersonalChat = defineComponent({
         if (signal.aborted) return;
         const chat = accepted(ack, request, current.value);
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
-        if (deliveryId) lastAcceptedDelivery.set(chat.chat_id, deliveryId);
+        if (deliveryId) {
+          lastAcceptedDelivery.set(chat.chat_id, deliveryId);
+          sessionDeliveries.add(deliveryId);
+        }
         const draft = attachments.draft.value;
         if (draft) {
           if (draft.project_id !== chat.project_id || draft.room_id !== chat.room_id) throw new TypeError();
@@ -658,6 +704,68 @@ export const PersonalChat = defineComponent({
       }
       finally { busy.value = false; focus(); }
     }
+
+    async function forkFromTurn(turn: TurnData) {
+      const chat = current.value;
+      if (!chat || !turn.turn_id || forking.value || busy.value || waiting.value) return;
+      forking.value = true;
+      forkError.value = "";
+      try {
+        const created = forkedChat(await api.call("personal-chat-fork", {
+          chat_id: chat.chat_id,
+          turn_id: turn.turn_id,
+          new_chat_id: newId(),
+        }, signal));
+        if (signal.aborted) return;
+        if (archived.value) showList(false);
+        list.value = [created, ...list.value.filter(c => c.chat_id !== created.chat_id)];
+        select(created);
+      } catch (error) {
+        if (!signal.aborted) {
+          forkError.value = object(error) && typeof error.message === "string" && error.message.trim()
+            ? error.message : "暂时无法从此回复分叉，请稍后重试。";
+        }
+      } finally {
+        if (!signal.aborted) forking.value = false;
+      }
+    }
+
+    function changeApprovalMode(next: ApprovalMode) {
+      approvalMode.value = next;
+      writeApprovalMode(host, next);
+    }
+
+    watch(
+      [turns, approvalMode, () => desktop.running.value, () => history.canRespond.value, () => history.stopping.value],
+      () => {
+        const chat = current.value;
+        const mode = approvalMode.value;
+        if (!chat || chat.archived || history.readOnly.value || history.stopping.value || mode === "ask") return;
+        for (const t of turns.value) {
+          if (!sessionDeliveries.has(t.delivery_id)) continue;
+          const approval = personalApproval(t);
+          if (
+            approval && history.canRespond.value && folders.current.value.access !== "off"
+            && !autoHandledApprovals.has(approval.request_id)
+            && shouldAutoApproveTool(mode, approval)
+          ) {
+            autoHandledApprovals.add(approval.request_id);
+            void respondToApproval(t, { approve: true });
+          }
+          if (desktop.controller && !desktop.running.value && !waiting.value) {
+            const parsed = desktop.parseTurnReply(chat, t);
+            if (parsed?.plan && !autoHandledPlans.has(parsed.plan.id)) {
+              const planState = desktop.controller.ensurePlanState(parsed.plan, t.turn_id ?? t.delivery_id);
+              if (planState.status === "pending" && shouldAutoRunDesktopPlan(mode, planState.steps)) {
+                autoHandledPlans.add(parsed.plan.id);
+                void runDesktopPlan(parsed.plan, t);
+              }
+            }
+          }
+        }
+      },
+      { flush: "post" },
+    );
 
     watch(
       () => {
@@ -784,6 +892,51 @@ export const PersonalChat = defineComponent({
               history.before.value && h("button", { class: "pc-earlier", disabled: reading.value,
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
+              ...history.inheritedTurns.value.map(t => {
+                const parsedDesktop = desktop.parseTurnReply(chat, t);
+                const displayTurn = parsedDesktop && t.reply && (parsedDesktop.plan || parsedDesktop.parseError)
+                  ? {
+                    ...t,
+                    reply: {
+                      ...t.reply,
+                      text: parsedDesktop.parseError
+                        ? parsedDesktop.parseError
+                        : parsedDesktop.prose || `已生成桌面操作计划：${parsedDesktop.plan!.summary}`,
+                    },
+                  }
+                  : t;
+                const card = turnCard(displayTurn, name.value);
+                const copyText = parsedDesktop?.plan
+                  ? (parsedDesktop.prose || parsedDesktop.plan.summary)
+                  : (displayTurn.reply?.text ?? "");
+                const canFork = forkEnabled.value && !readOnly && !!t.turn_id
+                  && ["completed", "failed", "interrupted"].includes(t.state);
+                return h("div", { key: "inh-" + t.delivery_id, class: "pc-inherited-turn" }, [
+                  message(attachments.message(t), true),
+                  chat && card && h("div", { class: "pc-message" }, [
+                    face(), h(RoomCard, {
+                      ...card, roomId: t.room_id ?? chat.room_id, projectId: chat.project_id, direct: true, now: history.now.value,
+                    }),
+                  ]),
+                  ((copyText && !parsedDesktop?.parseError) || canFork) && h("div", { class: "pc-msg-actions" }, [
+                    copyText && !parsedDesktop?.parseError && h("button", {
+                      type: "button", class: "pc-msg-icon-btn",
+                      "aria-label": copied.value === t.delivery_id ? "已复制" : "复制回复",
+                      title: copied.value === t.delivery_id ? "已复制" : "复制回复",
+                      onClick: () => copyReply(t.delivery_id, copyText),
+                    }, copied.value === t.delivery_id ? checkIcon() : copyIcon()),
+                    canFork && h("button", {
+                      type: "button", class: "pc-msg-icon-btn",
+                      disabled: busy.value || forking.value || waiting.value,
+                      "aria-label": "从此处分叉对话", title: "从此处分叉对话",
+                      onClick: () => void forkFromTurn(t),
+                    }, forkIcon()),
+                  ]),
+                ]);
+              }),
+              history.inheritedTurns.value.length > 0 && h("div", { class: "pc-fork-divider", role: "separator" }, [
+                h("span", "已从此处分叉"),
+              ]),
               ...turns.value.map(t => {
                 const parsedDesktop = desktop.parseTurnReply(chat, t);
                 const displayTurn = parsedDesktop && t.reply && (parsedDesktop.plan || parsedDesktop.parseError)
@@ -839,10 +992,24 @@ export const PersonalChat = defineComponent({
                     respond: (answer: ApprovalAnswer) => respondToApproval(t, answer),
                   }),
                   files.cards(t.delivery_id),
-                  copyText && !parsedDesktop?.parseError && h("div", { class: "pc-actions" }, [
-                    h("button", { type: "button", onClick: () => copyReply(t.delivery_id, copyText) },
-                      copied.value === t.delivery_id ? "已复制" : copyFailed.value === t.delivery_id ? "复制失败，请手动复制" : "复制回复"),
-                  ]),
+                  ((copyText && !parsedDesktop?.parseError)
+                    || (forkEnabled.value && !readOnly && !!t.turn_id && ["completed", "failed", "interrupted"].includes(t.state)))
+                    && h("div", { class: "pc-msg-actions" }, [
+                      copyText && !parsedDesktop?.parseError && h("button", {
+                        type: "button", class: "pc-msg-icon-btn",
+                        "aria-label": copied.value === t.delivery_id ? "已复制" : "复制回复",
+                        title: copied.value === t.delivery_id ? "已复制" : "复制回复",
+                        onClick: () => copyReply(t.delivery_id, copyText),
+                      }, copied.value === t.delivery_id ? checkIcon() : copyIcon()),
+                      forkEnabled.value && !readOnly && !!t.turn_id
+                        && ["completed", "failed", "interrupted"].includes(t.state) && h("button", {
+                          type: "button", class: "pc-msg-icon-btn",
+                          disabled: busy.value || forking.value || waiting.value,
+                          "aria-label": "从此处分叉对话", title: "从此处分叉对话",
+                          onClick: () => void forkFromTurn(t),
+                        }, forkIcon()),
+                      copyFailed.value === t.delivery_id && h("small", "复制失败"),
+                    ]),
                   !readOnly && (t.state === "failed" || t.state === "interrupted") && refillText.trim()
                     && h("div", { class: "pc-actions" }, [
                       h("button", { type: "button", disabled: busy.value || !!attempt || !!text.value || !!attachments.ids.value.length,
@@ -879,6 +1046,7 @@ export const PersonalChat = defineComponent({
                 : "先写下想说的话，连接模型后再发送。",
               h("button", { disabled: checking.value, onClick: refreshModels }, "刷新模型"),
             ]),
+            forkError.value && h("div", { role: "alert" }, forkError.value),
             problem.value && h("div", { role: "alert" }, [
               errors[problem.value] ?? "还未确认发送结果。可用原消息重试。",
               confirm && h("button", { disabled: !canSend(model), onClick: () => send(true) }, "启动并发送"),
@@ -961,73 +1129,80 @@ export const PersonalChat = defineComponent({
                 ]);
               })),
             ]),
-            h("div", {
-              class: "pc-compose",
-              onDragover(e: DragEvent) { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); },
-              onDrop(e: DragEvent) {
-                if (!e.dataTransfer?.files.length) return;
-                e.preventDefault();
-                void attachments.add(Array.from(e.dataTransfer.files));
-              },
-            }, [
-              ...attachments.tray(),
-              h("textarea", {
-                ref: input, rows: 1, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
-                placeholder: inFlight.value ? "继续输入，回复完成后自动发送…" : "给" + name.value + "发消息…",
-                onInput: (e: Event) => edit((e.target as HTMLTextAreaElement).value),
-                onPaste(e: ClipboardEvent) {
-                  if (!attachments.enabled.value || e.clipboardData?.getData("text/plain")) return;
-                  const images = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith("image/"));
-                  if (images.length) { e.preventDefault(); void attachments.add(images); }
+            h("div", { class: "pc-composer-shell" }, [
+              folders.statusBar(busy.value || configuring.value),
+              h("div", {
+                class: "pc-compose",
+                onDragover(e: DragEvent) { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); },
+                onDrop(e: DragEvent) {
+                  if (!e.dataTransfer?.files.length) return;
+                  e.preventDefault();
+                  void attachments.add(Array.from(e.dataTransfer.files));
                 },
-                onKeydown(e: KeyboardEvent) {
-                  if (e.key === "Enter" && !e.isComposing && !e.shiftKey && e.keyCode !== 229) {
-                    e.preventDefault();
-                    if (inFlight.value || history.stopping.value) enqueue();
-                    else void send();
-                  }
-                },
-              }),
-              h("footer", [
-                h("div", { class: "pc-compose-left" }, [
-                  attachments.button(busy.value || configuring.value),
-                  folders.statusBar(busy.value || configuring.value),
-                ]),
-                h("div", { class: "pc-compose-right" }, [
-                  h(PersonalModelMenu, {
-                    key: chat?.chat_id ?? "new", model, models: models.value,
-                    disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
-                    checking: checking.value, failed: modelError.value,
-                    onConfigure() { settingsReady.value = false; configuring.value = true; },
-                    onChoose(name: string) {
-                      endpoint.value = name;
-                      if (current.value) {
-                        const q = queueOf(current.value.chat_id);
-                        if (q.items.length) setQueue(current.value.chat_id, clearQueuedRequests(q));
-                      }
-                      edit(text.value);
-                      focus();
-                    },
-                  }),
-                  inFlight.value ? [
-                    canQueue() && h("button", {
-                      type: "button", class: "pc-queue-add pc-icon-btn", key: "enqueue",
-                      "aria-label": "排队发送", title: "回复完成后自动发送 (Enter)",
-                      onClick: enqueue,
-                    }, sendIcon()),
-                    h("button", {
-                      type: "button", class: "pc-stop pc-icon-btn", key: "stop",
-                      "aria-label": history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
-                      title: history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
-                      disabled: !isTurnControlTarget(target) || history.stopping.value,
-                      onClick: () => target && stopCurrentTurn(target),
-                    }, history.stopping.value ? spinnerIcon() : stopIcon()),
-                  ] : h("button", {
-                    type: "button", class: "pc-send pc-icon-btn", key: "send",
-                    "aria-label": busy.value ? "正在发送…" : attempt ? "重试发送" : "发送",
-                    title: busy.value ? "正在发送…" : attempt ? "重试发送" : "发送 (Enter)",
-                    disabled: !canSend(model) || confirm, onClick: () => send(),
-                  }, busy.value ? spinnerIcon() : attempt ? retryIcon() : sendIcon()),
+              }, [
+                ...attachments.tray(),
+                h("textarea", {
+                  ref: input, rows: 1, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
+                  placeholder: inFlight.value ? "继续输入，回复完成后自动发送…" : "给" + name.value + "发消息…",
+                  onInput: (e: Event) => edit((e.target as HTMLTextAreaElement).value),
+                  onPaste(e: ClipboardEvent) {
+                    if (!attachments.enabled.value || e.clipboardData?.getData("text/plain")) return;
+                    const images = Array.from(e.clipboardData?.files ?? []).filter(f => f.type.startsWith("image/"));
+                    if (images.length) { e.preventDefault(); void attachments.add(images); }
+                  },
+                  onKeydown(e: KeyboardEvent) {
+                    if (e.key === "Enter" && !e.isComposing && !e.shiftKey && e.keyCode !== 229) {
+                      e.preventDefault();
+                      if (inFlight.value || history.stopping.value) enqueue();
+                      else void send();
+                    }
+                  },
+                }),
+                h("footer", [
+                  h("div", { class: "pc-compose-left" }, [
+                    attachments.button(busy.value || configuring.value),
+                    h(PersonalApprovalMenu, {
+                      mode: approvalMode.value,
+                      disabled: busy.value || configuring.value,
+                      onChange: changeApprovalMode,
+                    }),
+                  ]),
+                  h("div", { class: "pc-compose-right" }, [
+                    h(PersonalModelMenu, {
+                      key: chat?.chat_id ?? "new", model, models: models.value,
+                      disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
+                      checking: checking.value, failed: modelError.value,
+                      onConfigure() { settingsReady.value = false; configuring.value = true; },
+                      onChoose(name: string) {
+                        endpoint.value = name;
+                        if (current.value) {
+                          const q = queueOf(current.value.chat_id);
+                          if (q.items.length) setQueue(current.value.chat_id, clearQueuedRequests(q));
+                        }
+                        edit(text.value);
+                        focus();
+                      },
+                    }),
+                    inFlight.value ? [
+                      canQueue() && h("button", {
+                        type: "button", class: "pc-queue-add pc-icon-btn", key: "enqueue",
+                        "aria-label": "排队发送", title: "回复完成后自动发送 (Enter)",
+                        onClick: enqueue,
+                      }, sendIcon()),
+                      h("button", {
+                        type: "button", class: "pc-stop pc-icon-btn", key: "stop",
+                        "aria-label": history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                        title: history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                        disabled: !isTurnControlTarget(target) || history.stopping.value,
+                        onClick: () => target && stopCurrentTurn(target),
+                      }, history.stopping.value ? spinnerIcon() : stopIcon()),
+                    ] : h("button", {
+                      type: "button", class: "pc-send pc-icon-btn", key: "send",
+                      "aria-label": busy.value ? "正在发送…" : attempt ? "重试发送" : "发送",
+                      title: busy.value ? "正在发送…" : attempt ? "重试发送" : "发送 (Enter)",
+                      disabled: !canSend(model) || confirm, onClick: () => send(),
+                    }, busy.value ? spinnerIcon() : attempt ? retryIcon() : sendIcon()),
+                  ]),
                 ]),
               ]),
             ]),

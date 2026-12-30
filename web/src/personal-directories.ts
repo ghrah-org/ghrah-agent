@@ -7,13 +7,27 @@ import { managementApi } from "./api.ts";
 import { directoryGrant, workspace, type Chat, type ChatWorkspace, type DirectoryGrant } from "./personal-data.ts";
 import { object } from "./room/attachment-data.ts";
 
-const assistant: ChatWorkspace = { name: "助手文件", revision: 0, access: "default", path: null, available: true };
+const assistant: ChatWorkspace = { name: "此计算机", revision: 0, access: "default", path: null, available: true };
+
+function laptopIcon() {
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("rect", { x: 4, y: 5, width: 16, height: 11, rx: 1.8 }),
+    h("path", { d: "M2 19h20" }),
+  ]);
+}
 
 function folderIcon() {
-  return h("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+  return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
     "stroke-width": 1.7, "stroke-linejoin": "round", "aria-hidden": "true" }, [
     h("path", { d: "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" }),
   ]);
+}
+
+function displayLabel(item: ChatWorkspace): string {
+  if (item.path) return item.path.split(/[\\/]/).filter(Boolean).pop() || item.path;
+  if (item.access === "off") return "已暂停访问";
+  return "此计算机";
 }
 
 function problem(e: unknown) {
@@ -159,54 +173,71 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
   function statusBar(disabled: boolean) {
     if (!enabled.value && !draft.value) return null;
     const item = current.value;
-    const path = failed.value ? "重试读取工作区" : loading.value ? "读取中…" : item.path ?? item.name;
+    const isLocked = disabled || applying.value || loading.value;
+    const hasCustom = !!item.path;
+    const isDefault = !hasCustom && item.access === "default";
+    const fullPath = failed.value ? "重试读取目录" : loading.value ? "读取中…" : item.path ?? "此计算机（默认工作目录）";
+    const folderTitle = failed.value ? "重试读取" : loading.value ? "读取中…" : hasCustom ? item.path! : item.access === "off" ? "已暂停访问" : "选择项目";
     const access = loading.value || failed.value || item.access === "off" ? null
       : !item.available ? "不可用" : item.access === "read" ? "只读" : item.access === "write" ? "可修改" : null;
-    return h("button", {
-      type: "button", class: "pc-directory", title: path, "aria-label": "切换工作区",
-      "aria-description": access ? path + "，" + access : path, "aria-haspopup": "dialog",
-      disabled: disabled || applying.value || loading.value, onClick: open,
-    }, [
-      folderIcon(),
-      h("span", { class: "pc-path" }, h("bdi", { dir: "ltr" }, path)),
-      h("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor",
-        "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" },
-      h("path", { d: "m4 6 4 4 4-4" })),
-      access && h("span", { class: "pc-access" }, access),
+    return h("div", { class: "pc-workspace-strip", role: "group", "aria-label": "运行位置与项目目录" }, [
+      h("button", {
+        type: "button",
+        class: ["pc-strip-item", isDefault && "is-active"],
+        title: "此计算机（默认工作目录）",
+        "aria-label": "此计算机",
+        disabled: isLocked,
+        onClick: open,
+      }, [laptopIcon(), h("span", "此计算机")]),
+      h("button", {
+        type: "button",
+        class: ["pc-strip-item pc-directory", (hasCustom || item.access === "off") && "is-active"],
+        title: fullPath,
+        "aria-label": "切换工作区",
+        "aria-description": access ? fullPath + "，" + access : fullPath,
+        "aria-haspopup": "dialog",
+        disabled: isLocked,
+        onClick: open,
+      }, [
+        folderIcon(),
+        h("span", { class: "pc-path" }, h("bdi", { dir: "ltr" }, folderTitle)),
+        access && h("span", { class: "pc-access" }, access),
+      ]),
     ]);
   }
 
-  function panel(shellNote?: string | null) {
+  function panel(shellNote?: unknown) {
     const item = current.value;
     const dir = candidate.value;
     const busy = applying.value || checking.value || loading.value;
     const locked = busy || waiting.value;
-    return h("dialog", { ref: dialog, class: "pc-directories", "aria-label": "本对话的工作区",
+    const note = typeof shellNote === "string" && shellNote.trim() ? shellNote.trim() : null;
+    return h("dialog", { ref: dialog, class: "pc-directories", "aria-label": "选择工作目录",
       onCancel(e: Event) { if (busy) e.preventDefault(); } }, [
       h("div", { class: "pc-directory-title" }, [
-        h("strong", dir ? "确认目录权限" : "本对话的工作区"),
+        h("strong", dir ? "确认目录权限" : "选择工作目录"),
         h("button", { type: "button", disabled: busy, "aria-label": "关闭工作区选择", onClick: () => dialog.value?.close() }, "×"),
       ]),
-      !host.pickDirectory && globalThis.location?.host && h("small", ["九夏服务端 ", h("bdi", globalThis.location.host)]),
-      shellNote && h("small", { class: "pc-shell-note", role: "status" }, shellNote),
+      !host.pickDirectory && globalThis.location?.host && h("small", ["本地服务端 ", h("bdi", globalThis.location.host)]),
+      note && h("small", { class: "pc-shell-note", role: "status" }, note),
       dir ? [
         h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", dir.path)]),
-        h("p", "小九可以读取这个目录和子目录中的文件。执行命令时会逐条请求批准。"),
+        h("p", "小九可以读取这个目录和子目录中的文件，写入与命令执行按当前审批策略处理。"),
         h("label", { class: "pc-grant" }, [
           h("input", { type: "checkbox", checked: write.value, disabled: busy || !dir.write,
             onChange(e: Event) { write.value = (e.target as HTMLInputElement).checked; } }),
           dir.write ? "允许新建和修改文件" : "此目录只允许读取",
         ]),
-        write.value && h("small", "覆盖文件、补建文件夹或目录另有要求时，还会单独确认。"),
-        h("p", chat.value ? "仅影响本对话之后的任务。此前读入的内容仍保留在对话历史中。" : "发送第一条消息时生效。"),
+        write.value && h("small", "覆盖文件、补建文件夹或受保护目录仍按策略校验。"),
+        h("p", chat.value ? "仅影响本对话之后的任务，此前读入的内容保留在对话历史中。" : "发送第一条消息时生效。"),
         h("footer", [
           h("button", { disabled: busy, onClick: () => { candidate.value = undefined; } }, "返回"),
           h("button", { class: "pc-send", disabled: locked, onClick: () => apply() }, write.value ? "允许修改并使用" : "只读使用"),
         ]),
       ] : [
-        h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", item.path ?? item.name)]),
+        h("div", { class: "pc-current-path" }, [item.path ? folderIcon() : laptopIcon(), h("bdi", item.path ?? "此计算机（默认目录）")]),
         waiting.value && h("p", "回复结束后可以切换目录。撤销会停止本对话正在执行的命令，已写入的文件会保留。"),
-        chat.value && !waiting.value && h("p", "切换后保留对话历史和草稿。"),
+        chat.value && !waiting.value && h("p", "切换目录会保留当前对话历史和输入草稿。"),
         !waiting.value && host.pickDirectory && h("button", {
           type: "button", class: "pc-send pc-pick-directory", disabled: locked, onClick: () => inspect(),
         }, [folderIcon(), "选择文件夹…"]),
@@ -217,13 +248,13 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
           h("button", { class: "pc-send", disabled: locked || !path.value.trim() }, checking.value ? "正在核对…" : "下一步"),
         ]),
         !waiting.value && h("div", { class: "pc-recent-dirs" }, [
-          h("button", { disabled: locked || (!item.path && item.access !== "off"), onClick: () => apply() },
-            ["助手文件", h("small", "使用此目录的对话共享文件")]),
-          recent.value.length > 0 && h("small", "最近使用"),
+          (item.path || item.access === "off") && h("button", { disabled: locked, onClick: () => apply() },
+            ["此计算机（默认目录）", h("small", "恢复使用当前机器上的默认共享工作目录")]),
+          recent.value.length > 0 && h("small", "最近使用的项目"),
           ...recent.value.map(p => h("button", { key: p, disabled: locked, onClick: () => inspect(p) }, h("bdi", p))),
         ]),
         chat.value && item.access !== "off" && h("button", { class: "pc-revoke", disabled: busy,
-          onClick: () => apply(true) }, "撤销本对话的工作区访问"),
+          onClick: () => apply(true) }, "暂停本对话的目录访问"),
       ],
       error.value && h("p", { role: "alert" }, error.value),
     ]);

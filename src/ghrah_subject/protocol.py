@@ -161,9 +161,16 @@ PERSONAL_ACTIONS = (
     Action.PERSONAL_CHAT_DRAFT.value,
     Action.PERSONAL_CHAT_SKILLS.value,
     Action.PERSONAL_CHAT_SKILL_SET.value,
+    Action.PERSONAL_CHAT_FORK.value,
 )
 PERSONAL_STEPS = _CHAT_STEPS.union(
-    {"project_agent_ability_list", "project_agent_ability_update_members"}
+    {
+        "project_agent_ability_list",
+        "project_agent_ability_update_members",
+        "project_agent_chain_turn",
+        "project_agent_chain_history",
+        "project_agent_chain_fork",
+    }
 )
 AGENT_REQUIRED = (
     *PERSONAL_ACTIONS,

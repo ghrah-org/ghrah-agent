@@ -10,7 +10,7 @@ import { decodeTranscript } from "./room/project-room.ts";
 import { readTurnDetail } from "./room/room-turn-detail.ts";
 import { object } from "./room/attachment-data.ts";
 import type { ApprovalAnswer } from "./room/human-input-data.ts";
-import { isTurnControlTarget, sameTurn, type TurnData } from "./room/turn-data.ts";
+import { isTurnControlTarget, isTurnData, sameTurn, type TurnData } from "./room/turn-data.ts";
 
 export function personalApproval(turn: TurnData) {
   const request = turn.human_input;
@@ -36,6 +36,9 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   const now = ref(Date.now());
   const log = ref<HTMLElement>();
   const turns = shallowRef<readonly TurnData[]>([]);
+  const inheritedTurns = shallowRef<readonly TurnData[]>([]);
+  let inheritedFor = "";
+  let inheritedReader: AbortController | undefined;
   const active = computed(() => turns.value.find(t =>
     ["processing", "pausing", "paused", "resume_queued"].includes(t.state)));
   const waiting = computed(() => !!active.value || turns.value.some(t => t.state === "pending"));
@@ -73,6 +76,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     checks = failures = 0;
     canRespond.value = false;
     reader?.abort();
+    inheritedReader?.abort();
     control?.abort();
     window.clearTimeout(timer);
     window.clearInterval(clock);
@@ -81,13 +85,46 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     failed.value = earlierFailed.value = stopFailed.value = false;
     before.value = null;
     turns.value = [];
+    inheritedTurns.value = [];
+    inheritedFor = "";
   }
   onUnmounted(reset);
+
+  async function loadInherited(chat: Chat) {
+    if (!chat.forked || !chat.agent_id || !chat.branch_id) {
+      inheritedTurns.value = [];
+      inheritedFor = "";
+      return;
+    }
+    const key = `${chat.chat_id}:${chat.branch_id}`;
+    if (inheritedFor === key) return;
+    inheritedReader?.abort();
+    inheritedReader = new AbortController();
+    const { signal } = inheritedReader;
+    try {
+      const res = await api.call("project-agent-branch-transcript", {
+        project_id: chat.project_id,
+        agent_id: chat.agent_id,
+        branch_id: chat.branch_id,
+      }, signal);
+      if (signal.aborted || current.value?.chat_id !== chat.chat_id) return;
+      if (object(res) && Array.isArray(res.turns)) {
+        const ancestors = res.turns.filter(
+          (row): row is TurnData => isTurnData(row) && row.room_id !== chat.room_id,
+        );
+        inheritedTurns.value = ancestors;
+        inheritedFor = key;
+      }
+    } catch {
+      /* 祖先预览加载失败不影响当前分支对话与发送。 */
+    }
+  }
 
   async function read(earlier = false, follow = false) {
     const chat = current.value;
     const cursor = earlier ? before.value : null;
     if (!chat || (earlier && (!cursor || reading.value))) return;
+    if (!earlier && chat.forked) void loadInherited(chat);
     window.clearTimeout(timer);
     reader?.abort();
     reader = new AbortController();
@@ -190,6 +227,6 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (!signal.aborted) stopping.value = false;
     }
   }
-  return { log, now, turns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
+  return { log, now, turns, inheritedTurns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
     stopping, stopFailed, readOnly, reset, read, stop };
 }

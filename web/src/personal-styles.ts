@@ -227,6 +227,24 @@ export const personalStyles = `
 .subject-direct .pc-actions:is(:hover, :focus-within) { opacity: 1 }
 .subject-direct .pc-actions button { padding: 3px 7px; border-radius: 6px }
 .subject-direct .pc-actions button:enabled:hover { color: var(--pc-ink) }
+.subject-direct .pc-msg-actions {
+  display: flex; align-items: center; gap: 2px; margin: -2px 0 12px 34px;
+}
+.subject-direct .pc-msg-icon-btn {
+  width: 28px; height: 28px; padding: 0; border-radius: 7px; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: color .14s ease, background-color .14s ease;
+}
+.subject-direct .pc-msg-icon-btn:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-msg-icon-btn:disabled { opacity: .4 }
+.subject-direct .pc-fork-divider {
+  display: flex; align-items: center; gap: 12px; margin: 16px 0 18px;
+  color: var(--pc-subtle); font-size: 12px;
+}
+.subject-direct .pc-fork-divider::before, .subject-direct .pc-fork-divider::after {
+  content: ""; flex: 1; height: 1px; background: var(--pc-line);
+}
+.subject-direct .pc-inherited-turn { opacity: .94 }
 .subject-direct .pc-pending { display: block; text-align: right; margin: -6px 4px 12px; font-size: 12px; color: var(--pc-subtle) }
 .subject-direct button.pc-jump {
   position: sticky; bottom: 0; align-self: center; z-index: 1; flex: none;
@@ -303,11 +321,31 @@ export const personalStyles = `
 }
 .tc-direct .tc-progress ~ :is(.tc-draft,.tc-reply) { padding-top: 2px }
 
-/* 底部输入卡片（对标 Codex 扁平无框工具栏 + 墨黑圆形主按钮） */
+/* 底部输入卡片（对标 Codex 顶部贴合目录条 + 扁平工具栏 + 三档审批权限） */
 .subject-direct .pc-bottom { padding: 4px 0 clamp(10px, 1.8vh, 18px) }
+.subject-direct .pc-composer-shell { position: relative }
+.subject-direct .pc-workspace-strip {
+  display: flex; align-items: center; gap: 6px; padding: 7px 12px 17px; margin-bottom: -11px;
+  background: var(--pc-sidebar); border: 1px solid var(--pc-line); border-bottom: none;
+  border-radius: 16px 16px 0 0; overflow: hidden;
+}
+.subject-direct .pc-strip-item {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px;
+  border-radius: 7px; font-size: 13px; color: var(--pc-muted); min-width: 0; max-width: 60%;
+}
+.subject-direct .pc-strip-item.is-active { color: var(--pc-ink); font-weight: 500 }
+.subject-direct .pc-strip-item:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-strip-item svg, .subject-direct .pc-access { flex: none }
+.subject-direct .pc-path {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+}
+.subject-direct .pc-access {
+  padding: 1px 6px; border-radius: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line);
+  font-size: 11px; color: var(--pc-muted);
+}
 .subject-direct .pc-compose {
-  padding: 12px 14px 10px; background: var(--pc-bg);
-  border: 1px solid var(--pc-line-strong); border-radius: 18px;
+  position: relative; z-index: 1; padding: 12px 14px 10px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line-strong); border-radius: 16px;
   box-shadow: 0 2px 12px rgba(0,0,0,.04);
   transition: border-color .15s ease, box-shadow .15s ease;
 }
@@ -332,17 +370,51 @@ export const personalStyles = `
   color: var(--pc-muted); display: inline-flex; align-items: center; justify-content: center;
 }
 .subject-direct .pc-add:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
-.subject-direct .pc-directory {
-  display: inline-flex; align-items: center; gap: 5px; height: 30px; max-width: min(220px, 100%);
-  padding: 0 8px; border-radius: 8px; color: var(--pc-muted); font-size: 13px; min-width: 0;
+
+/* 三档审批权限菜单（对标 Codex 权限选择弹层） */
+.subject-direct .pc-approval { position: relative; display: flex; align-items: center; flex: none }
+.subject-direct .pc-approval-trigger {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+  border-radius: 99px; font-size: 13px; color: var(--pc-muted); white-space: nowrap;
 }
-.subject-direct .pc-directory:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
-.subject-direct .pc-directory svg, .subject-direct .pc-access { flex: none }
-.subject-direct .pc-path {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+.subject-direct .pc-approval-trigger:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-approval-trigger.is-danger {
+  background: light-dark(#f5f0eb, rgba(194,65,12,.18));
+  color: light-dark(#9a3412, #fdba74);
+  font-weight: 500;
 }
-.subject-direct .pc-access {
-  padding: 1px 6px; border-radius: 6px; background: var(--pc-faint); font-size: 11.5px; color: var(--pc-muted);
+.subject-direct .pc-approval-trigger.is-danger:enabled:hover {
+  background: light-dark(#efe6dc, rgba(194,65,12,.26));
+  color: light-dark(#7c2d12, #fed7aa);
+}
+.subject-direct .pc-approval-menu {
+  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 24;
+  width: min(320px, 84vw); max-height: min(320px, calc(100cqh - 86px)); overflow-y: auto;
+  padding: 6px; background: var(--pc-bg); border: 1px solid var(--pc-line-strong);
+  border-radius: 14px; box-shadow: 0 12px 34px rgba(0,0,0,.13);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.subject-direct .pc-approval-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 9px 4px; font-size: 12px; color: var(--pc-muted);
+}
+.subject-direct .pc-approval-opt {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 9px; border-radius: 9px; text-align: start;
+}
+.subject-direct .pc-approval-opt:enabled:hover { background: var(--pc-hover) }
+.subject-direct .pc-approval-opt-text { display: grid; gap: 1px; min-width: 0 }
+.subject-direct .pc-approval-opt-text strong { font-size: 13px; font-weight: 550; color: var(--pc-ink) }
+.subject-direct .pc-approval-opt-text small { font-size: 11.5px; color: var(--pc-muted); line-height: 1.4 }
+.subject-direct .pc-approval-opt.is-danger .pc-approval-opt-text strong,
+.subject-direct .pc-approval-opt.is-danger .pc-approval-opt-text small,
+.subject-direct .pc-approval-opt.is-danger .pc-approval-check {
+  color: light-dark(#9a3412, #fdba74);
+}
+.subject-direct .pc-approval-check { flex: none; color: var(--pc-ink) }
+.subject-direct .pc-approval-foot {
+  margin-top: 2px; padding: 6px 9px 2px; border-top: 1px solid var(--pc-line);
+  font-size: 11px; color: var(--pc-subtle); line-height: 1.4;
 }
 .subject-direct .pc-shell-note {
   display: block; margin-top: 8px; padding: 8px 10px; border-radius: 8px;

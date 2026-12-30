@@ -11,6 +11,9 @@ export interface Chat {
   endpoint: string;
   revision: number | null;
   archived: boolean;
+  agent_id?: string | null;
+  branch_id?: string | null;
+  forked?: boolean;
 }
 export type DirectoryGrant = { path: string; token: string; write: boolean };
 export type ChatWorkspace = {
@@ -63,7 +66,15 @@ const valid = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f
 function chat(item: unknown): item is Chat {
   return object(item) && valid(item.chat_id) && valid(item.project_id) && valid(item.room_id)
     && Number.isSafeInteger(item.revision) && Number(item.revision) >= 0 && typeof item.archived === "boolean"
-    && typeof item.title === "string" && typeof item.endpoint === "string" && !!item.endpoint;
+    && typeof item.title === "string" && typeof item.endpoint === "string" && !!item.endpoint
+    && (item.agent_id === undefined || item.agent_id === null || valid(item.agent_id))
+    && (item.branch_id === undefined || item.branch_id === null || valid(item.branch_id))
+    && (item.forked === undefined || typeof item.forked === "boolean");
+}
+
+export function forkedChat(value: unknown): Chat {
+  if (!chat(value)) throw new TypeError("无法确认分叉对话");
+  return value;
 }
 
 export function chatList(value: unknown) {
@@ -72,7 +83,12 @@ export function chatList(value: unknown) {
       || (typeof value.next_before === "number" && Number.isSafeInteger(value.next_before) && value.next_before > 0))) {
     throw new TypeError("无法读取私聊列表");
   }
-  return { name: value.name, items: value.items, next: value.next_before, attachments: value.attachments_enabled === true, skills: value.skills_enabled === true };
+  return {
+    name: value.name, items: value.items, next: value.next_before,
+    attachments: value.attachments_enabled === true,
+    skills: value.skills_enabled === true,
+    fork: value.fork_enabled === true,
+  };
 }
 
 export function accepted(value: unknown, request: Send, previous: Chat | null): Chat {
@@ -80,9 +96,15 @@ export function accepted(value: unknown, request: Send, previous: Chat | null): 
     || !valid(value.project_id) || !valid(value.room_id) || !valid(value.message_id) || !valid(value.delivery_id)
     || (previous && (previous.room_id !== value.room_id || previous.project_id !== value.project_id
       || previous.chat_id !== value.chat_id))) throw new TypeError("无法确认消息回执");
-  return { chat_id: request.chat_id, project_id: value.project_id, room_id: value.room_id,
+  return {
+    chat_id: request.chat_id, project_id: value.project_id, room_id: value.room_id,
     revision: previous?.revision ?? null, archived: previous?.archived ?? false,
-    title: previous?.title ?? Array.from(request.text.trim().split(/\r?\n/)[0]!).slice(0, 36).join(""), endpoint: request.endpoint };
+    title: previous?.title ?? Array.from(request.text.trim().split(/\r?\n/)[0]!).slice(0, 36).join(""),
+    endpoint: request.endpoint,
+    ...(previous?.agent_id ? { agent_id: previous.agent_id } : {}),
+    ...(previous?.branch_id ? { branch_id: previous.branch_id } : {}),
+    ...(previous?.forked ? { forked: previous.forked } : {}),
+  };
 }
 
 const DESKTOP_CONTEXT_BEGIN = "[[OBSERVER_DESKTOP_CONTEXT]]";

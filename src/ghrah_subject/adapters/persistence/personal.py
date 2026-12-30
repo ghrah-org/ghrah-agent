@@ -48,23 +48,28 @@ class PersonalStore:
     def recent(
         self, before: int | None, archived: bool, chat_id: str | None
     ) -> PersonalChatListOutputDTO:
-        """按最后一条已确认发送的序号分页。"""
+        """按最后一条已确认发送或分叉记录的序号分页。"""
         name = self.db.execute("""SELECT a.name FROM personal_assistant p
             JOIN project_agents a USING(agent_id)""").fetchone()
         rows = self.db.execute(
-            """SELECT c.chat_id,r.name,r.project_id,r.room_id,c.endpoint,r.revision,r.archived,max(s.seq)
+            """SELECT c.chat_id,r.name,r.project_id,r.room_id,c.endpoint,r.revision,r.archived,
+                      max(s.seq),a.agent_id,c.branch_id,(c.first_request LIKE 'fork:%') AS forked
             FROM personal_sends s JOIN personal_chats c USING(chat_id)
             JOIN rooms r USING(room_id)
-            JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
-            JOIN personal_assistant a ON a.project_id=r.project_id AND a.agent_id=t.agent_id
-            WHERE t.delivery_id IS NOT NULL AND t.branch_id=c.branch_id
+            JOIN personal_assistant a ON a.project_id=r.project_id
+            LEFT JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
+                AND t.agent_id=a.agent_id AND t.branch_id=c.branch_id
+            WHERE c.bound=1 AND (t.delivery_id IS NOT NULL OR s.request_id='fork:' || c.chat_id)
               AND ((? IS NULL AND r.archived=?) OR c.chat_id=?) GROUP BY c.chat_id
             HAVING ? IS NULL OR max(s.seq) < ? ORDER BY max(s.seq) DESC LIMIT 31""",
             (chat_id, archived, chat_id, before, before),
         ).fetchall()
         return PersonalChatListOutputDTO(
             name[0] if name else "小九",
-            tuple(Chat(*row[:6], bool(row[6])) for row in rows[:30]),
+            tuple(
+                Chat(*row[:6], bool(row[6]), row[8], row[9], bool(row[10]))
+                for row in rows[:30]
+            ),
             rows[29][7] if len(rows) > 30 else None,
         )
 
@@ -155,6 +160,7 @@ class PersonalStore:
                     raise SubjectError("IDEMPOTENCY_CONFLICT", "此会话已有首发请求")
                 if (
                     req.mode == "existing"
+                    and not (old["first_request"].startswith("fork:") and old["bound"] == 1)
                     and not self.db.execute(
                         """SELECT 1 FROM room_turns WHERE client_request_id=?
                         AND room_id=? AND branch_id=? AND delivery_id IS NOT NULL""",
@@ -218,6 +224,30 @@ class PersonalStore:
             "UPDATE personal_chats SET room_id=?,branch_id=?,bound=?,endpoint=? WHERE chat_id=?",
             (value.room_id, value.branch_id, value.bound, value.endpoint, value.chat_id),
         )
+
+    def save_forked_chat(self, value: Conversation, source_chat_id: str, turn_id: str) -> None:
+        """原子记录已绑定完成的分叉会话及其列表排序占位。"""
+        marker = "fork:" + value.chat_id
+        fingerprint = hashlib.sha256(
+            f"fork:{value.chat_id}:{source_chat_id}:{turn_id}".encode()
+        ).hexdigest()
+        with transaction(self.db):
+            self.db.execute(
+                """INSERT INTO personal_chats(chat_id,first_request,title,endpoint,room_id,branch_id,bound)
+                   VALUES (?,?,?,?,?,?,1)""",
+                (
+                    value.chat_id,
+                    marker,
+                    value.title,
+                    value.endpoint,
+                    value.room_id,
+                    value.branch_id,
+                ),
+            )
+            self.db.execute(
+                "INSERT INTO personal_sends(request_id,chat_id,fingerprint) VALUES(?,?,?)",
+                (marker, value.chat_id, fingerprint),
+            )
 
     def membership(self, chat: Conversation, assistant: Assistant) -> bool:
         """仅全新空室可以继续首次入房。任何冲突均不得自动修复。"""

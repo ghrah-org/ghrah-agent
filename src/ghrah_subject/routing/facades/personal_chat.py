@@ -69,3 +69,10 @@ class PersonalChatFacade:
     ) -> dto.PersonalChatSendOutputDTO:
         """发送私聊消息和本会话附件。"""
         return await self.service.send(ctx, request)
+
+    @implements(Action.PERSONAL_CHAT_FORK)
+    async def fork(
+        self, ctx: CallContext, request: dto.PersonalChatForkInputDTO
+    ) -> dto.PersonalChatForkOutputDTO:
+        """从指定轮次派生新私聊分支。"""
+        return await self.service.fork(ctx, request)
