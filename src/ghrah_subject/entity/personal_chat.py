@@ -28,6 +28,8 @@ class Chat:
     agent_id: str | None = None
     branch_id: str | None = None
     forked: bool = False
+    running: bool = False
+    updated_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +120,7 @@ class ChatWorkspace:
 class PersonalChatWorkspacesInputDTO:
     chat_id: str | None = None
     path: str | None = None
+    browse: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +128,9 @@ class PersonalChatWorkspacesOutputDTO:
     current: ChatWorkspace
     recent: tuple[str, ...]
     candidate: DirectoryGrant | None = None
+    browse_dir: str | None = None
+    browse_parent: str | None = None
+    browse_entries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

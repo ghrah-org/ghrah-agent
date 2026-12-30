@@ -24,7 +24,7 @@ import { RoomCard, roomCardStyles } from "./room/room-card.ts";
 import { actionIcon } from "./room/card/activity.ts";
 import { attachmentErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
-import { PersonalSkills } from "./personal-skills.ts";
+import { PersonalSkillsPage, skillsNavIcon } from "./personal-skills.ts";
 import { PersonalOptions } from "./personal-options.ts";
 import {
   EMPTY_QUEUE, armNextDelivery, clearQueuedRequests, enqueueItem, evaluateQueueAutoDispatch,
@@ -38,6 +38,7 @@ import {
 } from "./personal-desktop.ts";
 import type { ChatConnectionsScope } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
+import { scopedStorageKey, userScopeId } from "./user-scope.ts";
 
 function code(error: unknown) {
   return object(error) && typeof error.code === "string" ? error.code : "";
@@ -112,6 +113,79 @@ function spinnerIcon() {
   ]);
 }
 
+function runningHalfIcon() {
+  return h("svg", { class: "pc-spin", width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true" }, [
+    h("circle", { cx: 12, cy: 12, r: 8.5, stroke: "currentColor", "stroke-width": 2 }),
+    h("path", { d: "M12 3.5a8.5 8.5 0 0 0 0 17Z", fill: "currentColor" }),
+  ]);
+}
+
+function doneSmallIcon() {
+  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "m5.5 12.5 4.2 4.2L18.5 7.5" }),
+  ]);
+}
+
+function pinIcon(pinned: boolean) {
+  return h("svg", { width: 13, height: 13, viewBox: "0 0 24 24", fill: pinned ? "currentColor" : "none",
+    stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M12 17v5" }),
+    h("path", { d: "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" }),
+  ]);
+}
+
+function slidersIcon() {
+  return h("svg", { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+    "stroke-width": 1.8, "stroke-linecap": "round", "aria-hidden": "true" }, [
+    h("path", { d: "M4 6h16M4 12h16M4 18h16" }),
+    h("circle", { cx: 9, cy: 6, r: 2, fill: "var(--pc-sidebar)" }),
+    h("circle", { cx: 15, cy: 12, r: 2, fill: "var(--pc-sidebar)" }),
+    h("circle", { cx: 10, cy: 18, r: 2, fill: "var(--pc-sidebar)" }),
+  ]);
+}
+
+function chevronIcon(open: boolean) {
+  return h("svg", {
+    class: ["pc-chevron", open && "is-open"], width: 12, height: 12, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true",
+  }, [
+    h("path", { d: "m9 6 6 6-6 6" }),
+  ]);
+}
+
+const PINNED_STORAGE_KEY = "ghrah.personal.pinned.v1";
+
+function readPinnedIds(host: ObserverHost): string[] {
+  try {
+    const raw = localStorage.getItem(scopedStorageKey(PINNED_STORAGE_KEY, userScopeId(host)));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && !!id) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePinnedIds(host: ObserverHost, ids: readonly string[]) {
+  try {
+    localStorage.setItem(scopedStorageKey(PINNED_STORAGE_KEY, userScopeId(host)), JSON.stringify(ids));
+  } catch { /* 禁用存储时保留本次会话状态。 */ }
+}
+
+export function formatRelativeAge(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h`;
+  return `${Math.floor(diffHour / 24)}d`;
+}
+
 const errors: Record<string, string> = {
   ATTACHMENT_NOT_FOUND: "此对话的附件不可用，请移除后重新添加。",
   WORKSPACE_UNAVAILABLE: "工作目录无法使用，请重新选择。消息已保留。",
@@ -150,6 +224,12 @@ export const PersonalChat = defineComponent({
     const modelError = ref(false);
     const configuring = ref(false);
     const skillsEnabled = ref(false);
+    const activeView = ref<"chat" | "skills">("chat");
+    const pinnedIds = shallowRef<readonly string[]>(readPinnedIds(host));
+    const runningExpanded = ref(true);
+    const idleExpanded = ref(true);
+    const completedIds = shallowRef<ReadonlySet<string>>(new Set());
+    const relNow = ref(Date.now());
     const forkEnabled = ref(false);
     const forking = ref(false);
     const forkError = ref("");
@@ -180,6 +260,26 @@ export const PersonalChat = defineComponent({
     const copied = ref("");
     const copyFailed = ref("");
     let copyTimer: number | undefined;
+    let relTimer: number | undefined;
+
+    function togglePin(chatId: string) {
+      const next = pinnedIds.value.includes(chatId)
+        ? pinnedIds.value.filter(id => id !== chatId)
+        : [chatId, ...pinnedIds.value];
+      pinnedIds.value = next;
+      writePinnedIds(host, next);
+    }
+
+    function markCompleted(chatId: string, done: boolean) {
+      const next = new Set(completedIds.value);
+      if (done) next.add(chatId);
+      else next.delete(chatId);
+      completedIds.value = next;
+    }
+
+    function patchChatMeta(chatId: string, patch: Partial<Pick<Chat, "running" | "updated_at">>) {
+      list.value = list.value.map(c => c.chat_id === chatId ? { ...c, ...patch } : c);
+    }
 
     function queueOf(chatId: string | undefined): ChatQueue {
       return chatId ? (queues.value.get(chatId) ?? EMPTY_QUEUE) : EMPTY_QUEUE;
@@ -192,6 +292,10 @@ export const PersonalChat = defineComponent({
     }
     const currentQueue = computed(() => queueOf(current.value?.chat_id));
     const inFlight = computed(() => waiting.value || (!busy.value && !!outgoing.value));
+    function isChatRunning(c: Chat): boolean {
+      if (c.chat_id === current.value?.chat_id) return inFlight.value || history.stopping.value;
+      return !!c.running;
+    }
     const hasPendingApproval = computed(() => turns.value.some(t => !!personalApproval(t)));
     const hasPendingDesktopPlan = computed(() => desktop.hasPendingPlan(current.value, turns.value));
     function currentActiveDeliveryId(): string | null {
@@ -248,6 +352,18 @@ export const PersonalChat = defineComponent({
         outgoing.value = null;
       }
     });
+    watch(waiting, (nowWaiting, prevWaiting) => {
+      const chat = current.value;
+      if (!chat) return;
+      if (nowWaiting) {
+        markCompleted(chat.chat_id, false);
+        patchChatMeta(chat.chat_id, { running: true });
+      } else if (prevWaiting) {
+        const last = turns.value[turns.value.length - 1];
+        patchChatMeta(chat.chat_id, { running: false, updated_at: new Date().toISOString() });
+        if (last?.state === "completed") markCompleted(chat.chat_id, true);
+      }
+    });
     async function copyReply(id: string, value: string) {
       const chat = current.value?.chat_id;
       let ok = false;
@@ -258,7 +374,7 @@ export const PersonalChat = defineComponent({
       window.clearTimeout(copyTimer);
       copyTimer = window.setTimeout(() => { copied.value = copyFailed.value = ""; }, 2000);
     }
-    onUnmounted(() => window.clearTimeout(copyTimer));
+    onUnmounted(() => { window.clearTimeout(copyTimer); window.clearInterval(relTimer); });
     const attachments = usePersonalAttachments(host, current, busy, () => edit(text.value));
     const folders = usePersonalDirectories(host, current, waiting, () => {
       edit(text.value);
@@ -387,6 +503,7 @@ export const PersonalChat = defineComponent({
     };
 
     function select(chat: Chat | null, sending = false) {
+      activeView.value = "chat";
       const previousChatId = current.value?.chat_id;
       if (!sending && previousChatId && previousChatId !== chat?.chat_id) {
         const previousQueue = queueOf(previousChatId);
@@ -509,12 +626,13 @@ export const PersonalChat = defineComponent({
       try {
         const ack = await api.call("personal-chat-send", { ...request, confirm_start: false }, signal);
         if (signal.aborted) return;
-        const updated = accepted(ack, request, chat);
+        const updated: Chat = { ...accepted(ack, request, chat), running: true };
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
         if (deliveryId) {
           lastAcceptedDelivery.set(updated.chat_id, deliveryId);
           sessionDeliveries.add(deliveryId);
         }
+        markCompleted(updated.chat_id, false);
         list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
         current.value = updated;
         setQueue(updated.chat_id, armNextDelivery(queueOf(updated.chat_id), deliveryId));
@@ -600,12 +718,13 @@ export const PersonalChat = defineComponent({
       try {
         const ack = await api.call("personal-chat-send", { ...request, confirm_start: confirm }, signal);
         if (signal.aborted) return;
-        const updated = accepted(ack, request, chat);
+        const updated: Chat = { ...accepted(ack, request, chat), running: true };
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
         if (deliveryId) {
           lastAcceptedDelivery.set(updated.chat_id, deliveryId);
           sessionDeliveries.add(deliveryId);
         }
+        markCompleted(updated.chat_id, false);
         if (archived.value) showList(false);
         list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
         current.value = updated;
@@ -658,12 +777,13 @@ export const PersonalChat = defineComponent({
       try {
         const ack = await api.call("personal-chat-send", { ...request, confirm_start: confirm }, signal);
         if (signal.aborted) return;
-        const chat = accepted(ack, request, current.value);
+        const chat: Chat = { ...accepted(ack, request, current.value), running: true };
         const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
         if (deliveryId) {
           lastAcceptedDelivery.set(chat.chat_id, deliveryId);
           sessionDeliveries.add(deliveryId);
         }
+        markCompleted(chat.chat_id, false);
         const draft = attachments.draft.value;
         if (draft) {
           if (draft.project_id !== chat.project_id || draft.room_id !== chat.room_id) throw new TypeError();
@@ -803,7 +923,12 @@ export const PersonalChat = defineComponent({
       { flush: "post" },
     );
 
-    onMounted(() => { select(null); void loadList(); void refreshModels(); });
+    onMounted(() => {
+      select(null);
+      void loadList();
+      void refreshModels();
+      relTimer = window.setInterval(() => { relNow.value = Date.now(); }, 60_000);
+    });
     onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
 
     function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
@@ -835,36 +960,126 @@ export const PersonalChat = defineComponent({
         : (hasPendingApproval.value || hasPendingDesktopPlan.value) ? "等待审批确认，暂不自动发送"
         : editingQueueId.value ? "正在修改排队消息，暂不自动发送"
         : "当前回复完成后自动发送";
+      const pinnedSet = new Set(pinnedIds.value);
+      const pinnedItems = archived.value ? [] : list.value.filter(c => pinnedSet.has(c.chat_id));
+      const runningItems = archived.value ? [] : list.value.filter(c => !pinnedSet.has(c.chat_id) && isChatRunning(c));
+      const idleItems = archived.value ? list.value : list.value.filter(c => !pinnedSet.has(c.chat_id) && !isChatRunning(c));
+      const renderChatRow = (c: Chat, pinned: boolean) => {
+        const running = !archived.value && isChatRunning(c);
+        const done = !archived.value && !running && completedIds.value.has(c.chat_id);
+        const isCurrent = activeView.value === "chat" && chat?.chat_id === c.chat_id;
+        const age = formatRelativeAge(c.updated_at, relNow.value);
+        return h("div", { key: c.chat_id, class: ["pc-chat-row", isCurrent && "is-current"] }, [
+          h("button", {
+            type: "button",
+            class: "pc-chat-main",
+            title: c.title,
+            disabled: busy.value,
+            "aria-current": isCurrent ? "true" : undefined,
+            onClick: () => select(c),
+          }, [
+            running ? h("span", { class: "pc-chat-status pc-chat-running", title: "运行中", "aria-label": "运行中" }, runningHalfIcon())
+              : done ? h("span", { class: "pc-chat-status pc-chat-done", title: "已完成", "aria-label": "已完成" }, doneSmallIcon())
+              : null,
+            h("span", { class: "pc-chat-title" }, c.title),
+            age && h("span", { class: "pc-chat-age" }, age),
+          ]),
+          !archived.value && h("button", {
+            type: "button",
+            class: ["pc-chat-pin", pinned && "is-pinned"],
+            title: pinned ? "取消固定" : "固定对话",
+            "aria-label": pinned ? `取消固定 ${c.title}` : `固定 ${c.title}`,
+            onClick: (e: MouseEvent) => { e.stopPropagation(); togglePin(c.chat_id); },
+          }, pinIcon(pinned)),
+        ]);
+      };
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
         h("style", roomCardStyles + personalStyles),
         files.dialog(),
         folders.panel(files.shellUnavailable.value),
         h("aside", [
           h("div", { class: "pc-aside-actions" }, [
-            h("button", { type: "button", class: "pc-nav-item pc-new", disabled: busy.value || !chat, onClick: () => select(null) },
-              [newChatIcon(), h("span", "新对话")]),
-            skillsEnabled.value && h(PersonalSkills, { host, disabled: busy.value || configuring.value }),
-          ]),
-          h("div", { class: "pc-aside-section" }, [
-            h("span", archived.value ? "已归档" : "最近"),
             h("button", {
-              type: "button", class: "pc-archive-toggle", disabled: busy.value,
-              onClick: () => showList(!archived.value),
-            }, archived.value ? "返回最近" : "已归档"),
+              type: "button", class: "pc-nav-item pc-new",
+              disabled: busy.value || (!chat && activeView.value === "chat"),
+              onClick: () => select(null),
+            }, [newChatIcon(), h("span", "新对话")]),
+            skillsEnabled.value && h("button", {
+              type: "button", class: "pc-nav-item pc-skills-nav",
+              "aria-current": activeView.value === "skills" ? "page" : undefined,
+              disabled: busy.value || configuring.value,
+              onClick: () => { activeView.value = "skills"; },
+            }, [skillsNavIcon(), h("span", "技能")]),
           ]),
-          h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "最近对话" }, [
-            ...list.value.map(c => h("button", { key: c.chat_id, title: c.title, disabled: busy.value,
-              "aria-current": chat?.chat_id === c.chat_id, onClick: () => select(c) }, c.title)),
-            !list.value.length && !listing.value && !listError.value && h("small", archived.value ? "暂无归档对话" : "发出消息后，对话会保存在这里"),
-            (before.value || listError.value) && h("button", { disabled: listing.value, onClick: loadList },
-              listError.value ? "重试读取对话" : "加载更多"),
+          h("nav", { ref: nav, "aria-label": archived.value ? "已归档" : "对话列表" }, archived.value ? [
+            h("div", { class: "pc-sidebar-group" }, [
+              h("div", { class: "pc-group-head" }, [
+                h("span", { class: "pc-group-label" }, "已归档"),
+                h("button", {
+                  type: "button", class: "pc-archive-toggle", disabled: busy.value,
+                  onClick: () => showList(false),
+                }, "返回对话"),
+              ]),
+              ...idleItems.map(c => renderChatRow(c, false)),
+              !list.value.length && !listing.value && !listError.value && h("small", { class: "pc-group-empty" }, "暂无归档对话"),
+              (before.value || listError.value) && h("button", { type: "button", class: "pc-load-more", disabled: listing.value, onClick: loadList },
+                listError.value ? "重试读取对话" : "加载更多"),
+            ]),
+          ] : [
+            h("div", { class: "pc-sidebar-group" }, [
+              h("div", { class: "pc-group-head" }, [
+                h("span", { class: "pc-group-label" }, "已固定"),
+                h("button", {
+                  type: "button", class: "pc-group-filter", disabled: busy.value,
+                  title: "查看已归档对话", "aria-label": "查看已归档对话",
+                  onClick: () => showList(true),
+                }, slidersIcon()),
+              ]),
+              ...(pinnedItems.length
+                ? pinnedItems.map(c => renderChatRow(c, true))
+                : [h("small", { class: "pc-group-empty" }, "悬停对话点图钉可固定")]),
+            ]),
+            h("div", { class: "pc-sidebar-group" }, [
+              h("div", { class: "pc-group-head" }, [
+                h("button", {
+                  type: "button", class: "pc-group-toggle",
+                  "aria-expanded": runningExpanded.value && runningItems.length > 0,
+                  onClick: () => { runningExpanded.value = !runningExpanded.value; },
+                }, [
+                  h("span", "运行中"),
+                  runningItems.length > 0 && h("span", { class: "pc-group-count is-running" }, String(runningItems.length)),
+                  chevronIcon(runningExpanded.value && runningItems.length > 0),
+                ]),
+              ]),
+              ...(runningExpanded.value ? runningItems.map(c => renderChatRow(c, false)) : []),
+            ]),
+            h("div", { class: "pc-sidebar-group" }, [
+              h("div", { class: "pc-group-head" }, [
+                h("button", {
+                  type: "button", class: "pc-group-toggle",
+                  "aria-expanded": idleExpanded.value,
+                  onClick: () => { idleExpanded.value = !idleExpanded.value; },
+                }, [
+                  h("span", "空闲"),
+                  chevronIcon(idleExpanded.value),
+                ]),
+              ]),
+              ...(idleExpanded.value ? [
+                ...idleItems.map(c => renderChatRow(c, false)),
+                !list.value.length && !listing.value && !listError.value && h("small", { class: "pc-group-empty" }, "发出消息后，对话会保存在这里"),
+                (before.value || listError.value) && h("button", { type: "button", class: "pc-load-more", disabled: listing.value, onClick: loadList },
+                  listError.value ? "重试读取对话" : "加载更多"),
+              ] : []),
+            ]),
           ]),
           h("div", { class: "pc-aside-foot" }, [
             h("button", { type: "button", class: "pc-nav-item", disabled: busy.value, onClick: () => emit("workbench") },
               [workbenchIcon(), h("span", "项目工作台")]),
           ]),
         ]),
-        h("div", { class: "pc-main" }, [
+        h("div", { class: ["pc-main", activeView.value === "skills" && "is-skills"] }, activeView.value === "skills" ? [
+          h(PersonalSkillsPage, { host, disabled: busy.value || configuring.value }),
+        ] : [
           h("header", [
             face(),
             chat ? h("span", { class: "pc-header-title", title: chat.title }, chat.title)

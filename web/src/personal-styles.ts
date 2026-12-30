@@ -33,12 +33,12 @@ export const personalStyles = `
 .subject-direct button:disabled { cursor: default }
 .subject-direct small { color: var(--pc-muted); font-size: 12.5px }
 
-/* 侧边栏（对标 Codex 扁平无框导航） */
+/* 侧边栏（已固定 / 运行中 / 空闲 三段分组） */
 .subject-direct aside {
   background: var(--pc-sidebar); border-inline-end: 1px solid var(--pc-line);
   display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 12px 8px 10px;
 }
-.subject-direct .pc-aside-actions { display: flex; flex-direction: column; gap: 2px }
+.subject-direct .pc-aside-actions { display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px }
 .subject-direct .pc-nav-item {
   width: 100%; height: 34px; padding: 0 10px; border-radius: 8px;
   display: flex; align-items: center; gap: 9px; text-align: start;
@@ -47,23 +47,83 @@ export const personalStyles = `
 .subject-direct .pc-nav-item svg { flex: none; color: var(--pc-muted) }
 .subject-direct .pc-nav-item:enabled:hover { background: var(--pc-hover) }
 .subject-direct .pc-nav-item:enabled:hover svg { color: var(--pc-ink) }
-.subject-direct .pc-nav-item:disabled { opacity: .68 }
-.subject-direct .pc-aside-section {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 10px 4px; font-size: 12px; color: var(--pc-subtle); font-weight: 500;
+.subject-direct .pc-nav-item[aria-current=page] {
+  background: var(--pc-active); font-weight: 550;
+  box-shadow: inset 0 0 0 1px var(--pc-line-strong);
 }
+.subject-direct .pc-nav-item[aria-current=page] svg { color: var(--pc-ink) }
+.subject-direct .pc-nav-item:disabled { opacity: .68 }
 .subject-direct .pc-archive-toggle {
   padding: 2px 6px; font-size: 12px; color: var(--pc-muted); border-radius: 6px;
 }
 .subject-direct .pc-archive-toggle:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
-.subject-direct aside small { display: block; padding: 8px 10px; color: var(--pc-subtle) }
-.subject-direct nav { overflow: auto; flex: 1; padding-top: 2px }
-.subject-direct nav button {
-  width: 100%; height: 34px; padding: 0 10px; display: block; text-align: start;
-  margin-bottom: 1px; border-radius: 8px; font-size: 13.5px; color: var(--pc-ink);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.subject-direct nav { overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; padding-top: 4px }
+.subject-direct .pc-sidebar-group { display: flex; flex-direction: column; gap: 1px }
+.subject-direct .pc-group-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 2px 6px 3px 10px; min-height: 24px;
 }
-.subject-direct [aria-current=true] { background: var(--pc-active); font-weight: 500 }
+.subject-direct .pc-group-label { font-size: 12px; color: var(--pc-subtle); font-weight: 500 }
+.subject-direct .pc-group-toggle {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; margin-left: -6px;
+  border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--pc-subtle);
+}
+.subject-direct .pc-group-toggle:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-group-count {
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 99px;
+  background: var(--pc-faint); color: var(--pc-muted); font-size: 11px; font-weight: 550;
+  display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums;
+}
+.subject-direct .pc-group-count.is-running {
+  background: var(--pc-ink); color: var(--pc-on-accent);
+}
+.subject-direct .pc-chevron { transition: transform .14s ease; opacity: .75 }
+.subject-direct .pc-chevron.is-open { transform: rotate(90deg) }
+.subject-direct .pc-group-filter {
+  width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--pc-subtle);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-group-filter:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-group-empty { display: block; padding: 4px 10px 6px; font-size: 12px; color: var(--pc-subtle) }
+.subject-direct .pc-chat-row {
+  display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px 0 10px;
+  border-radius: 8px; transition: background-color .12s ease;
+}
+.subject-direct .pc-chat-row:hover { background: var(--pc-hover) }
+.subject-direct .pc-chat-row.is-current { background: var(--pc-active) }
+.subject-direct .pc-chat-main {
+  flex: 1; min-width: 0; height: 100%; padding: 0; border-radius: 0;
+  display: flex; align-items: center; gap: 7px; text-align: start; font-size: 13.5px; color: var(--pc-ink);
+}
+.subject-direct .pc-chat-main:enabled:hover { background: transparent }
+.subject-direct .pc-chat-row.is-current .pc-chat-title { font-weight: 500 }
+.subject-direct .pc-chat-status { flex: none; display: inline-flex; align-items: center; justify-content: center }
+.subject-direct .pc-chat-running { color: var(--pc-ink) }
+.subject-direct .pc-chat-done { color: var(--pc-muted) }
+.subject-direct .pc-chat-title {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-chat-age {
+  flex: none; padding-inline-end: 6px; font-size: 12px; color: var(--pc-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.subject-direct .pc-chat-pin {
+  flex: none; width: 0; height: 24px; padding: 0; border-radius: 6px; overflow: hidden;
+  opacity: 0; pointer-events: none; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: opacity .12s ease, color .12s ease;
+}
+.subject-direct .pc-chat-row:is(:hover, :focus-within) .pc-chat-age { display: none }
+.subject-direct .pc-chat-row:is(:hover, :focus-within) .pc-chat-pin {
+  width: 24px; opacity: 1; pointer-events: auto;
+}
+.subject-direct .pc-chat-pin.is-pinned { color: var(--pc-ink) }
+.subject-direct .pc-chat-pin:enabled:hover { color: var(--pc-ink); background: var(--pc-active) }
+.subject-direct .pc-load-more {
+  width: 100%; height: 30px; padding: 0 10px; text-align: start;
+  font-size: 12.5px; color: var(--pc-muted); border-radius: 8px;
+}
+.subject-direct .pc-load-more:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
 .subject-direct .pc-aside-foot {
   margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--pc-line);
 }
@@ -73,6 +133,7 @@ export const personalStyles = `
   min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto;
   grid-template-columns: minmax(0,1fr); background: var(--pc-bg);
 }
+.subject-direct .pc-main.is-skills { grid-template-rows: minmax(0,1fr) }
 .subject-direct header {
   display: flex; align-items: center; gap: 9px; height: 48px; padding: 0 20px;
   border-bottom: 1px solid var(--pc-line);
@@ -162,21 +223,126 @@ export const personalStyles = `
   background: var(--pc-bg); border: 1px solid var(--pc-line-strong); color: var(--pc-ink);
 }
 
-/* 技能面板（归属侧边栏导航项） */
-.subject-direct .pc-skills { width: 100% }
-.subject-direct .pc-skills dialog { width: min(492px,94%); max-height: 86dvh; overflow: auto; overflow-wrap: anywhere }
-.subject-direct .pc-skills .pc-skill-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px }
-.subject-direct .pc-skills .pc-skill-heading button { padding: 0 8px; font-size: 20px; color: var(--pc-muted) }
-.subject-direct .pc-skills p { color: var(--pc-muted); margin: 6px 0 14px; white-space: normal; font-size: 13px }
-.subject-direct .pc-skills ul { padding: 0; list-style: none; margin: 0 }
-.subject-direct .pc-skills li { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--pc-line) }
-.subject-direct .pc-skills .pc-skill-actions { display: flex; gap: 8px; justify-content: end; align-items: center; flex-wrap: wrap }
-.subject-direct .pc-skills small { flex: none; max-width: 100%; white-space: normal }
-.subject-direct .pc-skills .pc-skill-enable { background: var(--pc-accent); color: var(--pc-on-accent) }
-.subject-direct .pc-skills .pc-skill-enable:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .88 }
-.subject-direct .pc-skills .pc-skill-disable { background: var(--pc-faint) }
-.subject-direct .pc-skills .pc-skill-on { color: var(--pc-ink); font-weight: 550 }
-.subject-direct .pc-skill-status:not(:empty), .subject-direct .pc-skills [role=alert] { margin-top: 10px }
+/* 技能全页目录（右侧主区双列卡片，对标 Codex 目录） */
+.subject-direct .pc-skills-page {
+  height: 100%; overflow-y: auto; background: var(--pc-bg);
+}
+.subject-direct .pc-skills-inner {
+  width: min(920px, 92%); margin: 0 auto; padding: 22px 0 36px;
+}
+.subject-direct .pc-skills-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; margin-bottom: 16px;
+}
+.subject-direct .pc-skills-topbar h1 {
+  margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -.02em; color: var(--pc-ink);
+}
+.subject-direct .pc-skills-controls { display: flex; align-items: center; gap: 8px }
+.subject-direct .pc-skills-search {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px;
+  width: min(250px, 44vw); padding: 0 13px; border-radius: 99px;
+  border: 1px solid var(--pc-line-strong); background: var(--pc-bg); color: var(--pc-muted);
+  transition: border-color .14s ease;
+}
+.subject-direct .pc-skills-search:focus-within { border-color: var(--pc-ink); color: var(--pc-ink) }
+.subject-direct .pc-skills-search input {
+  width: 100%; min-width: 0; border: none; outline: none; background: transparent;
+  font: inherit; font-size: 13.5px; color: var(--pc-ink);
+}
+.subject-direct .pc-skills-search input::placeholder { color: var(--pc-subtle) }
+.subject-direct .pc-skills-refresh {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-skills-refresh:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-skills-tabs-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 14px;
+  flex-wrap: wrap; margin-bottom: 18px;
+}
+.subject-direct .pc-skills-tabs { display: inline-flex; align-items: center; gap: 4px }
+.subject-direct .pc-skills-tab {
+  height: 32px; padding: 0 14px; border-radius: 99px; font-size: 13.5px;
+  color: var(--pc-muted); font-weight: 500;
+}
+.subject-direct .pc-skills-tab:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-skills-tab.is-active {
+  background: var(--pc-faint); color: var(--pc-ink); font-weight: 600;
+}
+.subject-direct .pc-skills-tab.is-active:enabled:hover { background: var(--pc-faint) }
+.subject-direct .pc-skills-summary { font-size: 12px; color: var(--pc-subtle) }
+.subject-direct .pc-skill-status {
+  margin-bottom: 14px; padding: 8px 12px; border-radius: 9px;
+  background: var(--pc-sidebar); border: 1px solid var(--pc-line);
+  font-size: 13px; color: var(--pc-muted);
+}
+.subject-direct .pc-skill-error {
+  margin-bottom: 16px; padding: 10px 14px; border-radius: 10px;
+  background: light-dark(#fef2f2, rgba(220,38,38,.12));
+  border: 1px solid light-dark(#fecaca, rgba(220,38,38,.3));
+  color: light-dark(#b91c1c, #fca5a5); font-size: 13px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.subject-direct .pc-skill-error button { padding: 3px 10px; border-radius: 6px; text-decoration: underline }
+.subject-direct .pc-skills-empty {
+  padding: 40px 16px; text-align: center; color: var(--pc-subtle); font-size: 13.5px;
+}
+.subject-direct .pc-skills-group { margin-bottom: 26px }
+.subject-direct .pc-skills-group h2 {
+  margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--pc-ink);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.subject-direct .pc-skills-group h2 span { color: var(--pc-subtle); font-weight: 400 }
+.subject-direct .pc-skills-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 22px;
+}
+.subject-direct .pc-skill-card {
+  display: flex; align-items: center; gap: 13px; padding: 11px 12px;
+  border-radius: 14px; transition: background-color .14s ease; min-width: 0;
+}
+.subject-direct .pc-skill-card:hover { background: var(--pc-faint) }
+.subject-direct .pc-skill-tile {
+  width: 42px; height: 42px; border-radius: 11px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--pc-line);
+}
+.subject-direct .pc-skill-tile.is-tone-0 { background: light-dark(#eff6ff, rgba(59,130,246,.16)); color: light-dark(#2563eb, #93c5fd) }
+.subject-direct .pc-skill-tile.is-tone-1 { background: light-dark(#ecfdf5, rgba(16,185,129,.16)); color: light-dark(#059669, #6ee7b7) }
+.subject-direct .pc-skill-tile.is-tone-2 { background: light-dark(#fffbeb, rgba(245,158,11,.16)); color: light-dark(#d97706, #fcd34d) }
+.subject-direct .pc-skill-tile.is-tone-3 { background: light-dark(#f5f3ff, rgba(139,92,246,.16)); color: light-dark(#7c3aed, #c4b5fd) }
+.subject-direct .pc-skill-tile.is-tone-4 { background: light-dark(#fff1f2, rgba(244,63,94,.16)); color: light-dark(#e11d48, #fda4af) }
+.subject-direct .pc-skill-tile.is-tone-5 { background: light-dark(#ecfeff, rgba(6,182,212,.16)); color: light-dark(#0891b2, #67e8f9) }
+.subject-direct .pc-skill-card-body { flex: 1; min-width: 0; display: grid; gap: 2px }
+.subject-direct .pc-skill-card-head { display: flex; align-items: center; gap: 6px; min-width: 0 }
+.subject-direct .pc-skill-card-head strong {
+  font-size: 14px; font-weight: 550; color: var(--pc-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-skill-count, .subject-direct .pc-skill-badge {
+  flex: none; padding: 1px 6px; border-radius: 99px; font-size: 11px;
+  background: var(--pc-faint); color: var(--pc-muted);
+}
+.subject-direct .pc-skill-card-body p {
+  margin: 0; font-size: 12.5px; color: var(--pc-muted); line-height: 1.45;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-skill-card-body small { font-size: 11.5px; color: var(--pc-subtle) }
+.subject-direct .pc-skill-menu-wrap { position: relative; flex: none }
+.subject-direct .pc-skill-icon-action {
+  width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--pc-muted);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-skill-icon-action:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-skill-popover {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 25;
+  min-width: 132px; padding: 5px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line-strong); border-radius: 11px;
+  box-shadow: 0 10px 28px rgba(0,0,0,.13); display: flex; flex-direction: column; gap: 2px;
+}
+.subject-direct .pc-skill-popover button {
+  width: 100%; height: 32px; padding: 0 10px; border-radius: 7px; text-align: start;
+  font-size: 13px; color: var(--pc-ink); white-space: nowrap;
+}
+.subject-direct .pc-skill-popover button.is-danger { color: light-dark(#b91c1c, #fca5a5) }
 
 /* 弹窗通用 */
 .subject-direct dialog.pc-preview { width: min(720px,92%); overflow-wrap: anywhere }
@@ -422,28 +588,126 @@ export const personalStyles = `
   color: var(--pc-muted); font-size: 12.5px; line-height: 1.5;
 }
 
-/* 工作区弹窗 */
-.subject-direct dialog.pc-directories { width: min(468px,94%); overflow-wrap: anywhere }
-.subject-direct .pc-directory-title, .subject-direct .pc-current-path, .subject-direct .pc-grant {
-  display: flex; align-items: center; gap: 10px;
+/* 选择项目弹窗（对标 Codex 项目名称 + 源文件夹可视浏览） */
+.subject-direct dialog.pc-directories {
+  width: min(500px, 94%); max-height: min(86dvh, 640px); overflow-y: auto;
+  padding: 22px 24px 20px; border-radius: 18px; overflow-wrap: anywhere;
 }
-.subject-direct .pc-directory-title { justify-content: space-between }
-.subject-direct .pc-directory-title button { font-size: 1.3em; line-height: 1; color: var(--pc-muted) }
-.subject-direct .pc-current-path {
-  margin-block: 12px; padding: 10px 12px; border-radius: 10px;
-  background: var(--pc-sidebar); border: 1px solid var(--pc-line);
+.subject-direct .pc-directory-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px;
 }
-.subject-direct .pc-current-path bdi, .subject-direct .pc-recent-dirs bdi { white-space: pre-wrap }
-.subject-direct .pc-current-path svg { flex: none }
-.subject-direct .pc-pick-directory { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; margin-bottom: 12px }
-.subject-direct .pc-directories form { grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: end }
-.subject-direct .pc-directories input[type=text] { margin-top: 6px }
+.subject-direct .pc-directory-title strong { font-size: 17px; font-weight: 600 }
+.subject-direct .pc-directory-title button {
+  width: 28px; height: 28px; padding: 0; border-radius: 8px; font-size: 19px; line-height: 1;
+  color: var(--pc-muted); display: inline-flex; align-items: center; justify-content: center;
+}
+.subject-direct .pc-project-field { display: grid; gap: 7px; margin-top: 14px }
+.subject-direct .pc-field-label { font-size: 13px; font-weight: 550; color: var(--pc-ink) }
+.subject-direct .pc-project-name-box {
+  display: flex; align-items: center; height: 42px; border-radius: 11px;
+  border: 1.5px solid var(--pc-line-strong); background: var(--pc-bg); overflow: hidden;
+}
+.subject-direct .pc-project-name-box:not(.is-placeholder) {
+  border-color: var(--pc-link);
+}
+.subject-direct .pc-project-name-icon {
+  width: 42px; height: 100%; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-inline-end: 1px solid var(--pc-line); color: var(--pc-ink);
+}
+.subject-direct .pc-project-name-val {
+  flex: 1; min-width: 0; padding: 0 12px; font-size: 14px; color: var(--pc-ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-project-name-box.is-placeholder .pc-project-name-val { color: var(--pc-subtle) }
+.subject-direct .pc-source-box {
+  border: 1px solid var(--pc-line-strong); border-radius: 14px; padding: 14px;
+  background: var(--pc-bg);
+}
+.subject-direct .pc-source-box.is-empty {
+  padding: 26px 18px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12px; text-align: center;
+}
+.subject-direct .pc-source-hint { margin: 0; font-size: 14px; color: var(--pc-muted); font-weight: 500 }
+.subject-direct .pc-source-add-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px;
+  border-radius: 99px; background: var(--pc-faint); color: var(--pc-ink);
+  font-size: 13.5px; font-weight: 550;
+}
+.subject-direct .pc-source-add-btn:enabled:hover { background: var(--pc-active) }
+.subject-direct .pc-source-current { color: var(--pc-subtle); font-size: 12px; max-width: 100%; overflow-wrap: anywhere }
+.subject-direct .pc-source-box.is-picked { display: grid; gap: 10px }
+.subject-direct .pc-source-picked-row {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px;
+  border-radius: 10px; background: var(--pc-sidebar); border: 1px solid var(--pc-line);
+}
+.subject-direct .pc-source-picked-row svg { flex: none; color: var(--pc-muted) }
+.subject-direct .pc-source-path {
+  flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere;
+}
+.subject-direct .pc-source-change {
+  flex: none; padding: 3px 9px; border-radius: 7px; font-size: 12.5px; color: var(--pc-muted);
+}
+.subject-direct .pc-source-change:enabled:hover { color: var(--pc-ink); background: var(--pc-hover) }
+.subject-direct .pc-grant { display: flex; align-items: center; gap: 9px; padding-block: 2px; font-size: 13.5px }
 .subject-direct .pc-grant input { width: 16px; height: 16px; margin: 0; accent-color: var(--pc-ink) }
-.subject-direct .pc-grant { padding-block: 4px }
-.subject-direct .pc-recent-dirs { display: grid; gap: 4px; margin-top: 12px; overflow-y: auto; max-height: 32vh }
-.subject-direct .pc-recent-dirs button { text-align: start; overflow-wrap: anywhere; padding: 7px 10px; border-radius: 8px }
-.subject-direct .pc-recent-dirs small { display: block; margin-block-start: 2px }
-.subject-direct .pc-revoke { margin-top: 10px; color: var(--pc-muted) }
+.subject-direct .pc-source-box.is-browsing { padding: 10px; display: grid; gap: 8px }
+.subject-direct .pc-browser-bar {
+  display: flex; align-items: center; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--pc-line);
+}
+.subject-direct .pc-browser-up {
+  flex: none; height: 28px; padding: 0 9px; border-radius: 7px; font-size: 12.5px;
+  color: var(--pc-muted); background: var(--pc-faint);
+}
+.subject-direct .pc-browser-up:enabled:hover { color: var(--pc-ink); background: var(--pc-active) }
+.subject-direct .pc-browser-cwd {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--pc-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+}
+.subject-direct .pc-browser-select {
+  flex: none; height: 28px; padding: 0 11px; border-radius: 99px; font-size: 12.5px; font-weight: 550;
+  background: var(--pc-accent); color: var(--pc-on-accent);
+}
+.subject-direct .pc-browser-select:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .86 }
+.subject-direct .pc-browser-list {
+  display: grid; gap: 2px; max-height: 210px; overflow-y: auto; padding-right: 2px;
+}
+.subject-direct .pc-browser-entry {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 9px;
+  border-radius: 8px; text-align: start; font-size: 13.5px; color: var(--pc-ink);
+}
+.subject-direct .pc-browser-entry svg { flex: none; color: var(--pc-muted) }
+.subject-direct .pc-browser-entry span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.subject-direct .pc-browser-empty { display: block; padding: 14px 8px; text-align: center; color: var(--pc-subtle) }
+.subject-direct .pc-recent-dirs { display: grid; gap: 3px; margin-top: 14px; overflow-y: auto; max-height: 150px }
+.subject-direct .pc-recent-dirs > small { padding: 0 4px 2px; font-size: 12px; color: var(--pc-subtle) }
+.subject-direct .pc-recent-dirs button {
+  display: flex; align-items: center; gap: 9px; text-align: start; padding: 7px 9px; border-radius: 9px;
+}
+.subject-direct .pc-recent-dirs button svg { flex: none; color: var(--pc-muted) }
+.subject-direct .pc-recent-dir-text { min-width: 0; display: grid; gap: 1px }
+.subject-direct .pc-recent-dir-text strong { font-size: 13px; font-weight: 550; color: var(--pc-ink) }
+.subject-direct .pc-recent-dir-text bdi {
+  font-size: 11.5px; color: var(--pc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.subject-direct .pc-manual-path { margin-top: 12px; border-top: 1px solid var(--pc-line); padding-top: 10px }
+.subject-direct .pc-manual-path summary {
+  cursor: pointer; font-size: 12.5px; color: var(--pc-muted); list-style: none; display: inline-flex; align-items: center; gap: 4px;
+}
+.subject-direct .pc-manual-path summary:hover { color: var(--pc-ink) }
+.subject-direct .pc-manual-path form {
+  margin-top: 10px; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: end;
+}
+.subject-direct .pc-manual-path input[type=text] { margin-top: 6px }
+.subject-direct .pc-dir-error { margin: 10px 0 0; font-size: 12.5px; color: var(--color-danger, #dc2626) }
+.subject-direct .pc-project-footer {
+  margin-top: 18px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+}
+.subject-direct .pc-project-footer .pc-revoke { margin-inline-end: auto; margin-top: 0; font-size: 13px; color: var(--pc-muted) }
+.subject-direct .pc-project-confirm {
+  height: 36px; padding: 0 20px; border-radius: 99px; font-size: 13.5px; font-weight: 550;
+  background: var(--pc-accent); color: var(--pc-on-accent);
+}
+.subject-direct .pc-project-confirm:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .86 }
 
 /* 附件预览条 */
 .subject-direct .pc-uploads { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px }
@@ -592,29 +856,25 @@ export const personalStyles = `
 .subject-direct .pc-bottom > [role] button { text-decoration: underline }
 
 /* 响应式适配 */
-@container (min-width: 520px) {
-  .subject-direct .pc-skills li { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 18px; align-items: center }
-  .subject-direct .pc-skills li .pc-skill-heading { justify-content: start; flex-wrap: wrap; gap: 6px 12px }
-  .subject-direct .pc-skills li p { margin-bottom: 0 }
-  .subject-direct .pc-skills .pc-skill-actions { flex-direction: column; max-width: 94px }
+@container (max-width: 600px) {
+  .subject-direct .pc-skills-grid { grid-template-columns: minmax(0, 1fr) }
 }
 @container (max-width: 650px) {
   .subject-direct aside, .subject-direct .pc-main { grid-column: 1/-1 }
   .subject-direct aside { grid-row: 1; flex-direction: row; padding: 6px 8px; gap: 4px; align-items: center; align-self: start; height: 48px }
   .subject-direct .pc-main { grid-row: 1; margin-top: 48px }
   .subject-direct .pc-aside-actions, .subject-direct .pc-aside-foot { flex-direction: row; margin: 0; padding: 0; border: none }
-  .subject-direct .pc-aside-section, .subject-direct aside small { display: none }
+  .subject-direct .pc-group-head, .subject-direct .pc-group-empty, .subject-direct .pc-chat-age, .subject-direct .pc-chat-pin { display: none }
   .subject-direct .pc-nav-item { width: auto; padding: 0 8px }
-  .subject-direct .pc-skills { width: auto }
-  .subject-direct nav { display: flex; min-width: 0; padding: 0 }
-  .subject-direct nav button { max-width: 140px; flex: none; margin: 0 }
+  .subject-direct nav { display: flex; flex-direction: row; min-width: 0; padding: 0; gap: 4px }
+  .subject-direct .pc-sidebar-group { flex-direction: row; gap: 2px }
+  .subject-direct .pc-chat-row { max-width: 148px; flex: none; padding: 0 8px }
   .subject-direct header { padding: 0 14px }
-  .subject-direct .pc-directories { padding: 15px }
+  .subject-direct .pc-directories { padding: 16px }
 }
 @container (max-width: 450px) {
   .subject-direct header { gap: 6px }
   .subject-direct header > .pc-place { max-width: 24% }
-  .subject-direct .pc-skills dialog { padding: 16px }
   .subject-direct .pc-compose { padding: 10px }
   .subject-direct .pc-compose footer { gap: 6px }
   .subject-direct .pc-directory { padding-inline: 6px }

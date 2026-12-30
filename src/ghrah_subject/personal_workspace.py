@@ -33,6 +33,7 @@ from .entity.room_attachments import Attachment
 from .fs_tools import WorkspaceFileScope, read
 from .personal_abilities import FILES, add_members
 from .personal_directories import (
+    browse_directory,
     choose,
     describe,
     inspect_directory,
@@ -266,10 +267,19 @@ class PersonalWorkspace:
         return None
 
     def workspaces(
-        self, project: str | None, branch: str | None, path: str | None
+        self,
+        project: str | None,
+        branch: str | None,
+        path: str | None,
+        browse: str | None = None,
     ) -> PersonalChatWorkspacesOutputDTO:
         """草稿只验证路径，不创建项目、目录或挂载。"""
         current = ChatWorkspace(0, "助手文件", None, "default", True)
+        browse_dir: str | None = None
+        browse_parent: str | None = None
+        browse_entries: tuple[str, ...] = ()
+        if browse is not None:
+            browse_dir, browse_parent, browse_entries = browse_directory(self.spaces, browse)
         if project:
             with self.spaces.open(project) as db:
                 upgrade(db)
@@ -284,9 +294,13 @@ class PersonalWorkspace:
                     candidate = (
                         inspect_directory(self.spaces, path, db) if path is not None else None
                     )
-                    return PersonalChatWorkspacesOutputDTO(current, tuple(recent), candidate)
+                    return PersonalChatWorkspacesOutputDTO(
+                        current, tuple(recent), candidate, browse_dir, browse_parent, browse_entries
+                    )
         candidate = inspect_directory(self.spaces, path) if path is not None else None
-        return PersonalChatWorkspacesOutputDTO(current, (), candidate)
+        return PersonalChatWorkspacesOutputDTO(
+            current, (), candidate, browse_dir, browse_parent, browse_entries
+        )
 
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace:
         """核对同一分支的原修订，再更新对话范围。"""

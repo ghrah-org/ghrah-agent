@@ -170,6 +170,7 @@ PERSONAL_STEPS = _CHAT_STEPS.union(
         "project_agent_chain_turn",
         "project_agent_chain_history",
         "project_agent_chain_fork",
+        "project_agent_branch_directory",
     }
 )
 AGENT_REQUIRED = (

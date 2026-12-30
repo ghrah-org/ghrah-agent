@@ -61,7 +61,11 @@ class Documents(Protocol):
         self, project: str, room: str, delivery: str, item: Attachment
     ) -> str | None: ...
     def workspaces(
-        self, project: str | None, branch: str | None, path: str | None
+        self,
+        project: str | None,
+        branch: str | None,
+        path: str | None,
+        browse: str | None = None,
     ) -> PersonalChatWorkspacesOutputDTO: ...
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     def inherit_branch(self, project: str, source_branch: str, target_branch: str) -> None: ...
@@ -120,6 +124,82 @@ class PersonalChat:
             attachments_enabled=self.attachments_enabled,
             skills_enabled=self.skills_enabled,
             fork_enabled=self.fork_enabled,
+        )
+
+    async def recent_live(
+        self, ctx: CallContext, before: int | None, archived: bool, chat_id: str | None
+    ) -> PersonalChatListOutputDTO:
+        """读取个人会话列表，并尽力补齐各分支实时运行态与最近活跃时间。"""
+        page = self.recent(before, archived, chat_id)
+        if not page.items:
+            return page
+        project = self.store.personal_project()
+        if not project:
+            return page
+        assistant = self.store.assistant()
+        if not (assistant.project_id and assistant.agent_id):
+            return page
+        running_branches: set[str] = set()
+        activity_by_branch: dict[str, str] = {}
+        try:
+            state = await self.call(
+                ctx,
+                "project_agent_get",
+                {"project_id": assistant.project_id, "agent_id": assistant.agent_id},
+            )
+            runtime = state.get("runtime") if isinstance(state, dict) else None
+            if isinstance(runtime, dict):
+                exec_branch = runtime.get("executing_branch_id")
+                if isinstance(exec_branch, str) and exec_branch:
+                    running_branches.add(exec_branch)
+                for key in ("active_turns", "suspended_turns"):
+                    rows = runtime.get(key)
+                    if isinstance(rows, list):
+                        for item in rows:
+                            if isinstance(item, dict) and isinstance(item.get("branch_id"), str):
+                                running_branches.add(item["branch_id"])
+        except Exception:
+            pass
+        try:
+            cursor: str | None = None
+            wanted = {item.branch_id for item in page.items if item.branch_id}
+            for _ in range(4):
+                directory = await self.call(
+                    ctx,
+                    "project_agent_branch_directory",
+                    {
+                        "project_id": assistant.project_id,
+                        "agent_id": assistant.agent_id,
+                        "order": "activity",
+                        **({"cursor": cursor} if cursor else {}),
+                    },
+                )
+                rows = directory.get("items") if isinstance(directory, dict) else None
+                if isinstance(rows, list):
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        bid = row.get("branch_id")
+                        ts = row.get("activity_at") or row.get("received_at")
+                        if isinstance(bid, str) and isinstance(ts, str) and bid not in activity_by_branch:
+                            activity_by_branch[bid] = ts
+                cursor = directory.get("next_cursor") if isinstance(directory, dict) else None
+                if wanted <= activity_by_branch.keys() or not cursor:
+                    break
+        except Exception:
+            pass
+        if not running_branches and not activity_by_branch:
+            return page
+        return replace(
+            page,
+            items=tuple(
+                replace(
+                    item,
+                    running=bool(item.branch_id and item.branch_id in running_branches),
+                    updated_at=activity_by_branch.get(item.branch_id) if item.branch_id else None,
+                )
+                for item in page.items
+            ),
         )
 
     async def fork(
@@ -323,7 +403,9 @@ class PersonalChat:
         if not self.documents or not self.directory_selection:
             raise SubjectError("NOT_SUPPORTED", "当前组合未启用工作区选择")
         branch = self._confirmed(request.chat_id).branch_id if request.chat_id is not None else None
-        return self.documents.workspaces(self.store.personal_project(), branch, request.path)
+        return self.documents.workspaces(
+            self.store.personal_project(), branch, request.path, request.browse
+        )
 
     async def switch(
         self, ctx: CallContext, request: PersonalChatSwitchInputDTO

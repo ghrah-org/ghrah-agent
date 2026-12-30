@@ -18,8 +18,8 @@ class PersonalChatFacade:
     async def list(
         self, ctx: CallContext, request: dto.PersonalChatListInputDTO
     ) -> dto.PersonalChatListOutputDTO:
-        """读取个人会话摘要。"""
-        return self.service.recent(request.before, request.archived, request.chat_id)
+        """读取个人会话摘要及分支运行状态。"""
+        return await self.service.recent_live(ctx, request.before, request.archived, request.chat_id)
 
     @implements(Action.PERSONAL_CHAT_SKILLS)
     async def skills(

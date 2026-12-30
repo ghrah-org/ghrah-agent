@@ -4,15 +4,20 @@
 
 import asyncio
 import sqlite3
+from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from ghrah_subject.adapters.persistence.personal import PersonalStore
-from ghrah_subject.entity.common import CallContext
+from ghrah_subject.entity.common import CallContext, SubjectError
 from ghrah_subject.entity.personal_chat import (
     Conversation,
     PersonalChatForkInputDTO,
     PersonalChatSendInputDTO,
 )
+from ghrah_subject.personal_directories import browse_directory
 from ghrah_subject.service.personal_chat import PersonalChat
 from ghrah_subject.storage import (
     AGENT_SCHEMA,
@@ -148,3 +153,57 @@ def test_personal_chat_fork_and_subsequent_send_reserve() -> None:
         )
     )
     assert isinstance(conv, Conversation) and conv.branch_id == new_branch_id and seq > 0
+
+
+def test_personal_chat_recent_live_enriches_running_and_updated_at() -> None:
+    db, ids = _make_db()
+    store = PersonalStore(db)
+
+    async def fake_call(_ctx: CallContext, action: str, args: dict) -> dict:
+        if action == "project_agent_get":
+            return {
+                "runtime": {
+                    "executing_branch_id": ids["branch_id"],
+                    "active_turns": [{"branch_id": ids["branch_id"]}],
+                    "suspended_turns": [],
+                }
+            }
+        if action == "project_agent_branch_directory":
+            assert args["order"] == "activity"
+            return {
+                "items": [
+                    {
+                        "branch_id": ids["branch_id"],
+                        "activity_at": "2026-12-30T08:00:00Z",
+                    }
+                ],
+                "next_cursor": None,
+            }
+        raise AssertionError(f"unexpected action {action}")
+
+    service = PersonalChat(store, fake_call, asyncio.Lock(), skills=None)  # type: ignore[arg-type]
+    ctx = CallContext(principal="observer", resource="/project", invocation_id="inv2", deadline=None)
+    page = asyncio.run(service.recent_live(ctx, None, False, None))
+    assert len(page.items) == 1
+    assert page.items[0].running is True
+    assert page.items[0].updated_at == "2026-12-30T08:00:00Z"
+
+
+def test_browse_directory_allows_ancestor_of_protected_and_filters_entries(tmp_path: Path) -> None:
+    visible = tmp_path / "alpha-project"
+    visible.mkdir()
+    (tmp_path / "Beta").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "plain.txt").write_text("hi", encoding="utf-8")
+    protected_dir = tmp_path / "internal-state"
+    protected_dir.mkdir()
+    spaces = SimpleNamespace(protected=(protected_dir.resolve(),))
+
+    cwd, parent, entries = browse_directory(spaces, str(tmp_path))  # type: ignore[arg-type]
+    assert cwd == str(tmp_path.resolve())
+    assert parent == str(tmp_path.resolve().parent)
+    assert entries == ("alpha-project", "Beta")
+
+    with pytest.raises(SubjectError) as exc:
+        browse_directory(spaces, str(protected_dir))  # type: ignore[arg-type]
+    assert exc.value.code == "ACCESS_DENIED"

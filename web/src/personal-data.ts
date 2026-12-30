@@ -14,6 +14,8 @@ export interface Chat {
   agent_id?: string | null;
   branch_id?: string | null;
   forked?: boolean;
+  running?: boolean;
+  updated_at?: string | null;
 }
 export type DirectoryGrant = { path: string; token: string; write: boolean };
 export type ChatWorkspace = {
@@ -69,7 +71,9 @@ function chat(item: unknown): item is Chat {
     && typeof item.title === "string" && typeof item.endpoint === "string" && !!item.endpoint
     && (item.agent_id === undefined || item.agent_id === null || valid(item.agent_id))
     && (item.branch_id === undefined || item.branch_id === null || valid(item.branch_id))
-    && (item.forked === undefined || typeof item.forked === "boolean");
+    && (item.forked === undefined || typeof item.forked === "boolean")
+    && (item.running === undefined || typeof item.running === "boolean")
+    && (item.updated_at === undefined || item.updated_at === null || typeof item.updated_at === "string");
 }
 
 export function forkedChat(value: unknown): Chat {
@@ -104,6 +108,7 @@ export function accepted(value: unknown, request: Send, previous: Chat | null): 
     ...(previous?.agent_id ? { agent_id: previous.agent_id } : {}),
     ...(previous?.branch_id ? { branch_id: previous.branch_id } : {}),
     ...(previous?.forked ? { forked: previous.forked } : {}),
+    updated_at: new Date().toISOString(),
   };
 }
 

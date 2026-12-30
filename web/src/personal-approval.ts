@@ -4,8 +4,8 @@
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { defineComponent, h, nextTick, ref, watch, type PropType } from "vue";
-import { readDraft, writeDraft } from "./composer/draft.ts";
 import type { ApprovalInput } from "./room/human-input-data.ts";
+import { scopedStorageKey, userScopeId } from "./user-scope.ts";
 
 export type ApprovalMode = "ask" | "smart" | "full";
 
@@ -47,7 +47,7 @@ export function isApprovalMode(value: unknown): value is ApprovalMode {
 
 export function readApprovalMode(host: ObserverHost): ApprovalMode {
   try {
-    const raw = readDraft(host, STORAGE_KEY);
+    const raw = localStorage.getItem(scopedStorageKey(STORAGE_KEY, userScopeId(host)));
     return isApprovalMode(raw) ? raw : "ask";
   } catch {
     return "ask";
@@ -56,7 +56,7 @@ export function readApprovalMode(host: ObserverHost): ApprovalMode {
 
 export function writeApprovalMode(host: ObserverHost, mode: ApprovalMode): void {
   try {
-    writeDraft(host, STORAGE_KEY, mode);
+    localStorage.setItem(scopedStorageKey(STORAGE_KEY, userScopeId(host)), mode);
   } catch { /* 存储不可用时仅在当前页生效。 */ }
 }
 
