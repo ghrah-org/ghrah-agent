@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, type PropType } from "vue";
+import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, watch, type PropType } from "vue";
 import { managementApi } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
 import { avatar, greeting } from "./personal-art.ts";
@@ -35,6 +35,7 @@ const errors: Record<string, string> = {
   START_REQUIRED: "助手已停用。要重新启动并发送这条消息吗？",
   MODEL_CHANGED: "对话的模型已变更，请核对模型后再发送。",
   REVISION_CONFLICT: "对话已在其他窗口修改，请核对后重试。",
+  CHAT_PENDING: "暂未收到投递回执。请直接重试以核对原消息。",
   CHAT_BUSY: "请先等待或停止当前回复。",
   ROOM_READ_ONLY: "当前对话已无法继续，可以另开对话。",
   INVALID_ARGUMENT: "请检查输入内容和消息长度。",
@@ -76,6 +77,37 @@ export const PersonalChat = defineComponent({
     const busy = ref(false);
     const problem = ref("");
     let attempt: Send | null = null;
+    const outgoing = shallowRef<Send | null>(null);
+    const away = ref(false);
+    const copied = ref("");
+    const copyFailed = ref("");
+    let copyTimer: number | undefined;
+
+    function trackScroll() {
+      const el = log.value;
+      away.value = !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 100;
+    }
+    function toBottom() {
+      if (log.value) log.value.scrollTop = log.value.scrollHeight;
+      away.value = false;
+    }
+    watch(turns, rows => {
+      const request = outgoing.value;
+      if (request && rows.some(row => row.client_request_id === request.client_request_id)) {
+        outgoing.value = null;
+      }
+    });
+    async function copyReply(id: string, value: string) {
+      const chat = current.value?.chat_id;
+      let ok = false;
+      try { await navigator.clipboard.writeText(value); ok = true; } catch { /* 保留手动复制。 */ }
+      if (signal.aborted || current.value?.chat_id !== chat) return;
+      copied.value = ok ? id : "";
+      copyFailed.value = ok ? "" : id;
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => { copied.value = copyFailed.value = ""; }, 2000);
+    }
+    onUnmounted(() => window.clearTimeout(copyTimer));
     const attachments = usePersonalAttachments(host, current, busy, () => edit(text.value));
     const folders = usePersonalDirectories(host, current, waiting, () => {
       edit(text.value);
@@ -188,7 +220,10 @@ export const PersonalChat = defineComponent({
       },
     };
 
-    function select(chat: Chat | null) {
+    function select(chat: Chat | null, sending = false) {
+      if (!sending) outgoing.value = null;
+      away.value = false;
+      copied.value = copyFailed.value = "";
       selection?.abort();
       history.reset();
       if (!chat && archived.value) showList(false);
@@ -237,6 +272,8 @@ export const PersonalChat = defineComponent({
       attempt = request;
       save();
       busy.value = true;
+      outgoing.value = request;
+      void nextTick(toBottom);
       problem.value = "";
       try {
         const ack = await api.call("personal-chat-send", { ...request, confirm_start: confirm }, signal);
@@ -258,8 +295,9 @@ export const PersonalChat = defineComponent({
         }
         edit("");
         if (continuing) void history.read(false, true);
-        else select(chat);
+        else select(chat, true);
       } catch (error) {
+        outgoing.value = null;
         problem.value = code(error) || "UNKNOWN";
         if (["BRANCH_CONFIGURATION_CONFLICT", "BRANCH_HEAD_CONFLICT"].includes(problem.value)) {
           problem.value = "MODEL_CHANGED";
@@ -303,6 +341,7 @@ export const PersonalChat = defineComponent({
       const chat = current.value;
       const model = endpoint.value;
       const target = active.value;
+      const pending = outgoing.value;
       const readOnly = chat?.archived || history.readOnly.value;
       const unavailable = !!model && !models.value.includes(model);
       const missing = !checking.value && !modelError.value && (unavailable || !models.value.length);
@@ -342,9 +381,9 @@ export const PersonalChat = defineComponent({
               onRefresh: () => void refreshChat(),
             }),
           ]),
-          h("div", { class: "pc-history room-card-surface", ref: log }, [
+          h("div", { class: "pc-history room-card-surface", ref: log, onScroll: trackScroll }, [
             h("div", { class: "pc-width", role: "log" }, [
-              !chat && opening(),
+              !chat && !pending && opening(),
               history.before.value && h("button", { class: "pc-earlier", disabled: reading.value,
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
@@ -366,11 +405,27 @@ export const PersonalChat = defineComponent({
                     respond: (answer: ApprovalAnswer) => history.respond(t, answer),
                   }),
                   files.cards(t.delivery_id),
+                  t.reply?.text && h("div", { class: "pc-actions" }, [
+                    h("button", { type: "button", onClick: () => copyReply(t.delivery_id, t.reply!.text) },
+                      copied.value === t.delivery_id ? "已复制" : copyFailed.value === t.delivery_id ? "复制失败，请手动复制" : "复制回复"),
+                  ]),
+                  !readOnly && (t.state === "failed" || t.state === "interrupted") && t.text.trim()
+                    && h("div", { class: "pc-actions" }, [
+                      h("button", { type: "button", disabled: busy.value || !!attempt || !!text.value || !!attachments.ids.value.length,
+                        onClick: () => { edit(t.text); focus(); } }, "重新填入文本"),
+                      t.blocks?.some(b => b.type !== "text") && h("small", "附件需重新添加"),
+                    ]),
                 ]);
               }),
-              reading.value && !turns.value.length && h("small", "正在读取对话…"),
+              pending && h("div", { key: pending.client_request_id }, [
+                message([pending.text, pending.attachment_ids?.length ? "附件 × " + pending.attachment_ids.length : ""].filter(Boolean).join("\n"), true),
+                h("small", { class: "pc-pending", role: "status" },
+                  busy.value ? "正在发送…" : history.failed.value ? "已发送，等待同步" : "已发送，等待回复…"),
+              ]),
+              !pending && reading.value && !turns.value.length && h("small", "正在读取对话…"),
               history.failed.value && h("button", { onClick: () => history.read() }, "暂时无法读取回复，点击重试"),
             ]),
+            away.value && h("button", { type: "button", class: "pc-jump", onClick: toBottom }, "↓ 回到底部"),
           ]),
           readOnly ? h("div", { class: "pc-width pc-bottom" }, [
             h("small", chat?.archived ? "这段对话已归档。恢复后可继续发送消息。" : "当前对话只读。"),
@@ -405,7 +460,7 @@ export const PersonalChat = defineComponent({
             }, [
               ...attachments.tray(),
               h("textarea", {
-                ref: input, rows: 3, value: text.value, readOnly: busy.value, "aria-label": "消息",
+                ref: input, rows: 3, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
                 placeholder: "给" + name.value + "发消息…",
                 onInput: (e: Event) => edit((e.target as HTMLTextAreaElement).value),
                 onPaste(e: ClipboardEvent) {

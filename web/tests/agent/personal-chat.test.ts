@@ -6,7 +6,7 @@ import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { personalApproval } from "../../src/personal-history.ts";
+import { historyPollDelay, historyRetryDelay, personalApproval } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
@@ -241,4 +241,20 @@ test("旧组合隐藏技能入口，面板能区分部分启用、不可用和�
   assert.throws(() => skillPage({ ...data, revision: "" }));
   assert.throws(() => skillPage({ ...data, items: [group, group] }));
   assert.throws(() => skillPage({ ...data, items: [{ ...group, enabled: 3 }] }));
+});
+
+test("首次回复优先刷新，长历史、后台和已有预览时退回低频", () => {
+  assert.ok(historyPollDelay("processing", 0, true) < historyPollDelay("processing", 2, true));
+  assert.equal(historyPollDelay("processing", 0, false), 1200);
+  assert.equal(historyPollDelay("paused", 0, true), 1200);
+  assert.equal(historyPollDelay(undefined, 1, true), 120);
+});
+
+test("仅短暂的读取故障自动重试两次，权限和数据异常不重试", () => {
+  assert.equal(historyRetryDelay({ kind: "transport" }, 0), 400);
+  assert.equal(historyRetryDelay({ status: 503 }, 1), 1200);
+  assert.equal(historyRetryDelay({ status: 503 }, 2), null);
+  for (const error of [{ status: 401 }, { status: 403 }, { kind: "aborted" }, new TypeError()]) {
+    assert.equal(historyRetryDelay(error, 0), null);
+  }
 });

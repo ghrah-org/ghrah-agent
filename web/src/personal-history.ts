@@ -18,6 +18,19 @@ export function personalApproval(turn: TurnData) {
   if (request?.kind === "workspace_write" || request?.kind === "workspace_shell") return request;
 }
 
+// 只重试只读的历史查询。发送、停止和审批必须各自核对操作回执。
+export function historyRetryDelay(error: unknown, failures: number) {
+  if (!object(error) || failures >= 2) return null;
+  if (error.kind !== "transport" && ![502, 503, 504].includes(Number(error.status))) return null;
+  return failures === 0 ? 400 : 1200;
+}
+
+export function historyPollDelay(state: TurnData["state"] | undefined, checks: number, light: boolean) {
+  if (!light || state === "paused") return 1200;
+  if (checks < 2) return state === "processing" ? 200 : 120;
+  return state === "processing" ? 600 : 450;
+}
+
 export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>) {
   const api = managementApi(host);
   const now = ref(Date.now());
@@ -39,10 +52,15 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     || stopping.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
   let timer: number | undefined;
   let compactPage = false;
+  let checked = "";
+  let checks = 0;
+  let failures = 0;
   let reader: AbortController | undefined;
   let control: AbortController | undefined;
 
   function reset() {
+    checked = "";
+    checks = failures = 0;
     canRespond.value = false;
     reader?.abort();
     control?.abort();
@@ -64,6 +82,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     const { signal } = reader;
     reading.value = true;
     older.value = earlier;
+    let retry: number | null = null;
     const error = earlier ? earlierFailed : failed;
     error.value = false;
     const scope = { projectId: chat.project_id, roomId: chat.room_id };
@@ -78,6 +97,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       const rows = await Promise.all(page.turns.map(row => row.detail_pending
         ? readTurnDetail(host, scope, row, signal) : row));
       if (signal.aborted) return;
+      if (!earlier) failures = 0;
       readOnly.value = page.read_only;
       canRespond.value = !!page.human_input_enabled && !page.read_only;
       const el = log.value;
@@ -92,14 +112,25 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (signal.aborted || !el) return;
       if (earlier) el.scrollTop = top + el.scrollHeight - height;
       else if (bottom) el.scrollTop = el.scrollHeight;
-    } catch {
-      if (!signal.aborted) error.value = true;
+    } catch (cause) {
+      if (signal.aborted) return;
+      if (!earlier) retry = historyRetryDelay(cause, failures);
+      if (retry !== null) failures++;
+      else error.value = true;
     } finally {
       if (!signal.aborted) {
         reading.value = older.value = false;
-        if (!failed.value && waiting.value) timer = window.setTimeout(() => void read(),
-          !compactPage || document.hidden ? 1200 : !active.value ? 250
-            : active.value.state === "processing" && !preview(active.value) ? 500 : 1200);
+        if (retry !== null) {
+          // 保持发送禁用，直到读回已投递消息或明确显示恢复入口。
+          reading.value = true;
+          timer = window.setTimeout(() => void read(false, follow), retry);
+        } else if (!failed.value && waiting.value) {
+          const turn = active.value;
+          const key = (turn?.delivery_id ?? turns.value.at(-1)?.delivery_id) + "/" + turn?.state;
+          if (key !== checked) { checked = key; checks = 0; }
+          const light = compactPage && !document.hidden && !(turn && preview(turn));
+          timer = window.setTimeout(() => void read(), historyPollDelay(turn?.state, checks++, light));
+        }
       }
     }
   }

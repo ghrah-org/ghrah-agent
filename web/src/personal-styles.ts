@@ -94,6 +94,14 @@ export const personalStyles = `
 .subject-direct dialog button:disabled { opacity: .5 }
 .subject-direct .pc-earlier { display: block; margin: 0 auto; font-size: .93em; color: var(--pc-muted) }
 .subject-direct aside select { min-width: 0; font-size: .93em; align-self: start; background: transparent; color: var(--pc-muted) }
+.subject-direct .pc-actions { margin: -6px 0 12px 44px; color: var(--pc-muted); font-size: .9em }
+.subject-direct .pc-actions button { padding: 4px 8px }
+.subject-direct .pc-pending { display: block; text-align: right; margin: -8px 0 14px }
+.subject-direct button.pc-jump {
+  position: sticky; bottom: 0; align-self: center; z-index: 1; flex: none;
+  background: var(--pc-bg); border: 1px solid var(--pc-line); border-radius: 20px;
+  box-shadow: 0 3px 12px #0001; font-size: .9em;
+}
 .subject-direct .pc-history { overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; padding: 22px 0 }
 .subject-direct .pc-width { width: min(820px,92%); margin-inline: auto }
 .subject-direct .pc-width:has(.pc-greeting) { margin-block: auto }

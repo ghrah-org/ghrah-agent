@@ -5,6 +5,7 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import { h, nextTick, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { filePage, readArtifact, type Artifact, type Chat } from "./personal-data.ts";
+import { object } from "./room/attachment-data.ts";
 import type { TurnData } from "./room/turn-data.ts";
 
 export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, turns: Ref<readonly TurnData[]>, log: Ref<HTMLElement | undefined>) {
@@ -16,6 +17,7 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
   const selected = shallowRef<Artifact>();
   const preview = ref("");
   const download = ref("");
+  let unsupported = false;
   let reader: AbortController | undefined;
   let viewer: AbortController | undefined;
 
@@ -36,12 +38,14 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
   watch(() => current.value?.chat_id, reset, { flush: "sync" });
   watch(() => {
     const last = turns.value.at(-1);
-    return last && [current.value?.chat_id, last.delivery_id, last.state].join("/");
+    // 生成过程中不反复拉取文件列表。审批、结束和切换工作区时再同步。
+    if (!last || ["pending", "processing", "pausing", "resume_queued"].includes(last.state)) return;
+    return [current.value?.chat_id, last.delivery_id, last.state].join("/");
   }, key => { if (key) void refresh(); });
 
   async function refresh(before: number | null = null) {
     const chat = current.value;
-    if (!chat) return;
+    if (!chat || unsupported) return;
     reader?.abort();
     reader = new AbortController();
     const { signal } = reader;
@@ -57,8 +61,11 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
       page.value = result;
       await nextTick();
       if (!signal.aborted && follow) el.scrollTop = el.scrollHeight;
-    } catch {
-      if (!signal.aborted) failed.value = true;
+    } catch (error) {
+      if (signal.aborted) return;
+      if (object(error) && (error.code === "NOT_SUPPORTED" || error.code === "ROUTE_UNAVAILABLE")) {
+        unsupported = true;
+      } else failed.value = true;
     } finally {
       if (!signal.aborted) loading.value = false;
     }
