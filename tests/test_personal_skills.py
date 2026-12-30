@@ -13,7 +13,7 @@ from test_project_managed_tools import _function, _reply
 from ghrah_subject.linux_sandbox import backend_available
 
 REF = {"package": "jiuxia.office", "version": "0.1.0", "member": "meeting-notes"}
-SHELL = {"package": "ghrah.shell", "version": "0.1.0", "member": "ghrah.shell.execute_command"}
+SHELL = {"package": "ghrah.shell", "version": "0.2.0", "member": "ghrah.shell.execute_command"}
 MEMBERS = "project/project-agent-ability-list"
 
 
@@ -64,7 +64,9 @@ async def test_skill_without_workspace_and_revoke(tmp_path):
         async with _edition(manifest, {}) as call:
             ack = await send(call, "first", "new")
             assert not (tmp_path / "workspace").exists()
-            assert names and all(n == {"search_skills", "load_skill"} for n in names)
+            assert names and all(
+                n == {"search_skills", "load_skill", "ask", "read_payload"} for n in names
+            )
             [item] = seen["find"]["items"]
             assert item["ref"] == REF and item["in_load_scope"]
             assert "整理会议记录" in seen["body"]["content"]
@@ -186,7 +188,7 @@ async def test_import_preserves_member_revision(monkeypatch):
         raise AssertionError("不能用新修订覆盖导入期间的修改")
 
     monkeypatch.setattr(skills, "install_skill", install)
-    service = skills.PersonalSkills(Mock(), "/catalog", call, store)
-    await service.prepare(CallContext("test", "project", None, None), {"agent_id": "a"})
+    service = skills.PersonalAbilities(Mock(), "/catalog", call, store)
+    await service.prepare_skills(CallContext("test", "project", None, None), {"agent_id": "a"})
     assert attempts == ["before"]
     store.finish_setup.assert_not_called()

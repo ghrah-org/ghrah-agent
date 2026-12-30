@@ -180,7 +180,8 @@ export function filePage(value: unknown, before: number | null = null) {
   const unavailable = value.shell_unavailable;
   if (unavailable != null && typeof unavailable !== "string") throw new TypeError("无法读取命令隔离状态");
   return { workspace: value.workspace, skill: value.skill, items: value.items, next: value.next_before,
-    shellUnavailable: unavailable ?? null };
+    shellUnavailable: unavailable ?? null,
+    powershellCompat: !unavailable && value.shell_backend === "mxc-windows-pwsh-compat" };
 }
 
 export async function readArtifact(file: Artifact, fetchBlock: (offset: number) => Promise<unknown>) {

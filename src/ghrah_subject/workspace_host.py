@@ -17,7 +17,7 @@ from .workspace_ability import (
     PAGED_READS,
     READS,
     REQUEST_WRITES,
-    SHELL,
+    SHELLS,
     WRITE,
 )
 from .workspace_effects import WorkspaceEffects
@@ -45,7 +45,7 @@ class WorkspaceHost:
         address = call.address
         identity = asdict(self.access.for_instance(address.agent_id, address.instance_id))
         if self.personal and self.personal.owns(address.agent_id):
-            if call.ref == SHELL:
+            if call.ref in SHELLS:
                 personal = self.personal
                 project = identity["project_id"]
                 self.effects.prepare(owner, **identity)

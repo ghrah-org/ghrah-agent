@@ -6,7 +6,7 @@ import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { personalApproval } from "../../src/personal-history.ts";
+import { personalInput, usePersonalHistory } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
 import { PersonalToolbar } from "../../src/personal-toolbar.ts";
@@ -234,19 +234,84 @@ test("私聊文件列表兼容旧服务，显示当前主机的命令限制", ()
   const page = { workspace: "助手文件", skill: true, items: [], next_before: null };
   assert.equal(filePage(page).shellUnavailable, null);
   assert.equal(filePage({ ...page, shell_unavailable: "没有可用沙箱" }).shellUnavailable, "没有可用沙箱");
+  assert.equal(filePage(page).powershellCompat, false);
+  const compat = { ...page, shell_backend: "mxc-windows-pwsh-compat" };
+  assert.equal(filePage(compat).powershellCompat, true);
+  assert.equal(filePage({ ...compat, shell_unavailable: "已停用" }).powershellCompat, false);
+  assert.equal(filePage({ ...page, shell_unavailable: "没有可用沙箱" }).shellUnavailable, "没有可用沙箱");
   assert.throws(() => filePage({ ...page, shell_unavailable: true }));
 });
 
-test("私聊只响应等待人工输入的命令与文件审批", () => {
+test("私聊只响应等待中的提问、命令和文件审批", () => {
   const input = { kind: "workspace_shell", request_id: "r", command: "pwd", cwd: "/work",
     read_roots: ["/work"], write_roots: [], expires_at: 1234, timeout_ms: 300000 } as const;
   const turn = { state: "paused", error: "WAITING_HUMAN_INPUT", human_input: input } as TurnData;
-  assert.equal(personalApproval(turn), input);
-  assert.equal(personalApproval({ ...turn, state: "completed" }), undefined);
-  assert.equal(personalApproval({ ...turn, error: "OTHER" }), undefined);
-  assert.equal(personalApproval({ ...turn, human_input: undefined }), undefined);
-  assert.equal(personalApproval({ ...turn, human_input: { kind: "ask", request_id: "r2",
-    expires_at: 1234, questions: [] } }), undefined);
+  assert.equal(personalInput(turn), input);
+  assert.equal(personalInput({ ...turn, state: "completed" }), undefined);
+  assert.equal(personalInput({ ...turn, error: "OTHER" }), undefined);
+  assert.equal(personalInput({ ...turn, human_input: undefined }), undefined);
+  const ask = { request_id: "r2", expires_at: 1234,
+    questions: [{ id: "text", kind: "text", prompt: "需要什么格式？" }] } as const;
+  assert.equal(personalInput({ ...turn, human_input: ask }), ask);
+  assert.equal(personalInput({ ...turn, human_input: { ...ask, kind: "ask" } })?.request_id, "r2");
+  assert.equal(personalInput({ ...turn, human_input: { ...input, kind: "operation_request",
+    principal: "svc", operation: "run", effects: ["write"], target: "a", impact: "b",
+    reason: "c", request_reason: "d" } }), undefined);
+});
+
+test("私聊答复按原请求提交，隔离过期、跨会话、换代、只读及审批混用", async t => {
+  for (const [key, value] of [["document", new EventTarget()], ["window", globalThis]] as const) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const chat = accepted(receipt, attempt, null);
+  const current = ref(chat);
+  const ask = { request_id: "one", expires_at: Math.floor(Date.now() / 1000) + 600,
+    questions: [{ id: "title", kind: "text", prompt: "文件名？" }] } as const;
+  const turn = { room_id: chat.room_id, agent_id: "a", instance_id: "i", generation: 1,
+    state: "paused", error: "WAITING_HUMAN_INPUT", human_input: ask } as TurnData;
+  const sent: unknown[] = [];
+  const host = { async request(path: string, method: string, { body }: { body: unknown }) {
+    if (path === "/api/project-room/respond") {
+      assert.equal(method, "POST");
+      sent.push(body);
+      return { request_id: "one" };
+    }
+    return { project_id: chat.project_id, room_id: chat.room_id, title: "标题", read_only: false,
+      human_input_enabled: true, turns: [], next_before: null };
+  }} as unknown as ObserverHost;
+  let history!: ReturnType<typeof usePersonalHistory>;
+  await renderToString(createSSRApp({ setup() {
+    history = usePersonalHistory(host, current);
+    return () => null;
+  }}));
+  history.turns.value = [turn];
+  await assert.rejects(history.respond(turn, null));
+  history.canRespond.value = true;
+  await assert.rejects(history.respond(turn, { approve: true }));
+  await assert.rejects(history.respond({ ...turn, generation: 2 }, null));
+  await assert.rejects(history.respond({ ...turn, human_input: { ...ask, request_id: "two" } }, null));
+  current.value = { ...chat, room_id: newId() };
+  await assert.rejects(history.respond(turn, null));
+  current.value = { ...chat, archived: true };
+  await assert.rejects(history.respond(turn, null));
+  current.value = chat;
+  history.turns.value = [{ ...turn, human_input: { ...ask, expires_at: 1 } }];
+  await assert.rejects(history.respond(turn, null));
+  history.turns.value = [turn];
+  const answers = [{ id: "title", text: "记录" }];
+  const pending = history.respond(turn, answers);
+  await assert.rejects(history.respond(turn, null));
+  await pending;
+  history.turns.value = [turn];
+  await history.respond(turn, null);
+  assert.deepEqual(sent, [answers, null].map(answers => ({
+    project_id: chat.project_id, room_id: chat.room_id, agent_id: "a", kind: "ask", request_id: "one", answers,
+  })));
 });
 
 test("旧组合隐藏技能入口，面板能区分部分启用、不可用和未启用", async () => {

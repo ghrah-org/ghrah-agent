@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 chenxya <chenxya@ghrah.org>
 # SPDX-License-Identifier: Apache-2.0
-"""默认私聊用真实隔离进程验证逐次审批、只读挂载、跨分支与撤权。"""
+"""默认私聊用真实隔离进程验证工作区直执、单次扩权、只读挂载、跨分支与撤权。"""
 
 import asyncio
 import json
@@ -19,8 +19,14 @@ RESPOND = "/api/project-room/respond"
 
 @pytest.mark.skipif(not backend_available(), reason="需要 Linux Bubblewrap")
 async def test_personal_shell(tmp_path):
+    extra = tmp_path / "额外目录"
+    extra.mkdir()
     commands = {
-        "approve": "printf approved >> result.txt && printf done",
+        "pwd": "pwd",
+        "write": "printf hello > direct.txt && cat direct.txt",
+        "again": f"cat '{extra}/output.txt'",
+        "missing": "pwd",
+        "approve": f"printf approved >> '{extra}/output.txt' && printf done",
         "reject": "printf rejected > rejected.txt",
         "readonly": "cat 记录.md && printf changed > other.txt",
         "outside": "printf wrong > wrong.txt",
@@ -37,10 +43,21 @@ async def test_personal_shell(tmp_path):
         if messages[-1]["role"] == "tool":
             result = messages[-1]
             results[result["tool_call_id"]] = json.loads(result["content"])
+            if result["tool_call_id"] == "pwd":
+                return _reply(calls=[_function("pwd2", "execute_command", '{"command":"pwd"}')])
             return _reply(text="命令已处理")
         key = next(m["content"] for m in reversed(messages) if m["role"] == "user")
-        assert "execute_command" in {t["function"]["name"] for t in body["tools"]}
+        [shell] = [
+            t["function"] for t in body["tools"] if t["function"]["name"] == "execute_command"
+        ]
+        assert {"extra_read_dir", "extra_write_dir", "request_reason"} <= set(
+            shell["parameters"]["properties"]
+        )
         args = {"command": commands[key]}
+        if key in {"approve", "reject", "revoked"}:
+            args.update(extra_write_dir=str(extra), request_reason="导出结果")
+        if key == "missing":
+            args["working_dir"] = str(extra)
         if key == "outside":
             args["working_dir"] = str(tmp_path / "资料乙")
         return _reply(calls=[_function(key, "execute_command", json.dumps(args))])
@@ -70,7 +87,9 @@ async def test_personal_shell(tmp_path):
                 ),
             )
             delivery = ack["delivery_id"]
-            if key == "outside":
+            if key == "running":
+                return {"project_id": ack["project_id"], "room_id": ack["room_id"]}
+            if key not in {"approve", "reject", "revoked"}:
                 await _wait_delivery(database, delivery, "completed")
                 return
             await _wait_delivery(database, delivery, "paused")
@@ -80,8 +99,13 @@ async def test_personal_shell(tmp_path):
             assert request["kind"] == "workspace_shell"
             assert request["command"] == commands[key]
             assert request["timeout_ms"] == 300_000
-            assert request["read_roots"] == [request["cwd"]]
-            assert request["write_roots"] == ([] if key == "readonly" else [request["cwd"]])
+            assert request["request_reason"] == "导出结果"
+            assert str(extra) in request["reason"]
+            assert (
+                set(request["read_roots"])
+                == set(request["write_roots"])
+                == {request["cwd"], str(extra)}
+            )
             return (
                 delivery,
                 request["cwd"],
@@ -99,26 +123,35 @@ async def test_personal_shell(tmp_path):
             await _wait_delivery(database, delivery, "completed")
 
         async with _edition(manifest, {}) as call:
-            rejected = await send(a, "reject", new=True)
+            await send(a, "pwd", new=True)
+            await send(a, "write")
+            assert results["write"]["stdout"] == "hello"
+            assert results["pwd"]["stdout"] == results["pwd2"]["stdout"]
+            assert results["pwd"]["receipt"]["backend"] == "bubblewrap"
+            assert results["pwd"]["receipt"]["call_id"] != results["pwd2"]["receipt"]["call_id"]
+            await send(a, "missing")
+            assert results["missing"]["requestable"] and results["missing"]["effect"] == "none"
+            rejected = await send(a, "reject")
             (root,) = (tmp_path / "workspace").iterdir()
             assert rejected[1] == str(root)
             await answer(rejected, False)
             assert results["reject"] == {"error": "APPROVAL_DENIED"}
             assert not (root / "rejected.txt").exists()
             approved = await send(a, "approve")
-            assert not (root / "result.txt").exists()
+            assert not (extra / "output.txt").exists()
 
         async with _edition(manifest, {}) as call:
             await answer(approved)
             assert results["approve"]["stdout"] == "done"
-            assert (root / "result.txt").read_text() == "approved"
+            assert (extra / "output.txt").read_text() == "approved"
             await call(RESPOND, dict(**approved[2], answers={"approve": True}))
-            assert (root / "result.txt").read_text() == "approved"
+            assert (extra / "output.txt").read_text() == "approved"
+            await send(a, "again")
+            assert results["again"]["exit_code"] != 0
+            assert str(extra) not in results["again"]["receipt"]["actual"]["read_roots"]
             first = (await call(WORKSPACES, {"path": str(left)}))["candidate"]
             second = (await call(WORKSPACES, {"path": str(right)}))["candidate"]
-            readonly = await send(b, "readonly", new=True, directory={**second, "write": False})
-            assert readonly[1] == str(right)
-            await answer(readonly)
+            await send(b, "readonly", new=True, directory={**second, "write": False})
             assert results["readonly"]["stdout"] == "资料乙"
             assert results["readonly"]["exit_code"] != 0 and not (right / "other.txt").exists()
             await send(c, "outside", new=True, directory=first)
@@ -130,7 +163,6 @@ async def test_personal_shell(tmp_path):
             await answer(pending)
             assert "error" in results["revoked"] and not (left / "revoked.txt").exists()
             running = await send(a, "running")
-            await call(RESPOND, dict(**running[2], answers={"approve": True}))
             async with asyncio.timeout(6):
                 while not (root / "started.txt").exists():
                     await asyncio.sleep(0.025)
@@ -139,7 +171,7 @@ async def test_personal_shell(tmp_path):
             assert not (root / "late.txt").exists()
             snapshot = await call(
                 "/api/project-room/transcript",
-                {"project_id": running[2]["project_id"], "room_id": running[2]["room_id"]},
+                running,
             )
             last = snapshot["turns"][-1]
             assert last["state"] in ("completed", "failed", "interrupted"), last
@@ -169,6 +201,60 @@ async def test_unavailable_and_already_registered_do_not_grant_again(tmp_path):
         )
         assert docs.shell_unavailable == "没有可用沙箱"
         assert not await docs._prepare_shell(None, db, {})
-        db.execute("CREATE TABLE shell_requests(request_id TEXT PRIMARY KEY)")
+        db.execute("CREATE TABLE workspace_shell_requests(request_id TEXT PRIMARY KEY)")
         docs.shell_unavailable = None
         assert await docs._prepare_shell(None, db, {})
+
+
+@pytest.mark.parametrize(
+    "mode", ["first", "enabled", "current", "removed", "denied", "unbound", "custom"]
+)
+async def test_select_default_shell(mode):
+    """初装和升级都选 0.2.0，保留完整修订、撤权决定和按需 Skill。"""
+    from ghrah_subject.personal_abilities import prepare_default_shell
+
+    shell = {
+        "ref": {
+            "package": "ghrah.shell",
+            "version": "0.2.0" if mode == "current" else "0.1.0",
+            "member": "ghrah.shell.execute_command",
+        },
+        "visible": True,
+        "bind": mode != "unbound",
+        "available": True,
+        "admin_denied": mode == "denied",
+        "kind": "operation",
+        "bindings": ["custom" if mode == "custom" else "execute_command"],
+    }
+    skill = {
+        "ref": {"package": "demo.test", "version": "0.1.0", "member": "demo.test.notes"},
+        "visible": True,
+        "bind": False,
+        "allowed": True,
+        "kind": "skill",
+    }
+    writes = []
+
+    async def call(ctx, action, args):
+        if action == "project_agent_ability_list":
+            items = [skill] if mode in {"first", "removed"} else [skill, shell]
+            return {"revision": "r1", "items": items}
+        assert action == "project_agent_ability_update_members"
+        writes.append(args)
+
+    assert await prepare_default_shell(
+        None, call, {"agent_id": "agent", "project_id": "project"}, registered=mode != "first"
+    )
+    if mode not in {"first", "enabled"}:
+        assert not writes
+        return
+    [write] = writes
+    assert write["expected_revision"] == "r1"
+    saved, updated = write["members"]
+    assert saved["allowed"] and not saved["bind"]
+    assert updated["bind"] and updated["visible"]
+    assert updated["ref"] == {
+        "package": "ghrah.shell",
+        "version": "0.2.0",
+        "member": "execute_command" if mode == "first" else "ghrah.shell.execute_command",
+    }

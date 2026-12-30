@@ -26,9 +26,10 @@ from .sandbox import (
     RunControl,
     SandboxUnavailable,
 )
+from .shell_scope import CommandPaths
 from .storage import SubjectError
 from .validation import request_key, text
-from .workspace_ability import SHELL
+from .workspace_ability import LEGACY_SHELL, SHELL
 from .workspace_policy import Scope
 from .workspace_runs import WorkspaceRuns
 
@@ -50,6 +51,9 @@ class ShellRequest:
     working_dir: str | None = None
     personal_scope: Callable[[], Scope] | None = None
     branch_id: str | None = None
+    workspace_mode: bool = False
+    extra_read_dir: str | None = None
+    extra_write_dir: str | None = None
 
     @property
     def key(self) -> Instance:
@@ -72,6 +76,7 @@ def _plan_view(base: dict, scope: Scope, spec: ProcessSpec, plan: PreparedProces
         or set(dict(plan.directory_ids)) != expected_dirs
     ):
         raise PlanChangedError("沙箱计划与请求不符")
+    workspace_mode = base.get("tool_version") == SHELL.version
     preview = {
         **base,
         "decision": "allow",
@@ -80,7 +85,7 @@ def _plan_view(base: dict, scope: Scope, spec: ProcessSpec, plan: PreparedProces
         "write_roots": list(map(str, plan.write)),
         "runtime_read_paths": list(plan.runtime_read_paths),
         "private_tmp": plan.private_tmp,
-        "requires_approval": True,
+        "requires_approval": not workspace_mode or scope.shell_extension is not None,
         "timeout_ms": math.ceil(spec.timeout * 1000),
     }
     # 保留既有固定解释器的 v3 摘要，允许升级前的待审批命令跨实例复核。
@@ -91,6 +96,16 @@ def _plan_view(base: dict, scope: Scope, spec: ProcessSpec, plan: PreparedProces
         "version": 3,
         "workspace_id": scope.workspace_id,
     }
+    if workspace_mode:
+        evidence["excluded_sha256"] = hashlib.sha256(
+            json.dumps(sorted(map(str, spec.excluded))).encode()
+        ).hexdigest()
+        if scope.shell_extension:
+            access, directory = scope.shell_extension
+            if len(str(directory)) > 460:
+                raise SubjectError("INVALID_ARGUMENT", "额外目录过长，无法完整显示授权理由")
+            preview["reason"] = f"本次命令需要额外{access}访问目录 {directory}"
+            evidence["extension"] = (access, str(directory))
     if scope.personal_grant:
         evidence["personal_grant"] = scope.personal_grant
     if plan.backend != "bubblewrap":
@@ -104,7 +119,7 @@ def _plan_view(base: dict, scope: Scope, spec: ProcessSpec, plan: PreparedProces
             raise SandboxUnavailable("隔离后端缺少明确的制品、环境或策略证据")
         evidence.update(
             version=4,
-            tool=(SHELL.package, SHELL.version, SHELL.member),
+            tool=(SHELL.package, base.get("tool_version", LEGACY_SHELL.version), SHELL.member),
             program=spec.argv[:-1],
             excluded=sorted(map(str, spec.excluded)),
             max_output_bytes=spec.max_output_bytes,
@@ -214,9 +229,11 @@ class ShellCoordinator:
             "instance_id": request.instance_id,
             "backend": self._sandbox.backend,
             "network": "disabled",
+            **({"tool_version": SHELL.version} if request.workspace_mode else {}),
         }
 
     def _scope(self, request: ShellRequest) -> Scope:
+        paths = CommandPaths(request.working_dir, request.extra_read_dir, request.extra_write_dir)
         if request.personal_scope is not None or request.branch_id is not None:
             if not request.branch_id or request.personal_scope is None:
                 raise SubjectError("ACCESS_DENIED", "缺少私聊授权范围")
@@ -224,12 +241,16 @@ class ShellCoordinator:
             scope = request.personal_scope()
             if not scope.personal_grant:
                 raise SubjectError("ACCESS_DENIED", "缺少私聊投递凭据")
+            if request.workspace_mode:
+                return self._runs.command_scope(request.project_id, scope, paths)
             return scope
+        if request.workspace_mode:
+            return self._runs.scope(request.owner, *request.key, command_paths=paths)
         return self._runs.scope(request.owner, *request.key, request.working_dir)
 
     def _spec(self, request: ShellRequest, scope: Scope) -> ProcessSpec:
         return ProcessSpec(
-            argv=("/bin/sh", "-c", request.command),
+            argv=(*self._sandbox.shell_program, request.command),
             cwd=scope.cwd,
             read=scope.read,
             write=scope.write,
@@ -315,12 +336,17 @@ class ShellCoordinator:
         *,
         call_id: str,
         plan_id: str,
-        expires_at: int,
+        expires_at: int | None,
+        direct: bool = False,
         authorize: Callable[[], None] | None = None,
     ) -> ProviderResult:
         """重新计算计划，绑定一次启动确认，按执行证据返回原 Shell 回执。"""
         request_key(call_id)
-        if type(expires_at) is not int or not isinstance(plan_id, str):
+        if type(direct) is not bool or not isinstance(plan_id, str):
+            raise SubjectError("INVALID_ARGUMENT", "Shell 计划凭据无效")
+        if direct and (expires_at is not None or not request.workspace_mode):
+            raise SubjectError("ACCESS_DENIED", "当前命令不能使用直接执行凭据")
+        if not direct and type(expires_at) is not int:
             raise SubjectError("INVALID_ARGUMENT", "Shell 审批凭据无效")
         base = self._base(request)
         with self._track(request) as active:
@@ -328,13 +354,17 @@ class ShellCoordinator:
                 view, scope, plan = await self._prepare(request, base)
             except (ValueError, OSError, SandboxUnavailable) as exc:
                 raise ProviderFault(_reason(exc), str(exc), effect="NO_EFFECT") from exc
+            if direct == view["requires_approval"]:
+                raise ProviderFault(
+                    "ACCESS_DENIED", "执行凭据与命令权限范围不符", effect="NO_EFFECT"
+                )
             if plan_id != view["plan_id"]:
                 raise ProviderFault(
                     "WORKSPACE_PLAN_CHANGED",
                     "执行范围已改变，请重新试算",
                     effect="NO_EFFECT",
                 )
-            if expires_at <= time():
+            if expires_at is not None and expires_at <= time():
                 raise ProviderFault("APPROVAL_EXPIRED", "Shell 审批已经到期", effect="NO_EFFECT")
 
             def confirm(actual: PreparedProcess) -> None:
@@ -342,13 +372,13 @@ class ShellCoordinator:
                     authorize()
                 if actual != plan or self._scope(request) != scope:
                     raise PlanChangedError("执行范围已改变，请重新试算")
-                if expires_at <= time():
+                if expires_at is not None and expires_at <= time():
                     raise ProviderFault(
                         "APPROVAL_EXPIRED", "Shell 审批已经到期", effect="NO_EFFECT"
                     )
 
             active.control = control = RunControl(
-                call_id, asyncio.get_running_loop().time() + self._timeout, confirm
+                call_id, asyncio.get_running_loop().time() + self._timeout, confirm, plan_id=plan_id
             )
             try:
                 report = await self._sandbox.run(plan, control)

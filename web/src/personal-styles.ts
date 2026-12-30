@@ -124,6 +124,18 @@ export const personalStyles = `
 .subject-direct .pc-file > span:last-child { flex: none; color: var(--pc-accent) }
 .subject-direct .room-human-input p { margin: 6px 0 }
 .subject-direct .room-human-input button { background: var(--pc-bg); margin-inline-end: 8px }
+.subject-direct .room-human-input fieldset { min-width: 0; padding: 0; margin: 0 0 14px; border: 0 }
+.subject-direct .room-human-input legend { font-weight: 600; margin-bottom: 6px; max-width: 100% }
+.subject-direct .room-human-input label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; cursor: pointer }
+.subject-direct .room-human-input small { display: block }
+.subject-direct .room-human-input input { accent-color: var(--pc-accent) }
+.subject-direct .room-human-input :is(textarea,input[type=text]) {
+  min-width: 0; width: 100%; font: inherit; color: inherit; background: var(--pc-bg); padding: 8px 10px;
+  border: 1px solid var(--pc-line); border-radius: 8px; outline: revert; outline-color: var(--pc-accent); resize: vertical;
+}
+.subject-direct .room-human-input input[type=text] { flex: 1 }
+.subject-direct .room-human-input button[type=submit] { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white) }
+.subject-direct .room-human-input button[type=submit]:disabled { opacity: .55 }
 .subject-direct .pc-skills { flex: none; margin-inline-start: auto }
 .subject-direct .pc-skills > button { background: var(--pc-faint); font-weight: 550 }
 .subject-direct .pc-skills + .pc-options, .subject-direct .pc-place + .pc-skills { margin-inline-start: 0 }

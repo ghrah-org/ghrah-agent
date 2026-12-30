@@ -17,6 +17,8 @@ const managed = new Map<string, [string, AbilityClass, string]>([
   ["search_skills", ["ghrah.skill", "read", "搜索技能"]],
   ["load_skill", ["ghrah.skill", "read", "加载技能"]],
   ["execute_command", ["ghrah.shell", "execute", "执行命令"]],
+  ["ask", ["ghrah.human_input", "tool", "向你提问"]],
+  ["read_payload", ["ghrah.core", "read", "读取折叠正文"]],
 ]);
 
 /** 有能力引用时以绑定为准。旧历史只匹配已知的完整工具名。 */

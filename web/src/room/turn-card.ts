@@ -57,6 +57,7 @@ export function turnCard(row: TurnData, name: string, preview?: string) {
   }));
   const turn: TurnCardView = {
     turn_id: row.turn_id, agent_name: name, branch_id: row.branch_id,
+    awaitingAnswer: !!row.human_input && "questions" in row.human_input,
     status, turn_index: Number(row.sequence), opened_at: row.submitted_at ?? "",
     abort_reason: row.error && (attachmentErrors[row.error] ?? turnControlErrors[row.error] ?? row.error), stats: {
       node_count: nodes.length, steps: nodes.length,

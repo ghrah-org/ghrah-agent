@@ -17,6 +17,8 @@ FILES = "project/personal-chat-files"
 PROMPT = "把会议记录整理成行动清单，保存成 Markdown。周五发布说明，负责人未定。"
 DOC = "# 会议行动清单\n\n|任务|负责人|截止时间|\n|---|---|---|\n|发布说明|待定|周五|\n"
 EXPECTED = {
+    "ask",
+    "read_payload",
     "list_directory",
     "search_files",
     "read_file",
@@ -202,7 +204,7 @@ async def test_existing_chat_gets_files_without_recreating_assistant(tmp_path):
         async with _edition(manifest, {}) as call:
             first = await call(SEND, req)
             await _wait_delivery(database, first["delivery_id"], "completed")
-            assert observed["tools"] == {"search_skills", "load_skill"}
+            assert observed["tools"] == {"search_skills", "load_skill", "ask", "read_payload"}
         manifest.write_text(enabled)
         async with _edition(manifest, {}) as call:
             second = await call(

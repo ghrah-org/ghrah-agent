@@ -101,10 +101,12 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
   function status(showName: boolean) {
     if (failed.value) return h("button", { class: "pc-place", onClick: () => refresh() }, "文件暂不可用 · 重试");
     if (!page.value) return null;
-    const { workspace, next, shellUnavailable } = page.value;
-    if (!showName && !next && !shellUnavailable) return null;
+    const { workspace, next, shellUnavailable, powershellCompat } = page.value;
+    if (!showName && !next && !shellUnavailable && !powershellCompat) return null;
     return h("small", { class: "pc-place" }, [
       showName ? workspace ?? "文件暂不可用" : "",
+      powershellCompat && h("span", { role: "status" },
+        "PowerShell 兼容模式 · 桌面隐私隔离有限，请仅运行可信项目"),
       shellUnavailable && h("span", { role: "status" }, shellUnavailable),
       next && h("button", { disabled: loading.value, onClick: () => refresh(next) }, "加载更早的文件"),
     ]);

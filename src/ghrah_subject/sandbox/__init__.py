@@ -87,13 +87,19 @@ class RunControl:
     """只在本次调用期间有效。停止与外层取消都交由同一个任务收束。"""
 
     def __init__(
-        self, call_id: str, deadline: float, confirm: Callable[[PreparedProcess], None]
+        self,
+        call_id: str,
+        deadline: float,
+        confirm: Callable[[PreparedProcess], None],
+        *,
+        plan_id: str = "",
     ) -> None:
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("执行控制须绑定到当前任务")
         self.task = task
         self.call_id = call_id
+        self.plan_id = plan_id
         self.deadline = deadline
         self._confirm: Callable[[PreparedProcess], None] | None = confirm
         self._confirmed = False
@@ -125,6 +131,11 @@ class ProcessSandbox(Protocol):
     """宿主内部装配的固定后端，接口不接受工具调用者提供的平台配置。"""
 
     @property
+    def shell_program(self) -> tuple[str, ...]:
+        """由受信后端固定解释器和参数，最后一项由宿主追加原命令。"""
+        ...
+
+    @property
     def backend(self) -> str:
         """返回选定的实现标识。"""
         ...
@@ -146,6 +157,7 @@ class UnavailableSandbox:
     """阻止未通过平台验收的实现进入计划、审批和运行阶段。"""
 
     backend = "unavailable"
+    shell_program = ()
 
     def __init__(self, reason: str) -> None:
         self.reason = reason
@@ -167,10 +179,12 @@ class UnavailableSandbox:
         raise SandboxUnavailable(self.reason)
 
 
-def default_sandbox() -> ProcessSandbox:
-    """只装配当前平台已通过验收的实现。"""
+def default_sandbox(data_dir: Path | None = None) -> ProcessSandbox:
+    """按服务实例选择后端，工具调用和工作区内容不能修改选择结果。"""
     if sys.platform == "win32":
-        return UnavailableSandbox("Windows MXC 严格隔离下 PowerShell 暂不可用，未执行命令")
+        from .mxc_windows import configured_backend
+
+        return configured_backend(data_dir)
     if sys.platform != "linux":
         return UnavailableSandbox("当前平台暂无可用的 Shell 隔离后端，未执行命令")
     from ..linux_sandbox import BubblewrapSandbox

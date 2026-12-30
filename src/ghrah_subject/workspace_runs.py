@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from pathlib import Path, PureWindowsPath
 
+from .shell_scope import CommandPaths, command_scope
 from .storage import SubjectError, Write, transaction
 from .validation import request_key, resource_id, revision
 from .workspace_ability import FILE_REFS
@@ -261,6 +262,7 @@ class WorkspaceRuns:
         working_dir: str | None = None,
         *,
         files: bool = False,
+        command_paths: CommandPaths | None = None,
         write_target: str | None = None,
     ) -> Scope:
         """在固定 cwd 下重新核对挂载与当前授予范围。"""
@@ -310,7 +312,7 @@ class WorkspaceRuns:
                 if _covered(root, readable)
             )
             excluded = self._workspaces.protected
-            if not _covered(cwd, readable):
+            if command_paths is None and not _covered(cwd, readable):
                 raise SubjectError("ACCESS_DENIED", "工作目录超出 Agent 有效读根")
             if any(
                 root.is_relative_to(path) or path.is_relative_to(root)
@@ -318,7 +320,7 @@ class WorkspaceRuns:
                 for path in excluded
             ):
                 raise SubjectError("ACCESS_DENIED", "授权范围与受保护路径重叠")
-            return Scope(
+            scope = Scope(
                 cwd,
                 read,
                 write,
@@ -327,6 +329,14 @@ class WorkspaceRuns:
                 bool(read_only),
                 bool(direct_create),
             )
+
+            if command_paths is not None:
+                return self.command_scope(project_id, scope, command_paths)
+            return scope
+
+    def command_scope(self, project_id: str, base: Scope, paths: CommandPaths) -> Scope:
+        """在基础授权上复核命令目录，私聊和项目走相同的临时挂载规则。"""
+        return command_scope(self._workspaces, project_id, base, paths)
 
     def _effective(self, root: Path, saved: str) -> tuple[Path, ...]:
         return tuple(

@@ -18,7 +18,7 @@ ROOT = TOOLS.parent
 WEB = "subject-project-web"
 SUBJECT = "ghrah-subject"
 TARGET = "linux-x86_64"
-WEB_DIGEST = "13e2b8d5a1363ab8d7114996661b93186c5217c3294ea26759093a6530fdc6a3"
+WEB_DIGEST = "5b01f4a89394bae31f1076c28cd402a8ab7816040afbaa37ee75287122964e4a"
 
 
 def _sha(file: Path) -> str:
@@ -50,7 +50,7 @@ def _inputs(args: argparse.Namespace) -> dict:
 def _build(name: str, work: Path, out: Path, source: str | None) -> dict:
     folder = work / name
     project = ROOT if name == SUBJECT else ROOT / "web"
-    argv = ["mei", "recipe", "build", project, "--out", folder]
+    argv = ["mei", "recipe", "build", project, "--target", TARGET, "--out", folder]
     if not source:
         argv.append("--development")
     subprocess.run(argv, cwd=work, check=True)
@@ -76,10 +76,10 @@ def _build(name: str, work: Path, out: Path, source: str | None) -> dict:
         {"id": "ghrah-kernel", "version": "=0.1.0-alpha.0", "revision": 4},
     ]:
         raise ValueError("运行依赖偏离已验收的 Core、Kernel 组合")
-    if meta["revision"] != 36:
-        raise ValueError(f"{name} 应与项目双包修订 36 一致")
+    if meta["revision"] != 37:
+        raise ValueError(f"{name} 应与项目双包修订 37 一致")
     if name == WEB and archive["sha256"] != WEB_DIGEST:
-        raise ValueError("项目 Web 与修订 36 的归档摘要不一致")
+        raise ValueError("项目 Web 与修订 37 的归档摘要不一致")
     for item in files:
         if _sha(folder / "stage" / item["path"]) != item["sha256"]:
             raise ValueError(f"{name} 文件内容不一致")

@@ -228,13 +228,13 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
       !host.pickDirectory && globalThis.location?.host && h("small", ["九夏服务端 ", h("bdi", globalThis.location.host)]),
       dir ? [
         h("div", { class: "pc-current-path" }, [folderIcon(), h("bdi", dir.path)]),
-        h("p", "小九可以读取这个目录和子目录中的文件。执行命令时会逐条请求批准。"),
+        h("p", "小九可读取此目录及其子目录。已授权范围内的命令会在禁网沙箱中直接执行，临时访问其他目录需确认。"),
         h("label", { class: "pc-grant" }, [
           h("input", { type: "checkbox", checked: write.value, disabled: busy || !dir.write,
             onChange(e: Event) { write.value = (e.target as HTMLInputElement).checked; } }),
-          dir.write ? "允许新建和修改文件" : "此目录只允许读取",
+          dir.write ? "允许新建、修改和删除文件" : "此目录只允许读取",
         ]),
-        write.value && h("small", "覆盖文件、补建文件夹或目录另有要求时，还会单独确认。"),
+        write.value && h("small", "命令可直接覆盖或删除文件。使用文件工具覆盖文件或补建文件夹时仍会单独确认。"),
         h("p", registeringNow ? "以后在此工作区新建的会话将使用以上权限。已有会话保持原权限。"
           : "仅影响本对话之后的任务。此前读入的内容仍保留在对话历史中。"),
         h("footer", [

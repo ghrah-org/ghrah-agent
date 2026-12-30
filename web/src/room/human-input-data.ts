@@ -41,6 +41,8 @@ export interface WorkspaceWriteInput extends InputRequest {
 
 export interface WorkspaceShellInput extends InputRequest {
   readonly kind: "workspace_shell";
+  readonly reason?: string;
+  readonly request_reason?: string;
   readonly command: string;
   readonly cwd: string;
   readonly read_roots: readonly string[];
@@ -99,7 +101,10 @@ export function isHumanInput(value: unknown): value is HumanInput {
       && typeof value.preview === "string" && typeof value.truncated === "boolean";
   }
   if (value.kind === "workspace_shell") {
-    return typeof value.command === "string" && typeof value.cwd === "string"
+    const validReason = value.reason === undefined || (typeof value.reason === "string" && !!value.reason.trim());
+    const validRequest = value.request_reason === undefined
+      || (typeof value.request_reason === "string" && !!value.request_reason.trim() && value.reason !== undefined);
+    return validReason && validRequest && typeof value.command === "string" && typeof value.cwd === "string"
       && Array.isArray(value.read_roots) && value.read_roots.every((root) => typeof root === "string")
       && Array.isArray(value.write_roots) && value.write_roots.every((root) => typeof root === "string")
       && typeof value.timeout_ms === "number" && Number.isSafeInteger(value.timeout_ms)

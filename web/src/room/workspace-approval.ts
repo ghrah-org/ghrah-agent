@@ -34,11 +34,11 @@ export const WorkspaceApproval = defineComponent({
       const request = props.request;
       const shell = request.kind === "workspace_shell";
       const operation = request.kind === "operation_request";
-      const requested = !shell && request.request_reason !== undefined;
+      const requested = request.request_reason !== undefined;
       const action = shell || operation ? "执行" : "写入";
       return h("section", {
         class: "room-human-input",
-        "aria-label": operation ? "工具执行申请" : requested ? "Workspace 文件写入申请" :
+        "aria-label": operation ? "工具执行申请" : shell && requested ? "命令临时目录授权" : requested ? "Workspace 文件写入申请" :
           shell ? "审批 Workspace Shell 执行" : "审批 Workspace 文件写入",
       }, [
         ...(operation ? [
@@ -51,7 +51,9 @@ export const WorkspaceApproval = defineComponent({
           h("p", ["Agent 申请理由 ", h("span", request.request_reason)]),
           h("p", ["有效期至 ", new Date(request.expires_at * 1000).toLocaleString()]),
         ] : shell ? [
-          h("strong", "允许执行这条命令吗？"),
+          h("strong", requested ? "允许这条命令临时访问额外目录吗？" : "允许执行这条命令吗？"),
+          request.reason && h("p", ["权限范围 ", h("span", request.reason)]),
+          requested && h("p", ["Agent 申请理由 ", h("span", request.request_reason)]),
           h("pre", { "aria-label": "Shell 命令" }, request.command),
           h("p", ["工作目录 ", h("code", request.cwd)]),
           h("p", ["读取范围 ", h("code", request.read_roots.join("、"))]),

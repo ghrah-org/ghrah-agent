@@ -11,13 +11,14 @@ import { accepted, chatList, draftEndpoint, newId, openingSelection, restoreDraf
 import { personalStyles } from "./personal-styles.ts";
 import { object } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget } from "./room/turn-data.ts";
-import { personalApproval, usePersonalHistory } from "./personal-history.ts";
+import { personalInput, usePersonalHistory } from "./personal-history.ts";
 import { useWorkspaceSidebar } from "./personal-sidebar.ts";
 import { PersonalToolbar, toolbarIcon, type ChatOrder, type ChatFilter } from "./personal-toolbar.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
-import type { ApprovalAnswer } from "./room/human-input-data.ts";
+import { HumanInputForm } from "./room/human-input-form.ts";
+import type { ApprovalAnswer, AskAnswer } from "./room/human-input-data.ts";
 import { PersonalModelMenu } from "./personal-model-menu.ts";
 import { RoomCard, roomCardStyles } from "./room/room-card.ts";
 import { attachmentErrors, turnCard } from "./room/turn-card.ts";
@@ -283,7 +284,7 @@ export const PersonalChat = defineComponent({
     function canSend(model: string) {
       return !folders.applying.value && !folders.loading.value && !folders.failed.value
         && (!folders.current.value.path || folders.current.value.available || !!attempt)
-        && !busy.value && !waiting.value && !history.stopping.value && !current.value?.archived
+        && !busy.value && !waiting.value && !history.controlling.value && !current.value?.archived
         && !history.readOnly.value && !history.failed.value && !(reading.value && !history.older.value)
         && !configuring.value && !modelError.value && !checking.value
         && !attachments.blocked.value && (!!text.value.trim() || !!attachments.ids.value.length)
@@ -448,7 +449,10 @@ export const PersonalChat = defineComponent({
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
               ...turns.value.map(t => {
                 const card = turnCard(t, name.value, history.preview(t));
-                const approval = personalApproval(t);
+                const request = personalInput(t);
+                const canRespond = !readOnly && t === target && history.canRespond.value
+                  && !history.controlling.value && !!request && request.expires_at * 1000 > history.now.value;
+                const inputKey = request && JSON.stringify([request.request_id, t.generation, t.instance_id]);
                 return h("div", { key: t.delivery_id }, [
                   message(attachments.message(t), true),
                   chat && card ? h("div", { class: "pc-message" }, [
@@ -458,11 +462,15 @@ export const PersonalChat = defineComponent({
                         ? { ...card.activity, phase: "stale" } : card.activity,
                     }),
                   ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
-                  approval && h(WorkspaceApproval, {
-                    key: approval.request_id, request: approval,
-                    canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
-                    respond: (answer: ApprovalAnswer) => history.respond(t, answer),
-                  }),
+                  request && ("questions" in request
+                    ? h(HumanInputForm, {
+                        key: inputKey, request, canRespond,
+                        respond: (answers: AskAnswer[] | null) => history.respond(t, answers),
+                      })
+                    : h(WorkspaceApproval, {
+                        key: inputKey, request, canRespond: canRespond && folders.current.value.access !== "off",
+                        respond: (answer: ApprovalAnswer) => history.respond(t, answer),
+                      })),
                   files.cards(t.delivery_id),
                 ]);
               }),
@@ -525,15 +533,15 @@ export const PersonalChat = defineComponent({
                 attachments.button(busy.value || configuring.value),
                 h(PersonalModelMenu, {
                   key: chat?.chat_id ?? "new", model, models: models.value,
-                  disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
+                  disabled: busy.value || configuring.value, locked: waiting.value || history.controlling.value,
                   checking: checking.value, failed: modelError.value,
                   onConfigure() { settingsReady.value = false; configuring.value = true; },
                   onChoose(name: string) { endpoint.value = name; edit(text.value); focus(); },
                 }),
                 waiting.value ? h("button", { class: "pc-send", key: "stop",
-                  disabled: !isTurnControlTarget(target) || history.stopping.value,
+                  disabled: !isTurnControlTarget(target) || history.controlling.value,
                   onClick: () => target && history.stop(target) },
-                history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…") :
+                history.action.value === "respond" ? "正在提交答复…" : history.controlling.value ? "正在停止…" : target ? "停止回复" : "等待回复…") :
                 h("button", { class: "pc-send", key: "send", disabled: !canSend(model) || confirm, onClick: () => send() },
                   busy.value ? "正在发送…" : attempt ? "重试" : "发送 ↑"),
               ]),

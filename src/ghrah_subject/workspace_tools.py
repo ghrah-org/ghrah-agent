@@ -1,12 +1,12 @@
 """为 Subject 的共用执行端口装配 Workspace 与受管 Shell。"""
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
 from ghrah.legacy.ability.host import HostCall, HostOffer
-from ghrah.legacy.ability.records import JsonValue, encode_tool_json
-from ghrah.legacy.agents.entity.tool_approval import ApprovedPlan
+from ghrah.legacy.ability.records import JsonValue, ToolRef, encode_tool_json
+from ghrah.legacy.agents.entity.tool_approval import ApprovedPlan, DirectPlan
 from ghrah.legacy.errors import CoreError
 from ghrah_kernel.kernel_client import KernelClient
 from ghrah_kernel.provider import ProviderFault
@@ -15,11 +15,14 @@ from .ability_hosts import HostRegistration, SubjectHosts
 from .agent_access import ProjectAgentAccess
 from .personal_workspace import PersonalWorkspace
 from .shell_execution import ShellRequest
+from .storage import SubjectError
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
+    LEGACY_SHELL,
     REQUEST_WRITES,
     SHELL,
+    SHELLS,
     WRITE,
     bundled_refs,
 )
@@ -32,27 +35,39 @@ class ShellHost:
     """保留 Shell 的独立试算和审批，复用 Workspace 的运行身份核对。"""
 
     workspace: WorkspaceHost
+    ref: ToolRef = SHELL
 
     def describe(self) -> HostOffer:
         """仅提供受管 Shell。"""
-        return HostOffer(CONTRACT, (SHELL,))
+        return HostOffer(CONTRACT, (self.ref,))
+
+    def _request(self, call: HostCall) -> ShellRequest:
+        owner, identity = self.workspace.prepare(call)
+        return ShellRequest(
+            owner,
+            **identity,
+            command=call.arguments["command"],
+            working_dir=call.arguments.get("working_dir"),
+            workspace_mode=self.ref == SHELL,
+            extra_read_dir=call.arguments.get("extra_read_dir"),
+            extra_write_dir=call.arguments.get("extra_write_dir"),
+        )
 
     async def plan(self, call: HostCall) -> dict:
-        """向 Core 提供当前命令、沙箱范围及计划标识。"""
-        if call.ref != SHELL or call.approval is not None:
+        """旧版逐次审批，新版只为超出当前授权的临时挂载生成申请。"""
+        if call.ref != self.ref or call.approval is not None:
             raise CoreError("ACCESS_DENIED", "仅允许试算未批准的 Shell 命令")
-        owner, identity = self.workspace.prepare(call)
-        preview = await self.workspace.effects.shell.plan(
-            ShellRequest(
-                owner,
-                **identity,
-                command=call.arguments["command"],
-                working_dir=call.arguments.get("working_dir"),
-            )
-        )
-        if preview["decision"] != "allow":
-            reason = preview["reason"]
-            raise CoreError(reason["code"], reason["message"])
+        try:
+            preview = await self.workspace.effects.shell.plan(self._request(call))
+            if preview["decision"] != "allow":
+                reason = preview["reason"]
+                raise CoreError(reason["code"], reason["message"])
+        except (CoreError, SubjectError) as exc:
+            if self.ref != SHELL or exc.code != "ACCESS_DENIED":
+                raise
+            return {"decision": "DENY", "reason": str(exc), "requestable": False}
+        if self.ref == SHELL and not preview["requires_approval"]:
+            return {"decision": "ALLOW", "plan_id": preview["plan_id"]}
         prompt = {
             "command": call.arguments["command"],
             **{
@@ -65,23 +80,33 @@ class ShellHost:
             raise CoreError(
                 "INVALID_ARGUMENT", "Shell 审批超过 4096 字节，请缩短命令或收窄目录范围"
             )
+        if self.ref == SHELL:
+            return {
+                "decision": "DENY",
+                "requestable": True,
+                "reason": preview["reason"],
+                "plan": prompt,
+            }
         return prompt
 
     async def invoke(self, call: HostCall) -> JsonValue:
         """核对批准和真实的启动效果后交付命令结果。"""
-        if call.ref != SHELL or not isinstance(call.approval, ApprovedPlan):
+        direct = isinstance(call.approval, DirectPlan)
+        if call.ref != self.ref or not (
+            isinstance(call.approval, ApprovedPlan) or (direct and self.ref == SHELL)
+        ):
             raise CoreError("ACCESS_DENIED", "Shell 缺少原调用批准")
-        owner, identity = self.workspace.prepare(call)
+        request = self._request(call)
         address = call.address
         call_id = sha256(
             f"{address.turn_id}:{address.model_step}:{address.position}".encode()
         ).hexdigest()
         command = call.arguments["command"]
         result = await self.workspace.effects.shell.execute(
-            ShellRequest(
-                owner, **identity, command=command, working_dir=call.arguments.get("working_dir")
-            ),
-            **asdict(call.approval),
+            request,
+            plan_id=call.approval.plan_id,
+            expires_at=None if direct else call.approval.expires_at,
+            direct=direct,
             call_id=call_id,
             authorize=call.authorize,
         )
@@ -101,7 +126,9 @@ def workspace_hosts(
 ) -> SubjectHosts:
     """以原有的服务身份与契约共同发布文件操作和 Shell。"""
     refs = BUNDLED_REFS if package_root is None else bundled_refs(package_root)
-    workspace = WorkspaceHost(effects, access, tuple(ref for ref in refs if ref != SHELL), personal)
+    workspace = WorkspaceHost(
+        effects, access, tuple(ref for ref in refs if ref not in SHELLS), personal
+    )
     registrations = []
     if workspace.refs:
         approvals = (WRITE,) if WRITE in refs else ()
@@ -115,9 +142,16 @@ def workspace_hosts(
                 effectful=(*approvals, *requests),
             )
         )
-    if SHELL in refs:
-        shell = ShellHost(workspace)
+    if LEGACY_SHELL in refs:
+        shell = ShellHost(workspace, LEGACY_SHELL)
         registrations.append(
-            HostRegistration(shell, shell.plan, approvals=(SHELL,), effectful=(SHELL,))
+            HostRegistration(
+                shell, shell.plan, approvals=(LEGACY_SHELL,), effectful=(LEGACY_SHELL,)
+            )
+        )
+    if SHELL in refs:
+        current = ShellHost(workspace)
+        registrations.append(
+            HostRegistration(current, current.plan, requests=(SHELL,), effectful=(SHELL,))
         )
     return SubjectHosts(caller, core, CONTRACT, tuple(registrations))
