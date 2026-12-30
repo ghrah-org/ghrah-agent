@@ -22,7 +22,7 @@ export type Phase =
   | { kind: "failed" | "aborted" | "rolled_back"; reason: string | null }
   | { kind: "interrupted" }
   | { kind: "waiting_hitl"; since: string }
-  | { kind: "waiting_human_input" }
+  | { kind: "waiting_human_input"; awaitingAnswer?: boolean }
   | { kind: "acting"; abilityClass: NodeClass; step: number }
   | { kind: ActivityPhase }
   | { kind: "idle" };
@@ -52,7 +52,7 @@ export function derivePhase(
         since: turn.waiting_since ?? turn.opened_at,
       };
     case "waiting_human_input":
-      return { kind: "waiting_human_input" };
+      return { kind: "waiting_human_input", awaitingAnswer: !!turn.awaitingAnswer };
     case "open": {
       const step = nodes.findIndex(node => node.metadata.status === "running");
       if (step >= 0) return {

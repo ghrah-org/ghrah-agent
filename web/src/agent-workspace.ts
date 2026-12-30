@@ -312,7 +312,7 @@ export const AgentWorkspace = defineComponent({
           editable && !current.file_policy && directoryForm(current, legacyDisabled),
           h("h5", current.file_policy ? "Shell 显式路径授权" : "显式路径授权"),
           h("p", current.file_policy
-            ? "下方路径只供 Shell 沙箱使用，文件权限模式不会增加命令执行权限。"
+            ? "下方路径只供 Shell 沙箱使用。新版命令可在授权范围内直接执行，包括修改和删除可写目录下的文件。"
             : "路径授权只决定可访问的范围。请在能力管理中授权相应的文件工具，写入还需遵守挂载和审批规则。"),
           grantList(current, legacyDisabled),
           editable && [

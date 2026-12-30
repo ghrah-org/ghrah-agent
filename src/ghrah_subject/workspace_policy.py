@@ -24,6 +24,7 @@ class Scope:
     blocked_writes: tuple[Path, ...] = ()
     policy_revision: int | None = None
     personal_grant: tuple[str, ...] = ()
+    shell_extension: tuple[str, Path] | None = None
 
 
 _MODES = ("workspace_read", "read_only", "workspace_write", "full_access")

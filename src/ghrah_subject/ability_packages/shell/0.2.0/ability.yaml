@@ -1,0 +1,90 @@
+format: ghrah.ability-definition
+schema_version: '2'
+identity:
+  namespace: ghrah
+  name: shell
+  version: 0.2.0
+title: Shell
+description: 在当前工作区的禁网沙箱中执行命令。
+members:
+- namespace: ghrah
+  name: shell
+  member: ghrah.shell.execute_command
+  type: operation
+  version: 0.2.0
+  ability_type: external
+  data:
+    title: Execute Command
+    description: 在已授权的工作区内直接执行禁网命令。优先使用现有文件工具。需要额外目录时，显式指定一个 extra_read_dir 或 extra_write_dir 及 request_reason，仅申请本次访问。命令文本不自动扩大权限，失败后不要盲目重试。
+    input_schema:
+      additionalProperties: false
+      properties:
+        command:
+          description: 按当前平台输入命令，Windows 使用 PowerShell 7，Linux 使用 /bin/sh。
+          type: string
+        working_dir:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          description: 工作目录，默认为当前工作区。区外绝对路径默认申请只读。
+        extra_read_dir:
+          type: string
+          minLength: 1
+          description: 本次额外读取的已有目录绝对路径
+        extra_write_dir:
+          type: string
+          minLength: 1
+          description: 本次额外读写的已有目录绝对路径，不能解除工作区只读限制
+      required:
+      - command
+      type: object
+    output_schema:
+      additionalProperties: false
+      properties:
+        exit_code:
+          description: Process exit code
+          type: integer
+        stdout:
+          description: Standard output, folded when it exceeds the line limit
+          type: string
+        stderr:
+          description: Standard error
+          type: string
+        timed_out:
+          description: Whether the command exceeded its timeout
+          type: boolean
+        command:
+          description: Command that was executed
+          type: string
+        working_dir:
+          description: Working directory; empty when the caller omitted one
+          type: string
+        receipt:
+          description: Subject execution receipt and observed effects.
+          type: object
+      required:
+      - exit_code
+      - stdout
+      - stderr
+      - timed_out
+      - command
+      - working_dir
+      - receipt
+      type: object
+    tags:
+    - execution
+    - shell
+    effects:
+    - process:spawn
+    permissions:
+      shell_access: true
+    resources: {}
+    execution:
+      mode: request
+      timeout_ms: 305000
+      cancellation: unsupported
+      on_revoke: drain
+      retry: never
+    expose: true
+    path: ghrah/shell/0.2.0/operations/execute_command.py

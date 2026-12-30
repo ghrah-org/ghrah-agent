@@ -7,6 +7,7 @@ from .. import appearance, storage_settings
 from ..ability_choices import ACTION as ABILITY_CHOICES
 from ..project_agents import ACTIONS as PROJECT_AGENT_ACTIONS
 from ..protocol import BROWSER, MOUNT, PERSONAL_ACTIONS
+from ..service.personal_chat import PersonalChat
 from ..template_protocol import template_route_path
 from . import room_attachments, room_chat
 from .declarations import (
@@ -29,6 +30,16 @@ class RoomBrowser:
     archive_history: bool
     human_input: bool
     attachments: bool
+
+
+def configure_personal(service: PersonalChat, published: frozenset[str], catalog: bool) -> None:
+    """按已发布的动作独立装配私聊问答、技能设置和附件。"""
+    members = {"project_agent_ability_list", "project_agent_ability_update_members"} <= published
+    service.ask_enabled = members and room_chat.RESPOND in published
+    service.skills_enabled = (
+        members and catalog and {"personal_chat_skills", "personal_chat_skill_set"} <= published
+    )
+    service.attachments_enabled = {"personal_chat_draft", *room_attachments.ACTIONS} <= published
 
 
 def room_browser(config: dict, allowed: Collection[str]) -> RoomBrowser:

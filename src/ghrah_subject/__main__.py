@@ -49,7 +49,7 @@ from .bootstrap.declarations import (
 )
 from .bootstrap.lifecycle import expire_uploads, recover_creations
 from .bootstrap.provider_host import invoke_template, template_context
-from .bootstrap.publication import browser_publication, room_browser
+from .bootstrap.publication import browser_publication, configure_personal, room_browser
 from .bootstrap.room_queries import room_queries
 from .bootstrap.rooms import attachment_commands, room_bindings
 from .bootstrap.validation import (
@@ -60,7 +60,7 @@ from .bootstrap.validation import (
 )
 from .config import resolve_launch
 from .entity.common import CallContext
-from .personal_abilities import PersonalSkills
+from .personal_abilities import PersonalAbilities
 from .personal_workspace import PersonalWorkspace
 from .project_agents import BASE_BROWSER_ACTIONS, TURN_ADMISSION
 from .project_agents import USAGE as AGENT_USAGE
@@ -206,9 +206,9 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
             if rooms.chat and PERSONAL_REQUIRED <= set(observer_actions):
                 browser_actions.extend(PERSONAL_ACTIONS)
                 store = PersonalStore(db)
-                skills = PersonalSkills(worker.caller, ability_catalog, personal_step, store)
+                abilities = PersonalAbilities(worker.caller, ability_catalog, personal_step, store)
                 personal = PersonalChatFacade(
-                    PersonalChat(store, personal_step, personal_lock, skills)
+                    PersonalChat(store, personal_step, personal_lock, abilities)
                 )
             dispatcher = compose_templates(
                 db,
@@ -303,20 +303,7 @@ async def run(*, manage_hosts: Callable[[SubjectHosts], Awaitable[None]] | None 
                 rooms,
             )
             if personal:
-                personal.service.skills_enabled = (
-                    bool(ability_catalog)
-                    and {
-                        "personal_chat_skills",
-                        "personal_chat_skill_set",
-                        "project_agent_ability_list",
-                        "project_agent_ability_update_members",
-                    }
-                    <= published_actions
-                )
-                personal.service.attachments_enabled = {
-                    "personal_chat_draft",
-                    *room_attachments.ACTIONS,
-                } <= published_actions
+                configure_personal(personal.service, published_actions, bool(ability_catalog))
             if (
                 published_actions.intersection(PERSONAL_ACTIONS)
                 and not PERSONAL_REQUIRED <= published_actions

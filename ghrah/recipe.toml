@@ -40,7 +40,7 @@ to = "abilities/workspace/"
 
 [packages.ghrah-subject]
 version = "0.3.0-alpha.0"
-revision = 32
+revision = 35
 summary = "Subject 项目服务"
 license = "Apache-2.0"
 maintainers = ["ghrah"]
@@ -55,5 +55,5 @@ files = [
     { path = "services/subject-instance-settings.toml", format = "ghrah-service" },
     { path = "services/subject-navigation.toml", format = "ghrah-service" },
     { path = "services/subject-settings.toml", format = "ghrah-service" },
-    { path = "abilities/workspace/", export = "workspace-abilities", format = "ability-definitions", members = ["fs/0.2.0/ability.yaml","fs/0.3.0/ability.yaml","fs/0.4.0/ability.yaml","fs/ability.yaml","host.toml","shell/ability.yaml"] },
+    { path = "abilities/workspace/", export = "workspace-abilities", format = "ability-definitions", members = ["fs/0.2.0/ability.yaml","fs/0.3.0/ability.yaml","fs/0.4.0/ability.yaml","fs/ability.yaml","host.toml","shell/0.2.0/ability.yaml","shell/ability.yaml"] },
 ]

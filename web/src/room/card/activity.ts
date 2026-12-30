@@ -46,7 +46,7 @@ export function directProgress(phase: Phase, nodes: readonly ActionNode[], previ
   if (active) label = running.length > 1 ? "正在执行 " + running.length + " 个工具" : "正在" + actionOf(active).label;
   else if (phase.kind === "done" && nodes.length) label = nodes.length + " 次工具调用";
   else if (phase.kind === "aborted") label = "已停止回复";
-  else if (phase.kind === "waiting_human_input") label = "等待确认";
+  else if (phase.kind === "waiting_human_input") label = phase.awaitingAnswer ? "等待答复" : "等待确认";
   else if (draft) label = "正在回复";
   else if (phase.kind === "generating") label = nodes.some(n => nodeStatus(n) === "queued")
     ? "工具等待执行" : "等待模型响应";

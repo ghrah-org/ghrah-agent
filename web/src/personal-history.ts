@@ -9,12 +9,15 @@ import { usePreviews } from "./room/previews.ts";
 import { decodeTranscript } from "./room/project-room.ts";
 import { readTurnDetail } from "./room/room-turn-detail.ts";
 import { object } from "./room/attachment-data.ts";
-import type { ApprovalAnswer } from "./room/human-input-data.ts";
+import type { ApprovalAnswer, AskAnswer } from "./room/human-input-data.ts";
 import { isTurnControlTarget, sameTurn, type TurnData } from "./room/turn-data.ts";
 
-export function personalApproval(turn: TurnData) {
+type PersonalAnswer = AskAnswer[] | ApprovalAnswer | null;
+
+export function personalInput(turn: TurnData) {
   const request = turn.human_input;
   if (turn.state !== "paused" || turn.error !== "WAITING_HUMAN_INPUT") return;
+  if (request && "questions" in request) return request.kind === undefined || request.kind === "ask" ? request : undefined;
   if (request?.kind === "workspace_write" || request?.kind === "workspace_shell") return request;
 }
 
@@ -31,12 +34,13 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   const before = ref<string | null>(null);
   const failed = ref(false);
   const earlierFailed = ref(false);
-  const stopping = ref(false);
+  const action = ref<"stop" | "respond" | null>(null);
+  const controlling = computed(() => !!action.value);
   const stopFailed = ref(false);
   const canRespond = ref(false);
   const readOnly = ref(false);
   const preview = usePreviews(host, () => current.value?.archived || failed.value || readOnly.value
-    || stopping.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
+    || controlling.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
   let timer: number | undefined;
   let compactPage = false;
   let reader: AbortController | undefined;
@@ -47,7 +51,8 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     reader?.abort();
     control?.abort();
     window.clearTimeout(timer);
-    reading.value = older.value = stopping.value = readOnly.value = false;
+    action.value = null;
+    reading.value = older.value = readOnly.value = false;
     failed.value = earlierFailed.value = stopFailed.value = false;
     before.value = null;
     turns.value = [];
@@ -93,7 +98,10 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (earlier) el.scrollTop = top + el.scrollHeight - height;
       else if (bottom) el.scrollTop = el.scrollHeight;
     } catch {
-      if (!signal.aborted) error.value = true;
+      if (!signal.aborted) {
+        error.value = true;
+        if (!earlier) canRespond.value = false;
+      }
     } finally {
       if (!signal.aborted) {
         reading.value = older.value = false;
@@ -107,11 +115,11 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   async function stop(target: TurnData) {
     const chat = current.value;
     if (!chat || chat.archived || target !== active.value || target.room_id !== chat.room_id
-      || stopping.value || !isTurnControlTarget(target)) return;
+      || controlling.value || !isTurnControlTarget(target)) return;
     const { agent_id, branch_id, turn_id, delivery_id, instance_id, generation } = target;
     control = new AbortController();
     const { signal } = control;
-    stopping.value = true;
+    action.value = "stop";
     stopFailed.value = false;
     try {
       await api.call("project-agent-turn-abort", {
@@ -122,31 +130,36 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     finally {
       if (!signal.aborted) {
         await read();
-        if (!signal.aborted) stopping.value = false;
+        if (!signal.aborted) action.value = null;
       }
     }
   }
-  async function respond(target: TurnData, answers: ApprovalAnswer) {
+  async function respond(target: TurnData, answers: PersonalAnswer) {
     const chat = current.value;
     const turn = active.value;
-    const request = turn && personalApproval(turn);
-    if (!chat || chat.archived || !canRespond.value || stopping.value || !turn || !sameTurn(turn, target)
-      || turn.room_id !== chat.room_id || !request
-      || request.kind !== target.human_input?.kind || request.request_id !== target.human_input.request_id) throw new Error("审批请求已失效");
+    const request = turn && personalInput(turn);
+    const original = personalInput(target);
+    if (!chat || chat.archived || !canRespond.value || controlling.value || !turn || !sameTurn(turn, target)
+      || turn.room_id !== chat.room_id || !request || !original || request.expires_at * 1000 <= Date.now()
+      || (request.kind ?? "ask") !== (original.kind ?? "ask") || request.request_id !== original.request_id) {
+      throw new Error("答复请求已失效");
+    }
+    const kind = request.kind ?? "ask";
+    if ((kind === "ask") !== (answers === null || Array.isArray(answers))) throw new Error("答复类型不匹配");
     control = new AbortController();
     const { signal } = control;
-    stopping.value = true;
+    action.value = "respond";
     try {
       const result = await host.request("/api/project-room/respond", "POST", {
         body: { project_id: chat.project_id, room_id: chat.room_id, agent_id: turn.agent_id,
-          kind: request.kind, request_id: request.request_id, answers }, signal,
+          kind, request_id: request.request_id, answers }, signal,
       });
-      if (!object(result) || result.request_id !== request.request_id) throw new Error("审批回执不符");
+      if (!object(result) || result.request_id !== request.request_id) throw new Error("答复回执不符");
     } finally {
       if (!signal.aborted) await read();
-      if (!signal.aborted) stopping.value = false;
+      if (!signal.aborted) action.value = null;
     }
   }
   return { log, now, turns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
-    stopping, stopFailed, readOnly, reset, read, stop };
+    controlling, action, stopFailed, readOnly, reset, read, stop };
 }

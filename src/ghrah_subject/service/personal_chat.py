@@ -40,12 +40,13 @@ from ..entity.template_config import is_endpoint_name
 type Call = Callable[[CallContext, str, dict], Awaitable[dict]]
 
 
-class Skills(Protocol):
+class Abilities(Protocol):
     async def page(self, ctx: CallContext, agent: dict) -> SkillPage: ...
     async def change(
         self, ctx: CallContext, agent: dict, request: PersonalChatSkillSetInputDTO
     ) -> bool: ...
-    async def prepare(self, ctx: CallContext, agent: dict) -> None: ...
+    async def prepare_ask(self, ctx: CallContext, agent: dict) -> None: ...
+    async def prepare_skills(self, ctx: CallContext, agent: dict) -> None: ...
     async def available(self, ctx: CallContext, agent: dict) -> bool: ...
 
 
@@ -90,8 +91,11 @@ def require_idle(page: dict) -> None:
 
 
 class PersonalChat:
-    def __init__(self, store: Store, call: Call, lifecycle: asyncio.Lock, skills: Skills) -> None:
-        self.skills = skills
+    def __init__(
+        self, store: Store, call: Call, lifecycle: asyncio.Lock, abilities: Abilities
+    ) -> None:
+        self.abilities = abilities
+        self.ask_enabled = False
         self.documents: Documents | None = None
         self.directory_selection = False
         self.attachments_enabled = False
@@ -126,11 +130,11 @@ class PersonalChat:
             agent = {"project_id": a.project_id, "agent_id": a.agent_id}
             steps = ("discovery", "meeting")
             pending = [step for step in steps if not self.store.setup_done(a.agent_id, step)]
-            await self.skills.prepare(ctx, agent)
+            await self.abilities.prepare_skills(ctx, agent)
             changed = not before.agent_id or any(
                 self.store.setup_done(a.agent_id, step) for step in pending
             )
-            return PersonalChatSkillsOutputDTO(await self.skills.page(ctx, agent), changed)
+            return PersonalChatSkillsOutputDTO(await self.abilities.page(ctx, agent), changed)
 
     async def set_skill(
         self, ctx: CallContext, request: PersonalChatSkillSetInputDTO
@@ -143,7 +147,7 @@ class PersonalChat:
             if not a or not a.agent_id:
                 raise SubjectError("REVISION_CONFLICT", "请先打开技能列表")
             agent = {"project_id": a.project_id, "agent_id": a.agent_id}
-            changed = await self.skills.change(ctx, agent, request)
+            changed = await self.abilities.change(ctx, agent, request)
             return PersonalChatSkillSetOutputDTO(
                 SkillSelection(request.key, request.enabled), changed
             )
@@ -159,12 +163,13 @@ class PersonalChat:
         agent = {"project_id": assistant.project_id, "agent_id": assistant.agent_id}
         return PersonalChatFilesOutputDTO(
             workspace=page.workspace,
-            skill=await self.skills.available(ctx, agent),
+            skill=await self.abilities.available(ctx, agent),
             items=page.items,
             next_before=page.next_before,
             data=page.data,
             next_offset=page.next_offset,
             shell_unavailable=page.shell_unavailable,
+            shell_backend=page.shell_backend,
         )
 
     def _confirmed(self, chat_id: str) -> Conversation:
@@ -462,9 +467,10 @@ class PersonalChat:
                 address = chat.address(a)
                 async with self.lifecycle:
                     self.store.membership(chat, a)
-                    await self.skills.prepare(
-                        ctx, {"project_id": a.project_id, "agent_id": a.agent_id}
-                    )
+                    agent = {"project_id": a.project_id, "agent_id": a.agent_id}
+                    if self.ask_enabled:
+                        await self.abilities.prepare_ask(ctx, agent)
+                    await self.abilities.prepare_skills(ctx, agent)
                     if self.documents is not None:
                         await self.documents.prepare(ctx, address, req)
                     if req.mode == "new":

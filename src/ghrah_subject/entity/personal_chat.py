@@ -230,6 +230,7 @@ class ArtifactPage:
     data: str | None = None
     next_offset: int | None = None
     shell_unavailable: str | None = None
+    shell_backend: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,3 +242,4 @@ class PersonalChatFilesOutputDTO:
     data: str | None = None
     next_offset: int | None = None
     shell_unavailable: str | None = None
+    shell_backend: str | None = None

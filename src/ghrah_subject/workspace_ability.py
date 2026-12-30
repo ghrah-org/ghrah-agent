@@ -12,12 +12,14 @@ __all__ = [
     "BUNDLED_REFS",
     "CONTRACT",
     "FILE_REFS",
+    "LEGACY_SHELL",
     "PAGED_READS",
     "READONLY",
     "READS",
     "REQUEST_WRITE",
     "REQUEST_WRITES",
     "SHELL",
+    "SHELLS",
     "WRITE",
     "bundled_refs",
 ]
@@ -28,7 +30,9 @@ _COMPLETE = "0.4.0"
 WRITE = ToolRef(_FS, "0.1.0", "write_file")
 REQUEST_WRITE = ToolRef(_FS, "0.3.0", "write_file")
 REQUEST_WRITES = (REQUEST_WRITE, ToolRef(_FS, _COMPLETE, "write_file"))
-SHELL = ToolRef("ghrah.shell", "0.1.0", "execute_command")
+LEGACY_SHELL = ToolRef("ghrah.shell", "0.1.0", "execute_command")
+SHELL = ToolRef("ghrah.shell", "0.2.0", "execute_command")
+SHELLS = (LEGACY_SHELL, SHELL)
 PAGED_READS = tuple(
     ToolRef(_FS, version, member)
     for version in ("0.2.0", _COMPLETE)
@@ -52,18 +56,22 @@ def bundled_refs(root: Traversable) -> tuple[ToolRef, ...]:
             continue
         expected = tuple(
             ref
-            for ref in (*READS, WRITE, *REQUEST_WRITES, SHELL)
+            for ref in (*READS, WRITE, *REQUEST_WRITES, *SHELLS)
             if ref.package == package and ref.version == version
         )
         if (
             not expected
             or sorted(item["readonly"]) != sorted(ref.member for ref in expected if ref in READS)
             or item.get("requests", {})
-            != {ref.member: "workspace_write" for ref in expected if ref in REQUEST_WRITES}
+            != {
+                ref.member: "workspace_shell" if ref == SHELL else "workspace_write"
+                for ref in expected
+                if ref in (*REQUEST_WRITES, SHELL)
+            }
             or item.get("approvals", {})
             != {
                 ref.member: kind
-                for ref, kind in ((WRITE, "workspace_write"), (SHELL, "workspace_shell"))
+                for ref, kind in ((WRITE, "workspace_write"), (LEGACY_SHELL, "workspace_shell"))
                 if ref in expected
             }
         ):

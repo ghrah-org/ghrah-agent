@@ -22,7 +22,12 @@ async def test_personal_chat_first_send(tmp_path):
 
     async def infer(request):
         body = await request.json()
-        assert {t["function"]["name"] for t in body["tools"]} == {"search_skills", "load_skill"}
+        assert {t["function"]["name"] for t in body["tools"]} == {
+            "search_skills",
+            "load_skill",
+            "ask",
+            "read_payload",
+        }
         calls.append(
             (
                 body["model"],

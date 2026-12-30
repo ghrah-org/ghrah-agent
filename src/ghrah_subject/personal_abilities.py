@@ -19,10 +19,14 @@ from .entity.personal_chat import PersonalChatSkillSetInputDTO, SkillGroup, Skil
 from .entity.template_catalog import AbilitySnapshot
 from .service.personal_chat import Call, Store
 from .service.templates.catalog import catalog_packages
+from .workspace_ability import LEGACY_SHELL, SHELL
 
 _LOG = logging.getLogger(__name__)
 
 MEETING = ("jiuxia.office", "0.1.0", "meeting-notes")
+DEFAULT_SHELL = SHELL
+ASK = ("ghrah.human_input", "0.1.0", "ask")
+READ_PAYLOAD = ("ghrah.core", "0.6.0", "read_payload")
 DISCOVERY = [("ghrah.skill", "0.1.0", name) for name in ("search_skills", "load_skill")]
 FILES = [
     ("ghrah.fs", "0.4.0", name)
@@ -122,7 +126,49 @@ async def add_members(
     return True
 
 
-class PersonalSkills:
+async def prepare_default_shell(
+    ctx: CallContext, call: Call, agent: dict, *, registered: bool
+) -> bool:
+    """初装和升级使用同一精确版本。已登记的助手只迁移仍启用的默认绑定。"""
+    target = DEFAULT_SHELL
+    if not registered:
+        return await add_members(
+            ctx, call, agent, [(target.package, target.version, target.member)]
+        )
+    page = await call(ctx, "project_agent_ability_list", {**agent, "cursor": None})
+    if page.get("next_cursor"):
+        raise SubjectError("ABILITY_UNAVAILABLE", "无法核对完整命令绑定")
+    candidates = [
+        item
+        for item in page["items"]
+        if item["ref"]["package"] == LEGACY_SHELL.package and _key(item)[2] == LEGACY_SHELL.member
+    ]
+    if len(candidates) != 1:
+        return True
+    old = candidates[0]
+    if (
+        old["ref"]["version"] != LEGACY_SHELL.version
+        or not _available(old)
+        or not old["bind"]
+        or not old["visible"]
+        or old["bindings"] != [LEGACY_SHELL.member]
+    ):
+        return True
+    members = [_preserve(item) for item in page["items"]]
+    members[page["items"].index(old)]["ref"] = {**old["ref"], "version": target.version}
+    await call(
+        ctx,
+        "project_agent_ability_update_members",
+        {
+            **agent,
+            "members": members,
+            "expected_revision": page["revision"],
+        },
+    )
+    return True
+
+
+class PersonalAbilities:
     """仅在首次装配时补充默认成员，后续所有权限和可用性均回读 Core。"""
 
     def __init__(self, caller: KernelClient, catalog: str | None, call: Call, store: Store):
@@ -131,7 +177,32 @@ class PersonalSkills:
         self.call = call
         self.store = store
 
-    async def prepare(self, ctx: CallContext, agent: dict) -> None:
+    async def prepare_ask(self, ctx: CallContext, agent: dict) -> None:
+        """只给首次接入问答的助手补缺，尊重既有成员、别名和撤权。"""
+        key = agent["agent_id"]
+        if self.store.setup_done(key, "ask"):
+            return
+        try:
+            page = await self.call(ctx, "project_agent_ability_list", {**agent, "cursor": None})
+            if page.get("next_cursor"):
+                return
+            existing = {(pkg, name) for pkg, _, name in map(_key, page["items"])}
+            names = {name for row in page["items"] for name in row["bindings"]}
+
+            def missing(ref: tuple[str, str, str]) -> bool:
+                package, _, member = ref
+                return (package, member) not in existing and member not in names
+
+            if missing(ASK):
+                # 长答复可能只有正文引用，读取范围由 Core 固定在原分支。
+                targets = [ASK, READ_PAYLOAD] if missing(READ_PAYLOAD) else [ASK]
+                if not await add_members(ctx, self.call, agent, targets, page=page):
+                    return
+            self.store.finish_setup(key, "ask")
+        except SubjectError as error:
+            _LOG.warning("个人助手问答暂不可用 (%s)", error.code)
+
+    async def prepare_skills(self, ctx: CallContext, agent: dict) -> None:
         """按助手身份去重。没有导入权限时仍保留通用发现工具和普通对话。"""
         key = agent["agent_id"]
         if self.store.setup_done(key, "meeting"):

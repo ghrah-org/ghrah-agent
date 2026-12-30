@@ -30,7 +30,7 @@ from ghrah_subject.sandbox import (
 )
 from ghrah_subject.shell_execution import ShellRequest
 from ghrah_subject.storage import open_database
-from ghrah_subject.workspace_ability import SHELL
+from ghrah_subject.workspace_ability import LEGACY_SHELL
 from ghrah_subject.workspace_effects import WorkspaceEffects
 from ghrah_subject.workspace_runs import WorkspaceRuns
 from ghrah_subject.workspace_tools import ShellHost
@@ -41,6 +41,7 @@ class RecordingSandbox:
     """可在任一阶段挂起，不启动真实进程。"""
 
     backend = "recording"
+    shell_program = ("/bin/sh", "-c")
 
     def __init__(self):
         self.starts = []
@@ -479,9 +480,10 @@ async def test_shell_approval_exact_encoded_budget(workspace):
         SimpleNamespace(
             prepare=lambda _: (request.owner, identity),
             effects=WorkspaceEffects(runs, sandbox=backend),
-        )
+        ),
+        LEGACY_SHELL,
     )
-    call = SimpleNamespace(ref=SHELL, approval=None, arguments={"command": '中文"\\'})
+    call = SimpleNamespace(ref=LEGACY_SHELL, approval=None, arguments={"command": '中文"\\'})
     prompt = await host.plan(call)
     call.arguments["command"] += "x" * (4096 - len(encode_tool_json(prompt).encode()))
     exact = await host.plan(call)
@@ -526,3 +528,77 @@ async def test_personal_shell_revoke_only_its_own_branch(workspace, stage):
         backend.resume.set()
         assert (await two).reported_effect == "EFFECT_OCCURRED"
     assert len(backend.starts) == 1 + int(stage == "running")
+
+
+@pytest.mark.skipif(not linux_sandbox.backend_available(), reason="需要 Linux Bubblewrap")
+async def test_workspace_shell_direct_and_one_shot_mounts(workspace, tmp_path):
+    """新旧计划不能互用，区外目录的授权不能靠直接派发取得。"""
+    runs, original, root, _ = workspace
+    shell = WorkspaceEffects(runs).shell
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    request = replace(original, workspace_mode=True, command="pwd")
+    direct = await shell.plan(request)
+    assert not direct["requires_approval"]
+    assert (
+        direct["plan_id"] != (await shell.plan(replace(request, workspace_mode=False)))["plan_id"]
+    )
+    assert direct == await shell.plan(replace(request, extra_read_dir=str(root)))
+    assert direct == await shell.plan(replace(request, extra_write_dir=str(root)))
+    with pytest.raises(ProviderFault, match="凭据"):
+        await execute(shell, request, direct)
+
+    expanded = replace(request, working_dir=str(extra))
+    plan = await shell.plan(expanded)
+    assert plan["requires_approval"] and str(extra) in plan["read_roots"]
+    assert plan["write_roots"] == [str(root)]
+    with pytest.raises(ProviderFault, match="凭据"):
+        await shell.execute(
+            expanded, call_id="test", plan_id=plan["plan_id"], direct=True, expires_at=None
+        )
+    with pytest.raises(ProviderFault, match="执行范围"):
+        await execute(shell, replace(expanded, extra_write_dir=str(extra)), plan)
+    extra.rename(tmp_path / "moved")
+    extra.mkdir()
+    with pytest.raises(ProviderFault, match="执行范围"):
+        await execute(shell, expanded, plan)
+    for invalid in (str(tmp_path), str(tmp_path / "db"), str(root / ".."), "/proc", "/"):
+        view = await shell.plan(replace(request, extra_read_dir=invalid))
+        assert view["decision"] == "deny"
+    runs.configure(
+        project_id=request.project_id,
+        agent_id=request.agent_id,
+        expected_revision=2,
+        override=None,
+        read_roots=[str(root)],
+        write_roots=[],
+    )
+    with pytest.raises(ProviderFault, match="执行范围"):
+        await shell.execute(
+            request, call_id="test", plan_id=direct["plan_id"], direct=True, expires_at=None
+        )
+    assert (await shell.plan(replace(request, extra_write_dir=str(root))))["decision"] == "deny"
+    subdir = root / "selected"
+    subdir.mkdir()
+    runs.configure(
+        project_id=request.project_id,
+        agent_id=request.agent_id,
+        expected_revision=3,
+        override=None,
+        read_roots=[str(subdir)],
+        write_roots=[],
+    )
+    assert (await shell.plan(request))["decision"] == "deny"
+    only = await shell.plan(replace(request, working_dir="selected"))
+    assert only["read_roots"] == [str(subdir)] and not only["requires_approval"]
+
+
+async def test_workspace_shell_fails_closed_without_backend(workspace, monkeypatch):
+    runs, original, *_ = workspace
+    shell = WorkspaceEffects(runs).shell
+    request = replace(original, workspace_mode=True)
+    monkeypatch.setattr(linux_sandbox, "backend_available", lambda: False)
+    assert (await shell.plan(request))["reason"]["code"] == "SANDBOX_UNAVAILABLE"
+    with pytest.raises(ProviderFault) as error:
+        await shell.execute(request, call_id="test", plan_id="stale", direct=True, expires_at=None)
+    assert (error.value.code, error.value.effect) == ("SANDBOX_UNAVAILABLE", "NO_EFFECT")
