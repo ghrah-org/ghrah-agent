@@ -56,7 +56,7 @@ export const personalStyles = `
 .subject-direct .pc-main { min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
 .subject-direct header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--pc-line) }
 .subject-direct strong { flex: none; font-size: 1.1em }
-.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 36px; height: 36px; flex: none }
+.subject-direct .pc-avatar { display: block; width: 36px; height: 36px; flex: none; filter: drop-shadow(0 1px 1px #57223324) }
 .subject-direct .pc-options { margin-inline-start: auto; flex: none }
 .subject-direct dialog {
   width: min(390px,92%); padding: 24px; border: 1px solid var(--pc-line); border-radius: 18px;
@@ -115,7 +115,7 @@ export const personalStyles = `
 .subject-direct .pc-history { overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; padding: 22px 0 }
 .subject-direct .pc-width { width: min(820px,92%); margin-inline: auto }
 .subject-direct .pc-width:has(.pc-greeting) { margin-block: auto }
-.subject-direct .illustration { display: block; width: min(260px,58%); margin: 0 0 18px 5% }
+.subject-direct .illustration { display: block; width: min(260px,58%); aspect-ratio: 340 / 208; margin: 0 0 18px 5% }
 .subject-direct .pc-message { display: flex; margin: 15px 0; gap: 12px; align-items: start }
 .subject-direct .pc-bubble { background: var(--pc-faint); border-radius: 4px 16px 16px; padding: 11px 16px;
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: 86%; line-height: 1.8; font-size: 1.06em }

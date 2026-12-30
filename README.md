@@ -6,7 +6,7 @@ ghrah-agent 提供默认助手私聊、项目、Room、工作区挂载、Agent �
 
 在启用完整 Agent 能力的组合中，打开 Agent 即可给小九发消息。上次选中的项目和标签会保留在「项目工作台」，需要时从对话侧栏打开。指定 Room 的链接和借用中的窗口仍进入对应工作台。对话列表读取失败时可以原地重试。只有一个模型时自动选中，有多个时在发送按钮旁选择。没有模型时，点发送按钮旁的“连接模型”打开 AgentConf Client。选供应商，按需填写连接信息并启用模型。点“返回对话”后自动刷新列表，草稿和输入焦点保留。已有模型时，展开模型菜单，点底部的“模型设置”即可打开连接页。已发出的对话沿用原模型，端点失效时可重连或选择其他模型。首次发送时才会装配助手和分支。超时后用原消息重试可取回同一次投递的回执。助手被手动停用后，需要明确选择“启动并发送”。
 
-使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 30 和 Web 修订 32。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
+使用支持流式输出的 OpenAI 兼容 Chat Completions 或 Responses 端点时，私聊和 Room 会在回复完成前展示正在生成的文字。长回复预览保留最近 8 KiB，开头的省略号表示前文已收起。完成后可阅读完整的 Markdown 回复。停止或失败会撤回未完成的文字。此组合使用 Core 修订 30 和 Web 修订 36。项目服务从修订 14 开始支持 Chat Completions，从修订 15 开始支持 Responses。旧组合保留整条回复。
 
 点击「查看过程」可以回看各次工具调用前的中间回复、模型公开的思考摘要和工具状态。私聊有正文或摘要时默认展开。只收到思考信号时显示「已思考」，不保存隐藏推理。只有完整且已采用的模型步骤才进入历史，重启后仍可查看。旧记录可以恢复已经保存的工具前正文。
 
@@ -104,8 +104,8 @@ python3.15 -I -B tools/deliver.py --kernel "$KERNEL" --manager "$MANAGER" \
 
 | 包或入口 | 版本或职责 | 依赖及边界 |
 | --- | --- | --- |
-| ghrah-subject | 0.3.0-alpha.0 修订 32，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 30、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
-| subject-project-web | 0.3.0-alpha.0 修订 32，导出 `subject` | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。联验使用 Observer 后端修订 10 和壳修订 10 |
+| ghrah-subject | 0.3.0-alpha.0 修订 36，wheel 0.3.0a0 | 依赖 Core 0.3.0-alpha.0 最低修订 30、Kernel 0.1.0-alpha.0 最低修订 4。联验组合使用管理器修订 14 |
+| subject-project-web | 0.3.0-alpha.0 修订 36，导出 `subject` 和[入口图标](web/src/icons/manifest.json) | Agent 五页签工作台、分支管理、文件权限设置、私聊与 Room 的实时正文预览、附件、模型菜单、工作区状态栏和本机目录选择。图标联验使用 Observer 后端修订 14 和壳修订 26 |
 | [subject](services/subject.toml) | 项目、Room 目录和成员、模板、Agent 关联、工作区挂载 | 独占 `project.sqlite3` 及各项目的 `.ghrah-workspaces.sqlite3`。Core 管理执行和消息事实，Init 管理运行意图 |
 | [project-agent-runtime](services/project-agent-runtime.toml) | `ghrah_subject.agent_runtime.project_worker` | 由管理器启动的工作进程模板，使用组合显式提供的模型配置 |
 | [subject-navigation](services/subject-navigation.toml)、[subject-instance-settings](services/subject-instance-settings.toml)、[subject-settings](services/subject-settings.toml)、[subject-agent-templates](services/subject-agent-templates.toml)、[subject-agent-manager](services/subject-agent-manager.toml) | 导航、实例、设置、模板和 Agent 管理页面 | 使用 `ghrah_subject.navigation_nodes` 登记。保留既有层级和路由授权 |
@@ -158,3 +158,7 @@ python3.15 -I -B tools/check_instance.py "$OLD_GENERATION" "$NEW_GENERATION" --o
 迁仓时的 Git 作者署名包括 chenxya（另有同邮箱署名 ChenXYA）、AndrewY、dev、dengdeng1121、gcw_Nw1A9fs8、pen-duo、xiaoke。完整贡献记录见 `git log`。此处按历史记录致谢，版权归各自权利人所有。
 
 仓内的 [Observer 宿主类型归档](web/src/vendor/ghrah-observer-web-0.4.0.tgz)保留上游 Apache-2.0 许可，版本和摘要见[输入清单](tools/inputs.json)。
+
+小九的应用图标为原创。桌面图标和私聊头像共用[梅花领巾版](web/src/icons/project.svg)，[欢迎插画](web/src/personal-greeting.svg)随界面离线交付。[蓝紫版](web/icon-archive/xiaojiu-indigo.svg)和[朱红纹版](web/icon-archive/xiaojiu-vermilion.svg)仅留在源码仓，不随包交付。
+
+Room 入口采用 [Fluent UI System Color Icons](https://github.com/microsoft/fluentui-system-icons)。[图标清单与 MIT 许可](web/src/icons/Fluent-MIT.txt)位于包内的 `icons/` 目录。

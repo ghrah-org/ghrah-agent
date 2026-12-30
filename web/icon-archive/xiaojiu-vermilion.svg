@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="rim" x2=".22" y2="1">
+      <stop stop-color="#ff7763"/>
+      <stop offset=".47" stop-color="#ed3341"/>
+      <stop offset="1" stop-color="#ac0c37"/>
+    </linearGradient>
+    <linearGradient id="fur" x2=".25" y2="1">
+      <stop stop-color="#fff6ed"/>
+      <stop offset=".47" stop-color="#fff"/>
+      <stop offset=".83" stop-color="#fffaf5"/>
+      <stop offset="1" stop-color="#ffdfd9"/>
+    </linearGradient>
+    <linearGradient id="ear" x2=".3" y2="1">
+      <stop stop-color="#b90935"/>
+      <stop offset=".55" stop-color="#f43c45"/>
+      <stop offset="1" stop-color="#ff967b"/>
+    </linearGradient>
+    <linearGradient id="star" x2=".25" y2="1">
+      <stop stop-color="#ff7951"/>
+      <stop offset=".5" stop-color="#ff3340"/>
+      <stop offset="1" stop-color="#cb0936"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#rim)" d="M10 44Q5 23 12 7Q14 2 20 5Q30 10 38 19Q50 16 62 19Q70 10 80 5Q86 2 88 7Q95 23 90 44Q96 51 98 60L92 59L96 69Q89 81 69 88Q50 100 31 88Q11 81 4 69L8 59L2 60Q4 51 10 44"/>
+  <path fill="url(#fur)" d="M14 44Q9 25 16 9Q26 13 37 23Q50 20 63 23Q74 13 84 9Q91 25 86 44L93 55L84 53L92 67Q86 77 65 84Q50 96 35 84Q14 77 8 67L16 53L7 55Z"/>
+  <path fill="url(#ear)" d="M18 40Q14 29 19 16Q27 20 33 26Q23 30 18 40M82 40Q86 29 81 16Q73 20 67 26Q77 30 82 40"/>
+  <path fill="url(#star)" d="M48 29Q50 24 52 29Q54 35 59 36Q64 38 59 40Q54 41 52 47Q50 52 48 47Q46 41 41 40Q36 38 41 36Q46 35 48 29"/>
+  <path fill="url(#rim)" d="M13 43Q24 46 31 38Q29 47 19 51Q15 49 13 43M87 43Q76 46 69 38Q71 47 81 51Q85 49 87 43"/>
+  <path fill="#fb4b4a" d="M13 56Q19 60 25 60Q21 68 13 56M87 56Q81 60 75 60Q79 68 87 56"/>
+  <g fill="#3c202c">
+    <rect x="28" y="51" width="10" height="14" rx="5"/>
+    <rect x="62" y="51" width="10" height="14" rx="5"/>
+    <path d="M46.5 66C46.5 63 53.5 63 53.5 66Q50 72 46.5 66"/>
+    <path d="M44 72Q50 79 56 72" fill="none" stroke="#3c202c" stroke-width="3.5" stroke-linecap="round"/>
+  </g>
+  <g fill="#fff">
+    <circle cx="32" cy="55" r="1.9"/>
+    <circle cx="66" cy="55" r="1.9"/>
+  </g>
+  <g fill="#ffaca3">
+    <ellipse cx="29" cy="71" rx="5" ry="2.8"/>
+    <ellipse cx="71" cy="71" rx="5" ry="2.8"/>
+  </g>
+</svg>

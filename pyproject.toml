@@ -7,7 +7,8 @@ dependencies = [
     "pydantic>=2.14,<3", "aiohttp>=3.14", "regex>=2026.9.29",
 ]
 license = "Apache-2.0"
-license-files = ["LICENSES/*"]
+# Room 图标的 MIT 许可随 Web 资源交付。
+license-files = ["LICENSES/Apache-2.0.txt"]
 
 [tool.ruff]
 line-length = 100
