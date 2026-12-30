@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 chenxya <chenxya@ghrah.org>
 # SPDX-License-Identifier: Apache-2.0
-"""验证桌面批量工具声明的零开销隔离、参数校验和长文本 content_ref 封装。"""
+"""验证自描述桌面能力协议：任意新应用零硬编码、容错归一化、参数校验和日志诊断。"""
 
 import json
 
@@ -16,6 +16,7 @@ from ghrah_subject.agent_runtime.desktop_tools import (
     client_reply,
     desktop_tools,
     model_tools,
+    sanitize_desktop_history,
 )
 from ghrah_subject.agent_runtime.model_receipts import EndpointReply
 
@@ -29,22 +30,23 @@ def test_normal_chat_registers_no_desktop_tools() -> None:
     assert desktop_tools(inputs, ()) == {}
 
 
-def test_batch_tool_validates_preferences_widgets_and_content_ref() -> None:
+def test_self_describing_new_app_needs_zero_backend_hardcoding() -> None:
+    """全新桌面应用 music_player 只需在 caps 自描述类型、枚举、必填和 content_ref!。"""
     ctx = _ctx(
         {
             "client_tools": "v2",
             "caps": {
-                "desktop": ["open_app(app)", "arrange_windows(layout,apps)"],
-                "preferences": ["set_wallpaper(wallpaper,fit)", "set_widgets(calendar,focus,note)"],
-                "widgets": ["read_widgets", "write_note(content_ref)", "focus_timer(action)"],
+                "desktop": ["open_app(app!)"],
+                "music_player": [
+                    "set_playback(mode:play|pause|stop!,volume:num,shuffle:bool,tags:str[])",
+                    "save_lyrics(content_ref!)",
+                ],
             },
         }
     )
     registry = desktop_tools((ctx,), ())
-    declared = model_tools(registry)
-    assert [t["name"] for t in declared] == [BATCH]
+    assert [t["name"] for t in model_tools(registry)] == [BATCH]
 
-    # 合法批量调用：写便签走 content_ref=reply + 启动专注计时
     valid = EndpointReply(
         None,
         None,
@@ -53,15 +55,23 @@ def test_batch_tool_validates_preferences_widgets_and_content_ref() -> None:
                 "c1",
                 BATCH,
                 {
-                    "summary": "记录便签并开始专注",
-                    "continue": False,
+                    "summary": "播放音乐并保存歌词",
+                    "continue": None,  # 容忍可选 null
                     "steps": [
-                        {"target": "widgets", "action": "write_note", "args": {"content_ref": "reply"}},
-                        {"target": "widgets", "action": "focus_timer", "args": {"action": "start"}},
-                        {"target": "preferences", "action": "set_wallpaper", "args": {"wallpaper": "morning-at-sea", "fit": "cover"}},
+                        {
+                            "target": "music_player",
+                            "action": "set_playback",
+                            "args": {"mode": "play", "volume": 80, "shuffle": True, "tags": ["jazz"], "extra_none": None},
+                            "reason": None,
+                        },
+                        {
+                            "target": "music_player",
+                            "action": "save_lyrics",
+                            "args": {"content_ref": "reply"},
+                        },
                     ],
                 },
-                visible_text="明天 10:00 评审桌面方案\n注意检查 \\转义字符",
+                visible_text="第一段歌词\n带\\反斜杠",
             ),
         ),
     )
@@ -70,53 +80,135 @@ def test_batch_tool_validates_preferences_widgets_and_content_ref() -> None:
     assert encoded.text is not None and encoded.text.startswith(HEADER)
     head, draft = encoded.text.split("\n", 1)
     plan = json.loads(head.removeprefix(HEADER))
-    assert plan["summary"] == "记录便签并开始专注"
-    assert len(plan["steps"]) == 3
-    assert draft == "明天 10:00 评审桌面方案\n注意检查 \\转义字符"
+    assert plan["steps"][0]["args"] == {"mode": "play", "volume": 80, "shuffle": True, "tags": ["jazz"]}
+    assert draft == "第一段歌词\n带\\反斜杠"
+
+    # 非法枚举或类型不匹配仍然严格拦截
+    bad = EndpointReply(
+        None,
+        None,
+        tool_calls=(
+            ToolCall(
+                "c2",
+                BATCH,
+                {"steps": [{"target": "music_player", "action": "set_playback", "args": {"mode": "invalid"}}]},
+            ),
+        ),
+    )
+    rejected = client_reply(bad, registry)
+    assert rejected.text == INVALID
+    assert rejected.diagnostic and "set_playback" in rejected.diagnostic
 
 
-def test_invalid_arguments_and_raw_fences_are_rejected() -> None:
+def test_open_app_misplaced_target_and_valid_fence_and_empty_args_are_normalized() -> None:
     ctx = _ctx(
         {
             "client_tools": "v2",
             "caps": {
-                "widgets": ["write_note(content_ref)", "focus_timer(action)"],
-                "preferences": ["set_layout(auto_hide,compact_dock,show_shortcuts)"],
+                "desktop": ["open_app(app!)"],
+                "preferences": ["set_wallpaper(wallpaper!,fit:cover|contain)"],
+                "widgets": ["read_widgets", "write_note(content_ref!)"],
             },
         }
     )
     registry = desktop_tools((ctx,), ())
 
-    # write_note 缺少正文 visible_text
-    empty_draft = EndpointReply(
+    # 模型把打开桌面设置误写成 target=preferences, action=open_app -> 归位到 desktop.open_app
+    misplaced = EndpointReply(
         None,
         None,
         tool_calls=(
-            ToolCall("c1", BATCH, {"steps": [{"target": "widgets", "action": "write_note", "args": {"content_ref": "reply"}}]}),
+            ToolCall("c1", BATCH, {"steps": [{"target": "preferences", "action": "open_app"}]}),
         ),
     )
-    assert client_reply(empty_draft, registry).text == INVALID
+    fixed = client_reply(misplaced, registry)
+    assert fixed.text and fixed.text.startswith(HEADER)
+    plan = json.loads(fixed.text.split("\n", 1)[0].removeprefix(HEADER))
+    assert plan["steps"] == [{"target": "desktop", "action": "open_app", "args": {"app": "preferences"}}]
 
-    # focus_timer 非法枚举值
-    bad_enum = EndpointReply(
+    # 无参动作省略 args -> 补 {}
+    omitted_args = EndpointReply(
         None,
         None,
-        tool_calls=(
-            ToolCall("c2", BATCH, {"steps": [{"target": "widgets", "action": "focus_timer", "args": {"action": "explode"}}]}),
-        ),
+        tool_calls=(ToolCall("c2", BATCH, {"steps": [{"target": "widgets", "action": "read_widgets"}]}),),
     )
-    assert client_reply(bad_enum, registry).text == INVALID
+    ok_read = client_reply(omitted_args, registry)
+    assert ok_read.text and ok_read.text.startswith(HEADER)
 
-    # set_layout 空参数对象
-    empty_layout = EndpointReply(
+    # 合法的文本 desktop-actions 围栏经同套 Schema 校验后放行
+    valid_fence = EndpointReply(
+        '好的，帮你打开设置。\n```desktop-actions\n{"steps":[{"target":"desktop","action":"open_app","args":{"app":"preferences"}}]}\n```',
         None,
-        None,
-        tool_calls=(
-            ToolCall("c3", BATCH, {"steps": [{"target": "preferences", "action": "set_layout", "args": {}}]}),
-        ),
     )
-    assert client_reply(empty_layout, registry).text == INVALID
+    ok_fence = client_reply(valid_fence, registry)
+    assert ok_fence.text and ok_fence.text.startswith(HEADER)
 
-    # 模型直接输出伪造围栏或计划头
-    fake_fence = EndpointReply("```desktop-actions\n{\"steps\":[]}\n```", None)
-    assert client_reply(fake_fence, registry).text == INVALID
+    # 空 steps 围栏、缺少正文或未注册动作仍严格拒绝
+    assert client_reply(EndpointReply('```desktop-actions\n{"steps":[]}\n```', None), registry).text == INVALID
+    assert (
+        client_reply(
+            EndpointReply(
+                None,
+                None,
+                tool_calls=(
+                    ToolCall("c3", BATCH, {"steps": [{"target": "widgets", "action": "write_note", "args": {"content_ref": "reply"}}]}),
+                ),
+            ),
+            registry,
+        ).text
+        == INVALID
+    )
+    assert (
+        client_reply(
+            EndpointReply(
+                None,
+                None,
+                tool_calls=(
+                    ToolCall("c4", BATCH, {"steps": [{"target": "unknown", "action": "hack", "args": {}}]}),
+                ),
+            ),
+            registry,
+        ).text
+        == INVALID
+    )
+
+
+def test_sanitize_desktop_history_and_text_plan_validation() -> None:
+    ctx = _ctx(
+        {
+            "client_tools": "v2",
+            "caps": {
+                "desktop": ["open_app(app!)", "arrange_windows(layout:side-by-side|cascade|grid!)"],
+                "widgets": ["write_note(content_ref!)"],
+            },
+        }
+    )
+    registry = desktop_tools((ctx,), ())
+
+    # 历史消息中的协议头转为可读摘要，避免多轮对话中模型把 [[OBSERVER_PLAN_V1]] 当成普通文本模仿
+    history = (
+        Message("user", "帮我打开桌面设置"),
+        Message("assistant", HEADER + '{"steps":[{"target":"desktop","action":"open_app","args":{"app":"preferences"}}],"summary":"打开桌面设置"}\n'),
+        Message("assistant", HEADER + '{"steps":[{"target":"widgets","action":"write_note","args":{"content_ref":"reply"}}]}\n明天十点开会'),
+        Message("assistant", INVALID),
+        ctx,
+    )
+    sanitized = sanitize_desktop_history(history)
+    assert sanitized[0] == history[0]
+    assert sanitized[1].text == "（已提交桌面操作计划：打开桌面设置）"
+    assert sanitized[2].text == "（已提交桌面操作计划：1 步桌面操作计划）\n明天十点开会"
+    assert sanitized[3].text == "（上一次桌面操作规划参数无效，未执行）"
+    assert sanitized[4] == ctx
+
+    # 若模型直接吐出结构合法的 [[OBSERVER_PLAN_V1]] 文本头，经同套 Schema 校验后放行；非法则拒绝
+    valid_text_plan = EndpointReply(
+        HEADER + '{"steps":[{"target":"desktop","action":"arrange_windows","args":{"layout":"side-by-side"}}]}\n',
+        None,
+    )
+    ok = client_reply(valid_text_plan, registry)
+    assert ok.text and ok.text.startswith(HEADER)
+    bad_text_plan = EndpointReply(
+        HEADER + '{"steps":[{"target":"desktop","action":"arrange_windows","args":{"layout":"diagonal"}}]}\n',
+        None,
+    )
+    assert client_reply(bad_text_plan, registry).text == INVALID
