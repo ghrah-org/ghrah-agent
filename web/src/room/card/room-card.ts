@@ -18,7 +18,7 @@ import {
   turnStats,
 } from "./model.ts";
 import type { Phase } from "./model.ts";
-import { compactMetrics, isCompactNode } from "./nodes.ts";
+import { compactMetrics, isCompactNode, nodeStatus } from "./nodes.ts";
 import { activityHeader, statsFooter } from "./summary.ts";
 import { preserveReadingPosition } from "./timeline.ts";
 import type {
@@ -153,7 +153,10 @@ export const RoomCard = defineComponent({
     );
     const remembered = ref<boolean | null>(null);
     const expanded = computed(
-      () => remembered.value ?? ((props.direct && !!detail.value?.model_steps?.some(step => step.text || step.thinking_summary))
+      () => remembered.value ?? ((props.direct && (
+        !!detail.value?.model_steps?.some(step => step.text || step.thinking_summary)
+        || nodes.value.some(node => ["failed", "unknown"].includes(nodeStatus(node) ?? ""))
+      ))
         || props.turn?.status === "waiting_hitl"
         || props.turn?.status === "waiting_human_input"),
     );
@@ -183,10 +186,16 @@ export const RoomCard = defineComponent({
       { immediate: true },
     );
 
+    const directToolSignature = computed(() =>
+      props.direct && props.turn && nodes.value.length
+        ? `${props.turn.status}:${nodes.value.map(node => `${node.id}=${nodeStatus(node) ?? ""}`).join(",")}`
+        : "",
+    );
+
     watch(
-      [storageKey, expanded],
-      ([, open]) => {
-        if (props.turn && open && needsDetail.value && !props.loading)
+      [storageKey, expanded, directToolSignature],
+      ([, open, sig]) => {
+        if (props.turn && open && !props.loading && (needsDetail.value || (props.direct && !!sig)))
           props.actions?.loadDetail?.(props.turn);
       },
       { immediate: true },
@@ -255,7 +264,7 @@ export const RoomCard = defineComponent({
       const name = props.agentDisplayName?.trim() || agent.value;
       if (props.direct && turn && detail.value) {
         const steps = nodes.value;
-        const state = directProgress(phase.value, steps, live.value?.preview, labels);
+        const state = directProgress(phase.value, steps, live.value?.preview, labels, turn.waiting_label);
         const hasProcess = steps.length > 0 || !!detail.value.model_steps?.length;
         if (!steps.length && hasProcess && phase.value.kind === "done") state.label = labels("room.card.thought");
         const show = hasProcess || phase.value.kind !== "done" || !answers.value.length;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { computed, nextTick, onUnmounted, ref, shallowRef, type Ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { mergeHistory, newId, type Chat } from "./personal-data.ts";
 import { usePreviews } from "./room/previews.ts";
@@ -51,12 +51,22 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   const preview = usePreviews(host, () => current.value?.archived || failed.value || readOnly.value
     || stopping.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
   let timer: number | undefined;
+  let clock: number | undefined;
   let compactPage = false;
   let checked = "";
   let checks = 0;
   let failures = 0;
   let reader: AbortController | undefined;
   let control: AbortController | undefined;
+
+  watch(waiting, (activeWaiting) => {
+    window.clearInterval(clock);
+    clock = undefined;
+    if (activeWaiting) {
+      now.value = Date.now();
+      clock = window.setInterval(() => { now.value = Date.now(); }, 1000);
+    }
+  });
 
   function reset() {
     checked = "";
@@ -65,6 +75,8 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
     reader?.abort();
     control?.abort();
     window.clearTimeout(timer);
+    window.clearInterval(clock);
+    clock = undefined;
     reading.value = older.value = stopping.value = readOnly.value = false;
     failed.value = earlierFailed.value = stopFailed.value = false;
     before.value = null;

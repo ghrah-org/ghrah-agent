@@ -14,9 +14,13 @@ const managed = new Map<string, [string, AbilityClass, string]>([
   ["search_files", ["ghrah.fs", "read", "查找文件"]],
   ["read_file", ["ghrah.fs", "read", "读取文件"]],
   ["write_file", ["ghrah.fs", "write", "写入文件"]],
+  ["edit_file", ["ghrah.fs", "write", "编辑文件"]],
+  ["move_file", ["ghrah.fs", "write", "移动文件"]],
+  ["delete_file", ["ghrah.fs", "write", "删除文件"]],
   ["search_skills", ["ghrah.skill", "read", "搜索技能"]],
   ["load_skill", ["ghrah.skill", "read", "加载技能"]],
   ["execute_command", ["ghrah.shell", "execute", "执行命令"]],
+  ["ask", ["ghrah.human_input", "converse", "等待回答"]],
 ]);
 
 /** 有能力引用时以绑定为准。旧历史只匹配已知的完整工具名。 */

@@ -143,6 +143,13 @@ export const personalStyles = `
 .tc-direct .node-main .node-title { color: var(--pc-muted); font: .91em ui-monospace,monospace; overflow-wrap: anywhere }
 .tc-direct .node-meta { margin-left: auto }
 .tc-direct .node-error { width: 100% }
+.tc-direct .node-output { width: 100%; margin-top: 4px }
+.tc-direct .node-output summary { cursor: pointer; color: var(--pc-muted); font-size: .88em }
+.tc-direct .node-output-pre {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--pc-bg);
+  border: 1px solid var(--pc-line); font: .86em/1.55 ui-monospace,monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
+}
 .tc-direct .tc-draft { white-space: pre-wrap }
 .tc-direct .tc-draft::after { content: ""; display: inline-block; vertical-align: middle; margin-left: 3px;
   width: 2px; height: 1em; background: var(--pc-accent) }
@@ -232,6 +239,60 @@ export const personalStyles = `
 .subject-direct .pc-send { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight,white); flex: none; font-weight: 600 }
 .subject-direct .pc-send:enabled:hover { background: var(--pc-accent); filter: brightness(1.12) }
 .subject-direct .pc-send:disabled { opacity: .55 }
+.subject-direct .pc-queue-add {
+  background: var(--pc-faint); border: 1px solid var(--pc-line); color: inherit;
+  flex: none; font-weight: 550;
+}
+.subject-direct .pc-queue-add:disabled { opacity: .45 }
+.subject-direct .pc-queue {
+  margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--pc-line);
+  border-radius: 14px; background: var(--pc-faint);
+}
+.subject-direct .pc-queue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.subject-direct .pc-queue-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap }
+.subject-direct .pc-queue-title strong { font-size: .95em }
+.subject-direct .pc-queue-head-actions { display: flex; gap: 4px; align-items: center }
+.subject-direct .pc-queue-link { padding: 3px 8px; font-size: .88em; color: var(--pc-accent) }
+.subject-direct .pc-queue-error { margin-top: 6px; font-size: .9em; color: var(--color-danger, #c43d3d) }
+.subject-direct .pc-queue-error button { margin-inline-start: 6px; padding: 2px 6px; text-decoration: underline }
+.subject-direct .pc-queue-list {
+  list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px;
+  max-height: 180px; overflow: auto;
+}
+.subject-direct .pc-queue-item {
+  display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
+  border-radius: 10px; background: var(--pc-bg); border: 1px solid var(--pc-line);
+}
+.subject-direct .pc-queue-item.is-editing { flex-direction: column; align-items: stretch }
+.subject-direct .pc-queue-index {
+  flex: none; min-width: 20px; height: 20px; border-radius: 99px; background: var(--pc-faint);
+  color: var(--pc-muted); font-size: .82em; display: inline-flex; align-items: center; justify-content: center;
+  margin-top: 2px;
+}
+.subject-direct .pc-queue-body { flex: 1; min-width: 0 }
+.subject-direct .pc-queue-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.subject-direct .pc-queue-att { display: block; margin-top: 2px }
+.subject-direct .pc-queue-actions { display: flex; gap: 4px; flex: none; align-items: center; margin-inline-start: auto }
+.subject-direct .pc-queue-actions button { padding: 3px 8px; font-size: .88em; color: var(--pc-muted) }
+.subject-direct .pc-queue-actions button:enabled:hover { color: inherit }
+.subject-direct .pc-queue-actions .pc-queue-save { background: var(--pc-accent); color: var(--ghrah-ui-color-on-highlight, white) }
+.subject-direct .pc-queue-actions .pc-queue-save:enabled:hover { color: var(--ghrah-ui-color-on-highlight, white); filter: brightness(1.1) }
+.subject-direct .pc-queue-edit {
+  width: 100%; padding: 6px 8px; border: 1px solid var(--pc-line); border-radius: 8px;
+  background: var(--pc-faint); font-size: .96em;
+}
+.subject-direct .pc-queue-edit:focus { border-color: var(--pc-accent) }
+.subject-direct .pc-queue-edit-files { display: flex; flex-wrap: wrap; gap: 6px }
+.subject-direct .pc-queue-file-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px;
+  background: var(--pc-faint); font-size: .86em;
+}
+.subject-direct .pc-queue-file-chip button { padding: 0 4px }
 .subject-direct .pc-bottom > [role] { margin: 0 0 8px; color: var(--pc-muted) }
 .subject-direct .pc-bottom > [role] button { text-decoration: underline }
 @container (min-width: 520px) {

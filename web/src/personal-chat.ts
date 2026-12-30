@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, watch, type PropType } from "vue";
+import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, watch, type PropType } from "vue";
 import { managementApi } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
 import { avatar, greeting } from "./personal-art.ts";
 import { accepted, chatList, draftEndpoint, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
 import { personalStyles } from "./personal-styles.ts";
-import { object } from "./room/attachment-data.ts";
-import { deliveryLabel, isTurnControlTarget } from "./room/turn-data.ts";
+import { object, type Attachment } from "./room/attachment-data.ts";
+import { deliveryLabel, isTurnControlTarget, type TurnData } from "./room/turn-data.ts";
 import { personalApproval, usePersonalHistory } from "./personal-history.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
@@ -17,10 +17,17 @@ import { WorkspaceApproval } from "./room/workspace-approval.ts";
 import type { ApprovalAnswer } from "./room/human-input-data.ts";
 import { PersonalModelMenu } from "./personal-model-menu.ts";
 import { RoomCard, roomCardStyles } from "./room/room-card.ts";
+import { actionIcon } from "./room/card/activity.ts";
 import { attachmentErrors, turnCard } from "./room/turn-card.ts";
 import { usePersonalAttachments } from "./personal-attachments.ts";
 import { PersonalSkills } from "./personal-skills.ts";
 import { PersonalOptions } from "./personal-options.ts";
+import {
+  EMPTY_QUEUE, armNextDelivery, clearQueuedRequests, enqueueItem, evaluateQueueAutoDispatch,
+  pauseQueue, popQueuedItem, queuePauseLabels, removeQueuedItem, restoreFailedHead,
+  resumeQueueAuto, updateQueuedItem, type ChatQueue, type QueuedMessage,
+} from "./personal-queue.ts";
+import { usePersonalStepDetails } from "./personal-step-details.ts";
 import type { ChatConnectionsScope } from "./settings-contract.ts";
 import { templatesApi } from "./template-client.ts";
 
@@ -72,16 +79,74 @@ export const PersonalChat = defineComponent({
     const history = usePersonalHistory(host, current);
     const { log, turns, reading, waiting, active } = history;
     const files = usePersonalFiles(host, current, turns, log);
+    const stepDetails = usePersonalStepDetails(host, current);
     const nav = ref<HTMLElement>();
     const text = ref("");
     const busy = ref(false);
     const problem = ref("");
     let attempt: Send | null = null;
     const outgoing = shallowRef<Send | null>(null);
+    const queues = shallowRef<ReadonlyMap<string, ChatQueue>>(new Map());
+    const editingQueueId = ref<string | null>(null);
+    const editingQueueText = ref("");
+    const editingQueueAttachments = shallowRef<readonly Attachment[]>([]);
+    const lastAcceptedDelivery = new Map<string, string>();
     const away = ref(false);
     const copied = ref("");
     const copyFailed = ref("");
     let copyTimer: number | undefined;
+
+    function queueOf(chatId: string | undefined): ChatQueue {
+      return chatId ? (queues.value.get(chatId) ?? EMPTY_QUEUE) : EMPTY_QUEUE;
+    }
+    function setQueue(chatId: string, next: ChatQueue) {
+      const map = new Map(queues.value);
+      if (next.items.length) map.set(chatId, next);
+      else map.delete(chatId);
+      queues.value = map;
+    }
+    const currentQueue = computed(() => queueOf(current.value?.chat_id));
+    const inFlight = computed(() => waiting.value || (!busy.value && !!outgoing.value));
+    const hasPendingApproval = computed(() => turns.value.some(t => !!personalApproval(t)));
+    function currentActiveDeliveryId(): string | null {
+      const pending = [...turns.value].reverse().find(t => t.state === "pending");
+      return active.value?.delivery_id ?? pending?.delivery_id
+        ?? (current.value ? lastAcceptedDelivery.get(current.value.chat_id) ?? null : null);
+    }
+    function cancelEditQueued() {
+      editingQueueId.value = null;
+      editingQueueText.value = "";
+      editingQueueAttachments.value = [];
+    }
+    function startEditQueued(item: QueuedMessage) {
+      editingQueueId.value = item.id;
+      editingQueueText.value = item.text;
+      editingQueueAttachments.value = [...item.attachments];
+    }
+    function saveEditQueued() {
+      const chat = current.value;
+      const id = editingQueueId.value;
+      if (!chat || !id || (!editingQueueText.value.trim() && !editingQueueAttachments.value.length)) return;
+      setQueue(chat.chat_id, updateQueuedItem(queueOf(chat.chat_id), id, editingQueueText.value, editingQueueAttachments.value));
+      cancelEditQueued();
+    }
+    function removeQueued(id: string) {
+      const chat = current.value;
+      if (!chat) return;
+      if (editingQueueId.value === id) cancelEditQueued();
+      setQueue(chat.chat_id, removeQueuedItem(queueOf(chat.chat_id), id));
+    }
+    function clearQueue() {
+      const chat = current.value;
+      if (!chat) return;
+      cancelEditQueued();
+      setQueue(chat.chat_id, EMPTY_QUEUE);
+    }
+    function resumeAuto() {
+      const chat = current.value;
+      if (!chat || !inFlight.value || history.stopping.value) return;
+      setQueue(chat.chat_id, resumeQueueAuto(queueOf(chat.chat_id), currentActiveDeliveryId()));
+    }
 
     function trackScroll() {
       const el = log.value;
@@ -111,7 +176,13 @@ export const PersonalChat = defineComponent({
     const attachments = usePersonalAttachments(host, current, busy, () => edit(text.value));
     const folders = usePersonalDirectories(host, current, waiting, () => {
       edit(text.value);
-      if (current.value) files.changed();
+      if (current.value) {
+        const q = queueOf(current.value.chat_id);
+        if (q.items.length) {
+          setQueue(current.value.chat_id, pauseQueue(clearQueuedRequests(q), "workspace_changed"));
+        }
+        files.changed();
+      }
       focus();
     });
 
@@ -221,6 +292,12 @@ export const PersonalChat = defineComponent({
     };
 
     function select(chat: Chat | null, sending = false) {
+      const previousChatId = current.value?.chat_id;
+      if (!sending && previousChatId && previousChatId !== chat?.chat_id) {
+        const previousQueue = queueOf(previousChatId);
+        if (previousQueue.items.length) setQueue(previousChatId, pauseQueue(previousQueue, "switched"));
+        cancelEditQueued();
+      }
       if (!sending) outgoing.value = null;
       away.value = false;
       copied.value = copyFailed.value = "";
@@ -228,6 +305,12 @@ export const PersonalChat = defineComponent({
       history.reset();
       if (!chat && archived.value) showList(false);
       current.value = chat;
+      if (!sending && chat) {
+        const targetQueue = queueOf(chat.chat_id);
+        if (targetQueue.items.length && targetQueue.armedDeliveryId) {
+          setQueue(chat.chat_id, pauseQueue(targetQueue, "switched"));
+        }
+      }
       problem.value = "";
       let raw = null;
       try { raw = readDraft(host, key()); } catch { /* 存储不可用。 */ }
@@ -249,12 +332,125 @@ export const PersonalChat = defineComponent({
     function canSend(model: string) {
       return !folders.applying.value && !folders.loading.value && !folders.failed.value
         && (!folders.current.value.path || folders.current.value.available || !!attempt)
-        && !busy.value && !waiting.value && !history.stopping.value && !current.value?.archived
+        && !busy.value && !inFlight.value && !history.stopping.value && !current.value?.archived
         && !history.readOnly.value && !history.failed.value && !(reading.value && !history.older.value)
         && !configuring.value && !modelError.value && !checking.value
         && !attachments.blocked.value && (!!text.value.trim() || !!attachments.ids.value.length)
         && (!attempt || JSON.stringify(attempt.attachment_ids ?? []) === JSON.stringify(attachments.ids.value))
         && models.value.includes(model);
+    }
+
+    function canQueue() {
+      return !!current.value && !current.value.archived && !history.readOnly.value
+        && !busy.value && !configuring.value && !attempt && !attachments.blocked.value
+        && (inFlight.value || history.stopping.value)
+        && (!!text.value.trim() || !!attachments.ids.value.length);
+    }
+
+    function canDispatchQueued(item: QueuedMessage, model: string) {
+      const hasAttachments = item.attachments.length > 0;
+      return !!current.value && !current.value.archived && !history.readOnly.value
+        && !folders.applying.value && !folders.loading.value && !folders.failed.value
+        && (!folders.current.value.path || folders.current.value.available || !!item.request)
+        && !busy.value && !inFlight.value && !history.stopping.value
+        && !history.failed.value && !(reading.value && !history.older.value)
+        && !configuring.value && !modelError.value && !checking.value
+        && !attempt && !hasPendingApproval.value
+        && (!hasAttachments || attachments.enabled.value)
+        && (!!item.text.trim() || hasAttachments)
+        && models.value.includes(model);
+    }
+
+    function enqueue() {
+      const chat = current.value;
+      if (!chat || !canQueue()) return;
+      const readyFiles = attachments.ready.value;
+      setQueue(chat.chat_id, enqueueItem(
+        queueOf(chat.chat_id),
+        { text: text.value, attachments: readyFiles },
+        currentActiveDeliveryId(),
+      ));
+      if (readyFiles.length) attachments.remove(readyFiles.map(a => a.attachment_id));
+      edit("");
+      focus();
+    }
+
+    function stopCurrentTurn(target: TurnData) {
+      const chat = current.value;
+      if (chat && queueOf(chat.chat_id).items.length) {
+        setQueue(chat.chat_id, pauseQueue(queueOf(chat.chat_id), "stopped"));
+      }
+      void history.stop(target);
+    }
+
+    async function respondToApproval(turn: TurnData, answer: ApprovalAnswer) {
+      const chat = current.value;
+      if (!answer.approve && chat && queueOf(chat.chat_id).items.length) {
+        setQueue(chat.chat_id, pauseQueue(queueOf(chat.chat_id), "approval_denied"));
+      }
+      return history.respond(turn, answer);
+    }
+
+    async function dispatchQueued(itemId?: string, confirm = false) {
+      const chat = current.value;
+      const model = endpoint.value;
+      if (!chat) return;
+      const beforeQueue = queueOf(chat.chat_id);
+      const targetItem = itemId ? beforeQueue.items.find(i => i.id === itemId) : beforeQueue.items[0];
+      if (!targetItem || !canDispatchQueued(targetItem, model)) return;
+      const isHead = beforeQueue.items[0]?.id === targetItem.id;
+      if (isHead && beforeQueue.error === "START_REQUIRED" && !confirm) return;
+      const request: Send = targetItem.request ?? {
+        chat_id: chat.chat_id,
+        client_request_id: targetItem.client_request_id,
+        ...(targetItem.attachments.length ? { attachment_ids: targetItem.attachments.map(a => a.attachment_id) } : {}),
+        ...(folders.current.value.revision ? { workspace_revision: folders.current.value.revision } : {}),
+        mode: "existing",
+        endpoint: model,
+        text: targetItem.text,
+        ...(model !== chat.endpoint ? { expected_endpoint: chat.endpoint } : {}),
+      };
+      if (editingQueueId.value === targetItem.id) cancelEditQueued();
+      const { next } = popQueuedItem(beforeQueue, targetItem.id);
+      setQueue(chat.chat_id, next);
+      selection?.abort();
+      busy.value = true;
+      outgoing.value = request;
+      void nextTick(toBottom);
+      problem.value = "";
+      try {
+        const ack = await api.call("personal-chat-send", { ...request, confirm_start: confirm }, signal);
+        if (signal.aborted) return;
+        const updated = accepted(ack, request, chat);
+        const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
+        if (deliveryId) lastAcceptedDelivery.set(updated.chat_id, deliveryId);
+        if (archived.value) showList(false);
+        list.value = [updated, ...list.value.filter(c => c.chat_id !== updated.chat_id)];
+        current.value = updated;
+        setQueue(updated.chat_id, armNextDelivery(queueOf(updated.chat_id), deliveryId));
+        void history.read(false, true);
+      } catch (error) {
+        outgoing.value = null;
+        let errCode = code(error) || "UNKNOWN";
+        if (["BRANCH_CONFIGURATION_CONFLICT", "BRANCH_HEAD_CONFLICT"].includes(errCode)) errCode = "MODEL_CHANGED";
+        const invalidateRequest = ["REVISION_CONFLICT", "WORKSPACE_UNAVAILABLE", "MODEL_CHANGED",
+          "MODEL_UNAVAILABLE", "ATTACHMENT_NOT_FOUND"].includes(errCode);
+        if (errCode === "REVISION_CONFLICT") errCode = "WORKSPACE_CHANGED";
+        setQueue(chat.chat_id, restoreFailedHead(queueOf(chat.chat_id), targetItem, invalidateRequest ? null : request, errCode));
+        if (errCode === "MODEL_CHANGED" || errCode === "ROOM_READ_ONLY") {
+          await refreshChat(errCode);
+        } else if (errCode === "WORKSPACE_CHANGED" || errCode === "WORKSPACE_UNAVAILABLE") {
+          await folders.load();
+          if (current.value) files.changed();
+        } else if (errCode === "CHAT_BUSY") {
+          await history.read();
+        } else if (errCode === "MODEL_UNAVAILABLE") {
+          void refreshModels();
+        }
+      } finally {
+        busy.value = false;
+        focus();
+      }
     }
 
     async function send(confirm = false) {
@@ -279,6 +475,8 @@ export const PersonalChat = defineComponent({
         const ack = await api.call("personal-chat-send", { ...request, confirm_start: confirm }, signal);
         if (signal.aborted) return;
         const chat = accepted(ack, request, current.value);
+        const deliveryId = object(ack) && typeof ack.delivery_id === "string" ? ack.delivery_id : null;
+        if (deliveryId) lastAcceptedDelivery.set(chat.chat_id, deliveryId);
         const draft = attachments.draft.value;
         if (draft) {
           if (draft.project_id !== chat.project_id || draft.room_id !== chat.room_id) throw new TypeError();
@@ -320,6 +518,42 @@ export const PersonalChat = defineComponent({
       finally { busy.value = false; focus(); }
     }
 
+    watch(
+      () => {
+        const chat = current.value;
+        const q = queueOf(chat?.chat_id);
+        const head = q.items[0];
+        return {
+          chatId: chat?.chat_id ?? "",
+          decision: chat ? evaluateQueueAutoDispatch({
+            queue: q,
+            turns: turns.value,
+            waiting: waiting.value,
+            busy: busy.value,
+            outgoing: !!outgoing.value,
+            reading: reading.value,
+            historyFailed: history.failed.value,
+            stopping: history.stopping.value,
+            readOnly: !!(chat.archived || history.readOnly.value),
+            configuring: configuring.value,
+            hasAttempt: !!attempt,
+            hasApproval: hasPendingApproval.value,
+            editing: editingQueueId.value !== null,
+            canDispatchHead: !!head && canDispatchQueued(head, endpoint.value),
+          }) : { action: "noop" as const },
+        };
+      },
+      ({ chatId, decision }) => {
+        if (!chatId || decision.action === "noop") return;
+        if (decision.action === "pause") {
+          setQueue(chatId, pauseQueue(queueOf(chatId), decision.reason));
+        } else if (decision.action === "dispatch") {
+          void dispatchQueued(decision.item.id);
+        }
+      },
+      { flush: "post" },
+    );
+
     onMounted(() => { select(null); void loadList(); void refreshModels(); });
     onUnmounted(() => { life.abort(); catalog?.abort(); directory?.abort(); selection?.abort(); });
 
@@ -342,10 +576,15 @@ export const PersonalChat = defineComponent({
       const model = endpoint.value;
       const target = active.value;
       const pending = outgoing.value;
+      const queue = currentQueue.value;
       const readOnly = chat?.archived || history.readOnly.value;
       const unavailable = !!model && !models.value.includes(model);
       const missing = !checking.value && !modelError.value && (unavailable || !models.value.length);
       const confirm = problem.value === "START_REQUIRED";
+      const queueHint = queue.paused ? queuePauseLabels[queue.paused]
+        : hasPendingApproval.value ? "等待审批确认，暂不自动发送"
+        : editingQueueId.value ? "正在修改排队消息，暂不自动发送"
+        : "当前回复完成后自动发送";
       return h("section", { class: "subject-direct", "aria-label": "私聊" }, [
         h("style", roomCardStyles + personalStyles),
         files.dialog(),
@@ -375,6 +614,10 @@ export const PersonalChat = defineComponent({
                 selection?.abort();
                 update(c);
                 problem.value = "";
+                if (c.archived && queueOf(c.chat_id).items.length) {
+                  setQueue(c.chat_id, pauseQueue(queueOf(c.chat_id), "switched"));
+                  cancelEditQueued();
+                }
                 if (c.archived !== chat.archived) void history.read();
                 if (!c.archived) focus();
               },
@@ -388,21 +631,28 @@ export const PersonalChat = defineComponent({
                 onClick: () => history.read(true) },
               history.older.value ? "正在读取…" : history.earlierFailed.value ? "重试读取更早的消息" : "加载更早的消息"),
               ...turns.value.map(t => {
-                const card = turnCard(t, name.value, history.preview(t));
+                const card = turnCard(t, name.value, history.preview(t), stepDetails.forTurn(t.turn_id));
                 const approval = personalApproval(t);
                 return h("div", { key: t.delivery_id }, [
                   message(attachments.message(t), true),
                   chat && card ? h("div", { class: "pc-message" }, [
                     face(), h(RoomCard, {
                       ...card, roomId: chat.room_id, projectId: chat.project_id, direct: true,
-                      now: history.now.value, activity: history.failed.value && card.activity
+                      now: history.now.value, actions: { loadDetail: () => void stepDetails.load(t) },
+                      activity: history.failed.value && card.activity
                         ? { ...card.activity, phase: "stale" } : card.activity,
                     }),
+                  ]) : !t.error && !t.turn_id && t.state === "pending" ? h("div", { class: "pc-message" }, [
+                    face(), h("article", { class: "turn-card tc-direct", "aria-label": name.value, "data-status": "pending" }, [
+                      h("div", { class: "tc-progress" }, [
+                        h("span", { class: "tc-current", role: "status" }, [actionIcon("wait"), "已送达，等待" + name.value + "处理…"]),
+                      ]),
+                    ]),
                   ]) : message(t.error && attachmentErrors[t.error] || deliveryLabel(t)),
                   approval && h(WorkspaceApproval, {
                     key: approval.request_id, request: approval,
                     canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
-                    respond: (answer: ApprovalAnswer) => history.respond(t, answer),
+                    respond: (answer: ApprovalAnswer) => respondToApproval(t, answer),
                   }),
                   files.cards(t.delivery_id),
                   t.reply?.text && h("div", { class: "pc-actions" }, [
@@ -449,6 +699,84 @@ export const PersonalChat = defineComponent({
               errors[problem.value] ?? "还未确认发送结果。可用原消息重试。",
               confirm && h("button", { disabled: !canSend(model), onClick: () => send(true) }, "启动并发送"),
             ]),
+            queue.items.length > 0 && h("section", { class: "pc-queue", role: "region", "aria-label": "排队消息" }, [
+              h("div", { class: "pc-queue-head" }, [
+                h("span", { class: "pc-queue-title" }, [
+                  h("strong", `待发送（${queue.items.length}）`),
+                  h("small", { role: "status" }, queueHint),
+                ]),
+                h("div", { class: "pc-queue-head-actions" }, [
+                  queue.paused && inFlight.value && !history.stopping.value && h("button", {
+                    type: "button", class: "pc-queue-link", onClick: resumeAuto,
+                  }, "恢复自动发送"),
+                  (queue.items.length > 1 || queue.paused) && h("button", {
+                    type: "button", class: "pc-queue-link", disabled: busy.value, onClick: clearQueue,
+                  }, "清空"),
+                ]),
+              ]),
+              queue.error && h("div", { class: "pc-queue-error", role: "alert" }, [
+                errors[queue.error] ?? "还未确认发送结果。可用原消息重试。",
+                queue.error === "START_REQUIRED" && queue.items[0] && h("button", {
+                  type: "button",
+                  disabled: !canDispatchQueued(queue.items[0], model),
+                  onClick: () => void dispatchQueued(queue.items[0]!.id, true),
+                }, "启动并发送"),
+              ]),
+              h("ol", { class: "pc-queue-list" }, queue.items.map((item, idx) => {
+                const isEditing = editingQueueId.value === item.id;
+                const isHead = idx === 0;
+                const canSendItem = !inFlight.value && !history.stopping.value
+                  && canDispatchQueued(item, model)
+                  && !(isHead && queue.error === "START_REQUIRED");
+                return h("li", { key: item.id, class: ["pc-queue-item", isEditing && "is-editing"] }, isEditing ? [
+                  h("textarea", {
+                    class: "pc-queue-edit", rows: 2, value: editingQueueText.value,
+                    "aria-label": "修改排队消息",
+                    onInput: (e: Event) => { editingQueueText.value = (e.target as HTMLTextAreaElement).value; },
+                    onKeydown(e: KeyboardEvent) {
+                      if (e.key === "Escape") { e.preventDefault(); cancelEditQueued(); }
+                      else if (e.key === "Enter" && !e.isComposing && !e.shiftKey && e.keyCode !== 229) {
+                        e.preventDefault();
+                        saveEditQueued();
+                      }
+                    },
+                  }),
+                  editingQueueAttachments.value.length > 0 && h("div", { class: "pc-queue-edit-files" },
+                    editingQueueAttachments.value.map(att => h("span", { key: att.attachment_id, class: "pc-queue-file-chip" }, [
+                      h("bdi", att.filename),
+                      h("button", {
+                        type: "button", "aria-label": "移除排队附件 " + att.filename,
+                        onClick: () => {
+                          editingQueueAttachments.value = editingQueueAttachments.value.filter(a => a.attachment_id !== att.attachment_id);
+                        },
+                      }, "×"),
+                    ]))),
+                  h("div", { class: "pc-queue-actions" }, [
+                    h("button", {
+                      type: "button", class: "pc-queue-save",
+                      disabled: !editingQueueText.value.trim() && !editingQueueAttachments.value.length,
+                      onClick: saveEditQueued,
+                    }, "保存"),
+                    h("button", { type: "button", onClick: cancelEditQueued }, "取消修改"),
+                  ]),
+                ] : [
+                  h("span", { class: "pc-queue-index", "aria-hidden": "true" }, String(idx + 1)),
+                  h("div", { class: "pc-queue-body" }, [
+                    item.text && h("div", { class: "pc-queue-text" }, item.text),
+                    item.attachments.length > 0 && h("small", { class: "pc-queue-att" },
+                      "附件：" + item.attachments.map(a => a.filename).join("、")),
+                  ]),
+                  h("div", { class: "pc-queue-actions" }, [
+                    !inFlight.value && !history.stopping.value && h("button", {
+                      type: "button", disabled: !canSendItem,
+                      onClick: () => void dispatchQueued(item.id),
+                    }, item.request ? "重试发送" : "立即发送"),
+                    h("button", { type: "button", disabled: busy.value, onClick: () => startEditQueued(item) }, "修改"),
+                    h("button", { type: "button", disabled: busy.value, onClick: () => removeQueued(item.id) }, "取消"),
+                  ]),
+                ]);
+              })),
+            ]),
             h("div", {
               class: "pc-compose",
               onDragover(e: DragEvent) { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); },
@@ -461,7 +789,7 @@ export const PersonalChat = defineComponent({
               ...attachments.tray(),
               h("textarea", {
                 ref: input, rows: 3, value: busy.value ? "" : text.value, readOnly: busy.value, "aria-label": "消息",
-                placeholder: "给" + name.value + "发消息…",
+                placeholder: inFlight.value ? name.value + "正在回复，可继续输入并按 Enter 排队…" : "给" + name.value + "发消息…",
                 onInput: (e: Event) => edit((e.target as HTMLTextAreaElement).value),
                 onPaste(e: ClipboardEvent) {
                   if (!attachments.enabled.value || e.clipboardData?.getData("text/plain")) return;
@@ -471,7 +799,8 @@ export const PersonalChat = defineComponent({
                 onKeydown(e: KeyboardEvent) {
                   if (e.key === "Enter" && !e.isComposing && !e.shiftKey && e.keyCode !== 229) {
                     e.preventDefault();
-                    void send();
+                    if (inFlight.value || history.stopping.value) enqueue();
+                    else void send();
                   }
                 },
               }),
@@ -482,12 +811,26 @@ export const PersonalChat = defineComponent({
                   disabled: busy.value || configuring.value, locked: waiting.value || history.stopping.value,
                   checking: checking.value, failed: modelError.value,
                   onConfigure() { settingsReady.value = false; configuring.value = true; },
-                  onChoose(name: string) { endpoint.value = name; edit(text.value); focus(); },
+                  onChoose(name: string) {
+                    endpoint.value = name;
+                    if (current.value) {
+                      const q = queueOf(current.value.chat_id);
+                      if (q.items.length) setQueue(current.value.chat_id, clearQueuedRequests(q));
+                    }
+                    edit(text.value);
+                    focus();
+                  },
                 }),
-                waiting.value ? h("button", { class: "pc-send", key: "stop",
-                  disabled: !isTurnControlTarget(target) || history.stopping.value,
-                  onClick: () => target && history.stop(target) },
-                history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…") :
+                inFlight.value ? [
+                  h("button", {
+                    type: "button", class: "pc-queue-add", key: "enqueue",
+                    disabled: !canQueue(), onClick: enqueue,
+                  }, "加入队列"),
+                  h("button", { class: "pc-send", key: "stop",
+                    disabled: !isTurnControlTarget(target) || history.stopping.value,
+                    onClick: () => target && stopCurrentTurn(target) },
+                  history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…"),
+                ] :
                 h("button", { class: "pc-send", key: "send", disabled: !canSend(model) || confirm, onClick: () => send() },
                   busy.value ? "正在发送…" : attempt ? "重试" : "发送 ↑"),
               ]),

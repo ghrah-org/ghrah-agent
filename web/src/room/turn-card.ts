@@ -19,19 +19,63 @@ export const attachmentErrors: Readonly<Record<string, string>> = {
   MODEL_ATTACHMENT_UNAVAILABLE: "附件读取失败",
 };
 
-const toolErrors: Readonly<Record<string, string>> = {
+export const toolErrors: Readonly<Record<string, string>> = {
   ABILITY_DENIED: "工具授权不可用",
   ACCESS_DENIED: "路径或工具授权不可用",
   APPROVAL_DENIED: "审批已拒绝",
   APPROVAL_EXPIRED: "审批已到期",
+  EXECUTION_TIMEOUT: "执行超时",
+  INVALID_ARGUMENT: "工具参数无效",
   INVALID_TOOL_ARGUMENTS: "工具参数无效",
+  MODEL_INCOMPLETE: "模型回复中断，未完成输出",
+  MODEL_REQUEST_FAILED: "模型请求失败",
+  MODEL_UNAVAILABLE: "模型暂不可用",
+  NOT_FOUND: "目标文件或目录不存在",
+  SANDBOX_START_FAILED: "终端沙箱启动失败",
+  SANDBOX_UNAVAILABLE: "当前环境不支持终端沙箱",
+  TOOL_FAILED: "工具执行失败",
   TOOL_INTERRUPTED: "工具调用中断",
   TOOL_EFFECT_UNKNOWN: "工具执行结果待确认",
+  TOOL_PAYLOAD_TOO_LARGE: "文件或输出超出上限",
+  TOOL_TIMEOUT: "工具执行超时",
+  TOOL_UNAVAILABLE: "工作区工具暂不可用",
   WORKSPACE_PLAN_CHANGED: "执行计划已改变",
 };
 
+export interface ToolFeedbackView {
+  readonly target?: string;
+  readonly badge?: string;
+  readonly badgeKind?: "ok" | "err" | "warn";
+  readonly durationMs?: number | null;
+  readonly output?: string;
+  readonly recordedAt?: string;
+}
+
+function waitingLabelOf(row: TurnData): string | null {
+  const input = row.human_input;
+  if (!input) return null;
+  if (input.kind === "workspace_write") {
+    const file = input.file_path.split(/[\\/]/).at(-1) || input.file_path;
+    return file ? `写入文件 · ${file}` : "写入文件";
+  }
+  if (input.kind === "workspace_shell") {
+    const cmd = input.command.trim();
+    const clipped = cmd.length > 32 ? cmd.slice(0, 32) + "…" : cmd;
+    return clipped ? `执行命令 · ${clipped}` : "执行命令";
+  }
+  if (input.kind === "operation_request") {
+    return input.operation ? `执行操作 · ${input.operation}` : "执行外部操作";
+  }
+  return null;
+}
+
 /** 主投递独占一张轮次卡，补充消息只保留自己的消息气泡。 */
-export function turnCard(row: TurnData, name: string, preview?: string) {
+export function turnCard(
+  row: TurnData,
+  name: string,
+  preview?: string,
+  feedback?: Readonly<Record<string, ToolFeedbackView>>,
+) {
   if (!row.turn_id || row.position) return null;
   const submitted = Date.parse(row.submitted_at ?? "");
   const started = Date.parse(row.started_at ?? "");
@@ -43,22 +87,32 @@ export function turnCard(row: TurnData, name: string, preview?: string) {
     : row.state === "failed" ? "failed"
     : row.state === "interrupted" ? "interrupted"
     : row.state === "paused" && row.error === "WAITING_HUMAN_INPUT" ? "waiting_human_input" : "open";
-  const nodes: ActionNode[] = (row.tool_calls ?? []).map((call) => ({
-    id: call.call_id,
-    metadata: {
-      node_kind: "managed_tool",
-      action: managedAction(call.name, call.target_ref),
-      status: call.state,
-      error: call.error && (toolErrors[call.error] ?? call.error),
-    },
-    ability_names: [call.name],
-    messages_delta: [],
-    action_results: [],
-  }));
+  const nodes: ActionNode[] = (row.tool_calls ?? []).map((call) => {
+    const step = feedback?.[call.call_id];
+    return {
+      id: call.call_id,
+      ...(step?.recordedAt ? { timestamp: step.recordedAt } : {}),
+      metadata: {
+        node_kind: "managed_tool",
+        action: managedAction(call.name, call.target_ref),
+        status: call.state,
+        error: call.error && (toolErrors[call.error] ?? call.error),
+        ...(step?.target ? { step_target: step.target } : {}),
+        ...(step?.badge ? { step_badge: step.badge } : {}),
+        ...(step?.badgeKind ? { step_badge_kind: step.badgeKind } : {}),
+        ...(step?.durationMs != null ? { step_duration_ms: step.durationMs } : {}),
+        ...(step?.output ? { step_output: step.output } : {}),
+      },
+      ability_names: [call.name],
+      messages_delta: [],
+      action_results: [],
+    };
+  });
   const turn: TurnCardView = {
     turn_id: row.turn_id, agent_name: name, branch_id: row.branch_id,
     status, turn_index: Number(row.sequence), opened_at: row.submitted_at ?? "",
-    abort_reason: row.error && (attachmentErrors[row.error] ?? turnControlErrors[row.error] ?? row.error), stats: {
+    ...(status === "waiting_human_input" ? { waiting_label: waitingLabelOf(row) } : {}),
+    abort_reason: row.error && (attachmentErrors[row.error] ?? turnControlErrors[row.error] ?? toolErrors[row.error] ?? row.error), stats: {
       node_count: nodes.length, steps: nodes.length,
       duration_ms: Number.isFinite(finished - started) ? Math.max(0, finished - started) : null,
       token_input: null, token_output: null, cache_hit_rate: null,

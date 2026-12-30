@@ -110,6 +110,48 @@ test("仅收到思考信号时可显示阶段，普通等待不推断思考", ()
   assert.equal(turnCard(row, "小九")?.activity?.phase, "generating");
 });
 
+test("多步执行、审批目标、失败自动展开和步骤输出详情正确展示", async () => {
+  const stepTwo = await render({ tool_calls: [read, write] });
+  assert.match(stepTwo, /正在写入文件（第 2\/2 步）/);
+
+  const afterTool = await render({ tool_calls: [read] });
+  assert.match(afterTool, /已完成 1 步（读取文件）· 等待模型响应/);
+
+  const approvalHtml = await render({
+    state: "paused",
+    error: "WAITING_HUMAN_INPUT",
+    tool_calls: [write],
+    human_input: {
+      kind: "workspace_write", request_id: "req", expires_at: 9999999999,
+      file_path: "/work/notes.md", bytes: 12, overwrite: false, preview: "hello", truncated: false,
+    },
+  });
+  assert.match(approvalHtml, /等待确认 · 写入文件 · notes\.md/);
+
+  const failedHtml = await render({
+    state: "completed",
+    tool_calls: [read, { call_id: "two", name: "execute_command", state: "failed", error: "TOOL_TIMEOUT" }],
+    reply: { message_id: "r", text: "命令超时了" },
+  });
+  assert.match(failedHtml, /data-expanded="true"/);
+  assert.match(failedHtml, /1 项失败（工具执行超时）/);
+
+  const cardWithDetail = turnCard(
+    { ...row, state: "completed", tool_calls: [read], reply: { message_id: "r", text: "已读完" } },
+    "小九",
+    undefined,
+    { one: { target: "README.md", badge: "18 行", durationMs: 120, output: "README.md\n\n内容", recordedAt: opened } },
+  )!;
+  const detailHtml = await renderToString(h(RoomCard, {
+    ...cardWithDetail, direct: true, roomId: "r", projectId: "p", now: Date.parse(opened) + 1200,
+    detail: { ...cardWithDetail.detail, model_steps: [{ before_call: "one", text: "先看一下文档", thinking_summary: null }] },
+  }));
+  assert.match(detailHtml, /README\.md/);
+  assert.match(detailHtml, /18 行/);
+  assert.match(detailHtml, /120ms/);
+  assert.match(detailHtml, /查看输出/);
+});
+
 test("旧项目和 Room 标签不接管首屏，明确的 Room 链接与借还仍进工作台", (t) => {
   const projectId = "a".repeat(32), roomId = "b".repeat(32);
   const saved = { selected: projectId, tabs: [{ kind: "room", projectId, roomId }],

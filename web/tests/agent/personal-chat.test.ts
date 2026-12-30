@@ -6,6 +6,12 @@ import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
+import {
+  EMPTY_QUEUE, armNextDelivery, clearQueuedRequests, enqueueItem, evaluateQueueAutoDispatch,
+  pauseQueue, popQueuedItem, removeQueuedItem, restoreFailedHead, resumeQueueAuto, updateQueuedItem,
+  type QueueAutoContext,
+} from "../../src/personal-queue.ts";
+import { extractToolFeedback, formatToolOutput } from "../../src/personal-step-details.ts";
 import { historyPollDelay, historyRetryDelay, personalApproval } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
@@ -257,4 +263,143 @@ test("仅短暂的读取故障自动重试两次，权限和数据异常不重�
   for (const error of [{ status: 401 }, { status: 403 }, { kind: "aborted" }, new TypeError()]) {
     assert.equal(historyRetryDelay(error, 0), null);
   }
+});
+
+function makeTurn(overrides: Partial<TurnData> = {}): TurnData {
+  return {
+    turn_id: "t1", delivery_id: "d1", agent_id: "a1", branch_id: "b1", room_id: "r1",
+    instance_id: "i1", generation: 1, sequence: "1", message_id: "m1", client_request_id: "c1",
+    text: "你好", state: "processing", pause_mode: null, error: null,
+    submitted_at: "2026-12-30T03:00:00Z", started_at: "2026-12-30T03:00:00Z", finished_at: null, reply: null,
+    ...overrides,
+  };
+}
+
+function autoCtx(overrides: Partial<QueueAutoContext> = {}): QueueAutoContext {
+  return {
+    queue: EMPTY_QUEUE,
+    turns: [],
+    waiting: false,
+    busy: false,
+    outgoing: false,
+    reading: false,
+    historyFailed: false,
+    stopping: false,
+    readOnly: false,
+    configuring: false,
+    hasAttempt: false,
+    hasApproval: false,
+    editing: false,
+    canDispatchHead: true,
+    ...overrides,
+  };
+}
+
+test("消息排队支持增删改，修改内容时刷新幂等请求编号并保持队列顺序", () => {
+  const file = { attachment_id: newId(), filename: "纪要.md", size: 128, mime: "text/markdown" };
+  let q = enqueueItem(EMPTY_QUEUE, { text: "第一条", attachments: [file], id: "q1", client_request_id: "req1" }, "d1");
+  q = enqueueItem(q, { text: "第二条", id: "q2", client_request_id: "req2" }, "d1");
+  assert.equal(q.items.length, 2);
+  assert.equal(q.armedDeliveryId, "d1");
+
+  // 文本和附件未变时不刷新请求号
+  const unchanged = updateQueuedItem(q, "q1", "第一条", [file]);
+  assert.equal(unchanged.items[0]?.client_request_id, "req1");
+
+  // 修改文本后保留顺序并刷新请求号，清空旧的失败请求快照
+  const failed = restoreFailedHead(popQueuedItem(q, "q1").next, q.items[0]!, { ...attempt, mode: "existing" }, "UNKNOWN");
+  assert.equal(failed.items[0]?.id, "q1");
+  assert.equal(failed.paused, "send_failed");
+  const edited = updateQueuedItem(failed, "q1", "修改后的第一条", [file]);
+  assert.deepEqual(edited.items.map(i => i.id), ["q1", "q2"]);
+  assert.notEqual(edited.items[0]?.client_request_id, "req1");
+  assert.equal(edited.items[0]?.request, null);
+  assert.equal(edited.error, "");
+
+  // 移除元素直至清空，重置暂停状态
+  const afterRemove = removeQueuedItem(edited, "q1");
+  assert.deepEqual(afterRemove.items.map(i => i.id), ["q2"]);
+  assert.deepEqual(removeQueuedItem(afterRemove, "q2"), EMPTY_QUEUE);
+});
+
+test("仅当原会话的已观测轮次正常完成且无审批/停止/切会话/编辑干扰时，才自动发出队首", () => {
+  const queued = enqueueItem(EMPTY_QUEUE, { text: "继续整理", id: "q1", client_request_id: "req1" }, "d1");
+
+  // 1. 当前轮次仍在进行中：不发出
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "processing" })], waiting: true,
+  })), { action: "noop" });
+
+  // 2. 等待审批：不发出
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued,
+    turns: [makeTurn({ delivery_id: "d1", state: "paused", error: "WAITING_HUMAN_INPUT" })],
+    waiting: true, hasApproval: true,
+  })), { action: "noop" });
+
+  // 3. 切会话、手动停止、拒绝审批后，即便原轮次已完成也绝不自动误发
+  for (const reason of ["switched", "stopped", "approval_denied"] as const) {
+    const paused = pauseQueue(queued, reason);
+    assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+      queue: paused, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], waiting: false,
+    })), { action: "noop" });
+  }
+
+  // 4. 轮次失败或中断时暂停队列，不接着发下一条
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "failed", error: "MODEL_INCOMPLETE" })],
+  })), { action: "pause", reason: "turn_failed" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "interrupted", error: "TURN_ABORTED" })],
+  })), { action: "pause", reason: "turn_interrupted" });
+
+  // 5. 正在修改排队消息时轮次结束：转入暂停，避免半截发送
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], editing: true,
+  })), { action: "pause", reason: "editing" });
+
+  // 6. 读取中断时暂停队列
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], historyFailed: true,
+  })), { action: "pause", reason: "read_failed" });
+
+  // 7. 未观测到目标投递（例如刚切回或历史未加载）时不误发
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "other", state: "completed" })],
+  })), { action: "noop" });
+
+  // 8. 正常完成后自动发出队首
+  const ok = evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })],
+  }));
+  assert.equal(ok.action, "dispatch");
+  assert.equal(ok.action === "dispatch" ? ok.item.id : "", "q1");
+
+  // 9. 恢复自动发送与连发接续
+  const resumed = resumeQueueAuto(pauseQueue(queued, "switched"), "d2");
+  assert.equal(resumed.paused, null);
+  assert.equal(resumed.armedDeliveryId, "d2");
+  const nextArmed = armNextDelivery(resumed, "d3");
+  assert.equal(nextArmed.armedDeliveryId, "d3");
+  const cleared = clearQueuedRequests(restoreFailedHead(EMPTY_QUEUE, queued.items[0]!, { ...attempt, mode: "existing" }, "UNKNOWN"));
+  assert.equal(cleared.items[0]?.request, null);
+});
+
+test("工具执行步骤详情可提取目标路径、耗时、退出码与失败原因", () => {
+  const feedback = extractToolFeedback([
+    { event_id: "e1", call_id: "c1", kind: "tool_requested", recorded_at: "2026-12-30T03:00:00.000Z", tool_name: "read_file", error_code: null, output: null },
+    { event_id: "e2", call_id: "c1", kind: "tool_returned", recorded_at: "2026-12-30T03:00:00.240Z", tool_name: "read_file", error_code: null, output: JSON.stringify({ file_path: "/work/docs/plan.md", total_lines: 42, content: "# 计划" }) },
+    { event_id: "e3", call_id: "c2", kind: "tool_requested", recorded_at: "2026-12-30T03:00:01.000Z", tool_name: "execute_command", error_code: null, output: null },
+    { event_id: "e4", call_id: "c2", kind: "tool_returned", recorded_at: "2026-12-30T03:00:02.500Z", tool_name: "execute_command", error_code: null, output: JSON.stringify({ command: "pytest -q", exit_code: 1, timed_out: false, stdout: "", stderr: "1 failed" }) },
+    { event_id: "e5", call_id: "c3", kind: "tool_returned", recorded_at: "2026-12-30T03:00:03.000Z", tool_name: "write_file", error_code: "APPROVAL_DENIED", output: null },
+  ]);
+  assert.equal(feedback.c1?.target, "plan.md");
+  assert.equal(feedback.c1?.badge, "42 行");
+  assert.equal(feedback.c1?.durationMs, 240);
+  assert.equal(feedback.c2?.target, "pytest -q");
+  assert.equal(feedback.c2?.badge, "exit 1");
+  assert.equal(feedback.c2?.badgeKind, "err");
+  assert.equal(feedback.c2?.durationMs, 1500);
+  assert.equal(feedback.c3?.badge, "审批已拒绝");
+  assert.equal(formatToolOutput("list_directory", JSON.stringify({ dir_path: "/work/src", total_entries: 3, entries: [{ name: "app.ts", type: "file" }] }), null, 50, "2026-12-30T03:00:00Z")?.badge, "3 项");
 });

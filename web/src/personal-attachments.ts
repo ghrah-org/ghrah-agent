@@ -24,7 +24,8 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
   const error = ref("");
   let pending: AbortController | undefined;
   const items = computed(() => uploads.value?.items.value ?? []);
-  const ids = computed(() => uploads.value?.ready().map(a => a.attachment_id) ?? []);
+  const ready = computed(() => uploads.value?.ready() ?? []);
+  const ids = computed(() => ready.value.map(a => a.attachment_id));
   const blocked = computed(() => preparing.value || items.value.length !== ids.value.length ||
     (!enabled.value && items.value.length > 0));
 
@@ -129,5 +130,5 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
         image: block.type === "image",
       }) : h("small", "当前无法查看附件"));
   }
-  return { enabled, draft, ids, blocked, reset, add, remove, button, tray, message };
+  return { enabled, draft, ready, ids, blocked, reset, add, remove, button, tray, message };
 }

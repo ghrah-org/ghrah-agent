@@ -31,6 +31,7 @@ export interface TurnCardView {
   readonly turn_index: number;
   readonly opened_at: string;
   readonly waiting_since?: string | null;
+  readonly waiting_label?: string | null;
   readonly abort_reason?: string | null;
   readonly incomplete_node_id?: string | null;
   readonly parent_turn_id?: string | null;
