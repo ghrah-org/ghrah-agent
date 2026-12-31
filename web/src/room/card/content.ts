@@ -33,6 +33,75 @@ function paragraph(text: string) {
   return h("div", { class: "markdown-body", innerHTML: markdown.render(text) });
 }
 
+/**
+ * 为尚未输出完的流式 Markdown 补全未闭合的代码围栏或行内标记，
+ * 避免生成过程中裸露 `**`、``` 等原始语法并在结束时整段跳动。
+ */
+export function closeStreamingMarkdown(raw: string): string {
+  const lines = raw.split("\n");
+  let fenceChar = "";
+  let fenceLen = 0;
+  for (const line of lines) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (!m) continue;
+    const marker = m[1]!;
+    if (!fenceChar) {
+      fenceChar = marker[0]!;
+      fenceLen = marker.length;
+    } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+      fenceChar = "";
+      fenceLen = 0;
+    }
+  }
+  if (fenceChar) {
+    return raw + "\n" + fenceChar.repeat(fenceLen);
+  }
+  const lastIdx = lines.length - 1;
+  let tail = lines[lastIdx] ?? "";
+  if (/^ {0,3}(`{3,}|~{3,})\s*$/.test(tail)) return raw;
+  // 统计未转义的行内反引号
+  let inCode = false;
+  let boldOpen = false;
+  let strikeOpen = false;
+  for (let i = 0; i < tail.length; i++) {
+    const ch = tail[i];
+    if (ch === "\\") { i++; continue; }
+    if (ch === "`") { inCode = !inCode; continue; }
+    if (inCode) continue;
+    if (ch === "*" && tail[i + 1] === "*") {
+      boldOpen = !boldOpen;
+      i++;
+    } else if (ch === "~" && tail[i + 1] === "~") {
+      strikeOpen = !strikeOpen;
+      i++;
+    }
+  }
+  if (inCode) {
+    tail = tail.endsWith("`") ? tail.slice(0, -1) : tail + "`";
+  } else {
+    if (boldOpen) {
+      if (tail.endsWith("**")) tail = tail.slice(0, -2);
+      else if (tail.endsWith("*")) tail += "*";
+      else tail += "**";
+    }
+    if (strikeOpen) {
+      if (tail.endsWith("~~")) tail = tail.slice(0, -2);
+      else if (tail.endsWith("~")) tail += "~";
+      else tail += "~~";
+    }
+  }
+  lines[lastIdx] = tail;
+  return lines.join("\n");
+}
+
+export function streamingParagraph(text: string) {
+  return h("div", {
+    class: "tc-draft markdown-body",
+    "aria-live": "off",
+    innerHTML: markdown.render(closeStreamingMarkdown(text)),
+  });
+}
+
 function blockContent(block: ContentBlock, t: Translate): VNodeChild {
   switch (block.type) {
     case "text":

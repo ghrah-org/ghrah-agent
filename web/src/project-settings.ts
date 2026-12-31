@@ -1,12 +1,16 @@
+import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
 import { defineComponent, h, useId } from "vue";
-import type { Project, RestartPolicy } from "./api.ts";
+import type { ManagementApi, Project, RestartPolicy } from "./api.ts";
 import { field, fieldValue, submit } from "./controls.ts";
+import { ProjectMembersSection } from "./project-members-section.ts";
 
 export const ProjectSettings = defineComponent({
   props: {
     project: { type: Object as PropType<Project>, required: true },
     busy: { type: Boolean, required: true },
+    host: Object as PropType<ObserverHost>,
+    api: Object as PropType<ManagementApi>,
   },
   emits: {
     save: (_name: string, _description: string, _onRestart?: RestartPolicy) => true,
@@ -17,13 +21,18 @@ export const ProjectSettings = defineComponent({
 
     return () => {
       const { project } = props;
+      const isReadOnlyMember = project.member_role === "member";
       return h("div", { class: "project-panel project-settings-panel" }, [
         h("section", { class: "project-settings-details", "aria-label": "项目详情" }, [
           h("header", { class: "project-panel-header" }, [
             h("h2", project.name),
+            project.member_role && h("span", { class: "project-status-chip" },
+              project.member_role === "owner" ? "所有者" : "成员"),
             project.archived && h("span", { class: "project-status-chip" }, "已归档"),
           ]),
-          !project.archived && h("div", { class: "project-settings-section" }, [
+          isReadOnlyMember && h("p", { class: "project-settings-readonly" },
+            "当前身份为项目成员，仅项目所有者可修改项目信息、归档项目或管理成员。"),
+          !project.archived && !isReadOnlyMember && h("div", { class: "project-settings-section" }, [
             h("form", {
               class: "project-settings-form",
               key: `${project.project_id}:${project.revision}`,
@@ -49,7 +58,10 @@ export const ProjectSettings = defineComponent({
             ]),
           ]),
         ]),
-        h("section", { class: "project-danger-zone", "aria-labelledby": dangerTitle }, [
+        project.project_members && props.host && props.api && h(ProjectMembersSection, {
+          host: props.host, api: props.api, project,
+        }),
+        !isReadOnlyMember && h("section", { class: "project-danger-zone", "aria-labelledby": dangerTitle }, [
           h("h3", { id: dangerTitle }, "危险区域"),
           h("div", { class: "project-danger-row" }, [
             h("p", project.archived

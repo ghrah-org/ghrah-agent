@@ -40,6 +40,12 @@ def configure_personal(service: PersonalChat, published: frozenset[str], catalog
         members and catalog and {"personal_chat_skills", "personal_chat_skill_set"} <= published
     )
     service.attachments_enabled = {"personal_chat_draft", *room_attachments.ACTIONS} <= published
+    service.fork_enabled = {
+        "personal_chat_fork",
+        "project_agent_chain_fork",
+        "project_agent_chain_turn",
+        "project_agent_branch_transcript",
+    } <= published
 
 
 def room_browser(config: dict, allowed: Collection[str]) -> RoomBrowser:

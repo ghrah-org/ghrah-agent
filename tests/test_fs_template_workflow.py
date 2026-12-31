@@ -121,6 +121,7 @@ def _create(db, core, library, project, package):
         "read_file",
         "search_files",
         "write_file",
+        "edit_file",
     }, version.key
     assert all(ref.version == version.key for ref in grants.values())
     assert all(core.abilities.registry.online(ref) for ref in grants.values())

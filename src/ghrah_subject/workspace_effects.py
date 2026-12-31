@@ -11,7 +11,7 @@ from .sandbox import ProcessSandbox, default_sandbox
 from .shell_execution import DEFAULT_TIMEOUT, ShellCoordinator, ShellRequest
 from .storage import SubjectError
 from .validation import request_key
-from .workspace_file_write import file_write
+from .workspace_file_write import file_edit, file_write
 from .workspace_runs import WorkspaceRuns
 
 
@@ -167,6 +167,43 @@ class WorkspaceEffects:
         if not isinstance(plan_id, str) or len(plan_id) != 64 or type(expires_at) is not int:
             raise SubjectError("INVALID_ARGUMENT", "写入审批凭据无效")
         return file_write(
+            self._file_scope(owner, project_id, agent_id, instance_id, version, arguments),
+            arguments,
+            approval=(plan_id, expires_at),
+        )
+
+    def file_edit_plan(
+        self,
+        owner: str,
+        *,
+        project_id: str,
+        agent_id: str,
+        instance_id: str,
+        arguments: dict,
+        version: str | None = None,
+    ) -> ProviderResult:
+        """生成 Room 审批所用的局部修改计划。"""
+        return file_edit(
+            self._file_scope(owner, project_id, agent_id, instance_id, version, arguments),
+            arguments,
+        )
+
+    def file_edit_execute(
+        self,
+        owner: str,
+        *,
+        project_id: str,
+        agent_id: str,
+        instance_id: str,
+        arguments: dict,
+        plan_id: str,
+        expires_at: int,
+        version: str | None = None,
+    ) -> ProviderResult:
+        """按批准计划原子替换片段，同步复核当前 Subject 授权。"""
+        if not isinstance(plan_id, str) or len(plan_id) != 64 or type(expires_at) is not int:
+            raise SubjectError("INVALID_ARGUMENT", "写入审批凭据无效")
+        return file_edit(
             self._file_scope(owner, project_id, agent_id, instance_id, version, arguments),
             arguments,
             approval=(plan_id, expires_at),

@@ -6,7 +6,17 @@ import test from "node:test";
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { personalInput, usePersonalHistory } from "../../src/personal-history.ts";
+import {
+  EMPTY_QUEUE, armNextDelivery, clearQueuedRequests, enqueueItem, evaluateQueueAutoDispatch,
+  pauseQueue, popQueuedItem, removeQueuedItem, restoreFailedHead, resumeQueueAuto, updateQueuedItem,
+  type QueueAutoContext,
+} from "../../src/personal-queue.ts";
+import {
+  fallbackParseDesktopReply, formatFollowupReceipt, needsDesktopFollowup,
+  resolveTakeover, sanitizeDesktopPreview, stripDesktopContext,
+} from "../../src/personal-desktop.ts";
+import { extractToolFeedback, formatToolOutput } from "../../src/personal-step-details.ts";
+import { historyPollDelay, historyRetryDelay, personalInput, usePersonalHistory } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
 import { PersonalToolbar } from "../../src/personal-toolbar.ts";
@@ -199,7 +209,7 @@ test("目录选择按宿主能力出现，等待回复时隐藏选择和输入�
   assert.match(await render(true, true), /撤销会停止本对话正在执行的命令/);
 });
 
-test("状态栏只显示工作区路径和权限，不提供交互入口", async () => {
+test("状态栏显示完整工作区路径与权限，保留切换入口", async () => {
   const path = "/资料/会议记录/本周";
   for (const write of [false, true]) {
     const html = await renderToString(createSSRApp({
@@ -209,8 +219,7 @@ test("状态栏只显示工作区路径和权限，不提供交互入口", async
         return () => folders.statusBar();
       },
     }));
-    assert.match(html, /role="status" aria-label="当前工作区"/);
-    assert.doesNotMatch(html, /button|aria-haspopup|切换工作区/);
+    assert.match(html, /aria-label="切换工作区"/);
     assert.ok(html.includes(">" + path + "<"));
     assert.ok(html.includes(write ? ">可修改<" : ">只读<"));
   }
@@ -328,6 +337,169 @@ test("旧组合隐藏技能入口，面板能区分部分启用、不可用和�
   assert.throws(() => skillPage({ ...data, revision: "" }));
   assert.throws(() => skillPage({ ...data, items: [group, group] }));
   assert.throws(() => skillPage({ ...data, items: [{ ...group, enabled: 3 }] }));
+});
+
+test("首次回复优先刷新，长历史、后台和已有预览时退回低频", () => {
+  assert.ok(historyPollDelay("processing", 0, true) < historyPollDelay("processing", 2, true));
+  assert.equal(historyPollDelay("processing", 0, false), 1200);
+  assert.equal(historyPollDelay("paused", 0, true), 1200);
+  assert.equal(historyPollDelay(undefined, 1, true), 120);
+});
+
+test("仅短暂的读取故障自动重试两次，权限和数据异常不重试", () => {
+  assert.equal(historyRetryDelay({ kind: "transport" }, 0), 400);
+  assert.equal(historyRetryDelay({ status: 503 }, 1), 1200);
+  assert.equal(historyRetryDelay({ status: 503 }, 2), null);
+  for (const error of [{ status: 401 }, { status: 403 }, { kind: "aborted" }, new TypeError()]) {
+    assert.equal(historyRetryDelay(error, 0), null);
+  }
+});
+
+function makeTurn(overrides: Partial<TurnData> = {}): TurnData {
+  return {
+    turn_id: "t1", delivery_id: "d1", agent_id: "a1", branch_id: "b1", room_id: "r1",
+    instance_id: "i1", generation: 1, sequence: "1", message_id: "m1", client_request_id: "c1",
+    text: "你好", state: "processing", pause_mode: null, error: null,
+    submitted_at: "2026-12-30T03:00:00Z", started_at: "2026-12-30T03:00:00Z", finished_at: null, reply: null,
+    ...overrides,
+  };
+}
+
+function autoCtx(overrides: Partial<QueueAutoContext> = {}): QueueAutoContext {
+  return {
+    queue: EMPTY_QUEUE,
+    turns: [],
+    waiting: false,
+    busy: false,
+    outgoing: false,
+    reading: false,
+    historyFailed: false,
+    stopping: false,
+    readOnly: false,
+    configuring: false,
+    hasAttempt: false,
+    hasApproval: false,
+    editing: false,
+    canDispatchHead: true,
+    ...overrides,
+  };
+}
+
+test("消息排队支持增删改，修改内容时刷新幂等请求编号并保持队列顺序", () => {
+  const file = { attachment_id: newId(), filename: "纪要.md", size: 128, mime: "text/markdown" };
+  let q = enqueueItem(EMPTY_QUEUE, { text: "第一条", attachments: [file], id: "q1", client_request_id: "req1" }, "d1");
+  q = enqueueItem(q, { text: "第二条", id: "q2", client_request_id: "req2" }, "d1");
+  assert.equal(q.items.length, 2);
+  assert.equal(q.armedDeliveryId, "d1");
+
+  const unchanged = updateQueuedItem(q, "q1", "第一条", [file]);
+  assert.equal(unchanged.items[0]?.client_request_id, "req1");
+
+  const failed = restoreFailedHead(popQueuedItem(q, "q1").next, q.items[0]!, { ...attempt, mode: "existing" }, "UNKNOWN");
+  assert.equal(failed.items[0]?.id, "q1");
+  assert.equal(failed.paused, "send_failed");
+  const edited = updateQueuedItem(failed, "q1", "修改后的第一条", [file]);
+  assert.deepEqual(edited.items.map(i => i.id), ["q1", "q2"]);
+  assert.notEqual(edited.items[0]?.client_request_id, "req1");
+  assert.equal(edited.items[0]?.request, null);
+  assert.equal(edited.error, "");
+
+  const afterRemove = removeQueuedItem(edited, "q1");
+  assert.deepEqual(afterRemove.items.map(i => i.id), ["q2"]);
+  assert.deepEqual(removeQueuedItem(afterRemove, "q2"), EMPTY_QUEUE);
+});
+
+test("仅当原会话的已观测轮次正常完成且无审批/停止/切会话/编辑干扰时，才自动发出队首", () => {
+  const queued = enqueueItem(EMPTY_QUEUE, { text: "继续整理", id: "q1", client_request_id: "req1" }, "d1");
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "processing" })], waiting: true,
+  })), { action: "noop" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued,
+    turns: [makeTurn({ delivery_id: "d1", state: "paused", error: "WAITING_HUMAN_INPUT" })],
+    waiting: true, hasApproval: true,
+  })), { action: "noop" });
+  for (const reason of ["switched", "stopped", "approval_denied"] as const) {
+    const paused = pauseQueue(queued, reason);
+    assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+      queue: paused, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], waiting: false,
+    })), { action: "noop" });
+  }
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "failed", error: "MODEL_INCOMPLETE" })],
+  })), { action: "pause", reason: "turn_failed" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "interrupted", error: "TURN_ABORTED" })],
+  })), { action: "pause", reason: "turn_interrupted" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], editing: true,
+  })), { action: "pause", reason: "editing" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], historyFailed: true,
+  })), { action: "pause", reason: "read_failed" });
+  assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "other", state: "completed" })],
+  })), { action: "noop" });
+  const ok = evaluateQueueAutoDispatch(autoCtx({
+    queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })],
+  }));
+  assert.equal(ok.action, "dispatch");
+  assert.equal(ok.action === "dispatch" ? ok.item.id : "", "q1");
+  const resumed = resumeQueueAuto(pauseQueue(queued, "switched"), "d2");
+  assert.equal(resumed.paused, null);
+  assert.equal(resumed.armedDeliveryId, "d2");
+  const nextArmed = armNextDelivery(resumed, "d3");
+  assert.equal(nextArmed.armedDeliveryId, "d3");
+  const cleared = clearQueuedRequests(restoreFailedHead(EMPTY_QUEUE, queued.items[0]!, { ...attempt, mode: "existing" }, "UNKNOWN"));
+  assert.equal(cleared.items[0]?.request, null);
+});
+
+test("工具执行步骤详情可提取目标路径、耗时、退出码与失败原因", () => {
+  const feedback = extractToolFeedback([
+    { event_id: "e1", call_id: "c1", kind: "tool_requested", recorded_at: "2026-12-30T03:00:00.000Z", tool_name: "read_file", error_code: null, output: null },
+    { event_id: "e2", call_id: "c1", kind: "tool_returned", recorded_at: "2026-12-30T03:00:00.240Z", tool_name: "read_file", error_code: null, output: JSON.stringify({ file_path: "/work/docs/plan.md", total_lines: 42, content: "# 计划" }) },
+    { event_id: "e3", call_id: "c2", kind: "tool_requested", recorded_at: "2026-12-30T03:00:01.000Z", tool_name: "execute_command", error_code: null, output: null },
+    { event_id: "e4", call_id: "c2", kind: "tool_returned", recorded_at: "2026-12-30T03:00:02.500Z", tool_name: "execute_command", error_code: null, output: JSON.stringify({ command: "pytest -q", exit_code: 1, timed_out: false, stdout: "", stderr: "1 failed" }) },
+    { event_id: "e5", call_id: "c3", kind: "tool_returned", recorded_at: "2026-12-30T03:00:03.000Z", tool_name: "write_file", error_code: "APPROVAL_DENIED", output: null },
+  ]);
+  assert.equal(feedback.c1?.target, "plan.md");
+  assert.equal(feedback.c1?.badge, "42 行");
+  assert.equal(feedback.c1?.durationMs, 240);
+  assert.equal(feedback.c2?.target, "pytest -q");
+  assert.equal(feedback.c2?.badge, "exit 1");
+  assert.equal(feedback.c2?.badgeKind, "err");
+  assert.equal(feedback.c2?.durationMs, 1500);
+  assert.equal(feedback.c3?.badge, "审批已拒绝");
+  assert.equal(formatToolOutput("list_directory", JSON.stringify({ dir_path: "/work/src", total_entries: 3, entries: [{ name: "app.ts", type: "file" }] }), null, 50, "2026-12-30T03:00:00Z")?.badge, "3 项");
+});
+
+test("桌面上下文剥离、流式脱敏、草稿重发匹配与回执跟进判定", () => {
+  const ctx = "\n[[OBSERVER_DESKTOP_CONTEXT]]\n{\"client_tools\":\"v2\"}\n[[/OBSERVER_DESKTOP_CONTEXT]]";
+  const stripped = stripDesktopContext("把壁纸换成海上清晨" + ctx);
+  assert.deepEqual(stripped, { userText: "把壁纸换成海上清晨", hasContext: true, observation: false });
+  assert.equal(stripDesktopContext("[桌面执行回执] widgets.read_widgets" + ctx).observation, true);
+
+  const chat = accepted(receipt, attempt, null);
+  const desktopAttempt: Send = { ...attempt, mode: "existing", text: "把壁纸换成海上清晨" + ctx };
+  const restored = restoreDraft(JSON.stringify({ text: "把壁纸换成海上清晨", attempt: desktopAttempt }), chat);
+  assert.equal(restored.text, "把壁纸换成海上清晨");
+  assert.equal(restored.attempt?.client_request_id, desktopAttempt.client_request_id);
+  assert.equal(restored.attempt?.text, desktopAttempt.text);
+
+  assert.equal(sanitizeDesktopPreview("[[OBSERVER_PLAN_V1]]{\"steps\":[]}\n便签正文"), "便签正文");
+  assert.equal(sanitizeDesktopPreview("正在规划\n```desktop-actions\n{\"steps\":[{\"target\":"), "正在规划");
+  assert.equal(fallbackParseDesktopReply("[[OBSERVER_PLAN_V1]]{\"summary\":\"换壁纸\",\"steps\":[{}]}\n").prose, "换壁纸");
+  assert.ok(fallbackParseDesktopReply("[[OBSERVER_INVALID_PLAN]]").parseError);
+
+  const readPlan = { id: "p1", summary: "读便签", continueAfter: true, steps: [{ target: "widgets", action: "read_widgets", args: {}, reason: "" }] };
+  const readResult = {
+    planId: "p1", turnId: "t1", status: "executed" as const, summary: "读便签",
+    steps: [{ index: 0, target: "widgets", action: "read_widgets", args: {}, reason: "", risk: "read" as const, status: "done" as const, summary: "已读取", data: { note_text: "明天开会" }, canUndo: false }],
+  };
+  assert.equal(needsDesktopFollowup(readPlan, readResult), true);
+  assert.match(formatFollowupReceipt(readResult), /^\[桌面执行回执\] widgets\.read_widgets/);
+  assert.equal(needsDesktopFollowup({ ...readPlan, continueAfter: false }, readResult), false);
+  assert.equal(resolveTakeover({} as ObserverHost), null);
 });
 
 test("按完整路径分组，区分同名目录，保留空组、未迁移会话和撤权记录", () => {

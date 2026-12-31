@@ -33,6 +33,8 @@
         "template_member_options",
         "workspace_agent_get",
         "workspace_agent_configure",
+        "workspace_browse",
+        "workspace_file_preview",
         "project_agent_list",
         "project_agent_create",
         "project_agent_get",
@@ -93,6 +95,9 @@
         "appearance_upload_append",
         "appearance_upload_finish",
         "appearance_upload_abort",
+        "project_member_list",
+        "project_member_add",
+        "project_member_remove",
         "personal_chat_list",
         "personal_chat_send",
         "personal_chat_files",
@@ -100,7 +105,9 @@
         "personal_chat_switch",
         "personal_chat_draft",
         "personal_chat_skills",
-        "personal_chat_skill_set"
+        "personal_chat_skill_set",
+        "personal_chat_fork",
+        "personal_chat_delete"
       ]
     },
     "lifecycle": {

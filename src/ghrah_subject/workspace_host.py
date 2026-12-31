@@ -13,6 +13,7 @@ from .personal_workspace import PersonalWorkspace
 from .storage import SubjectError
 from .workspace_ability import (
     CONTRACT,
+    EDIT,
     FILE_REFS,
     PAGED_READS,
     READS,
@@ -80,9 +81,13 @@ class WorkspaceHost:
                 ):
                     raise
                 return {"decision": "DENY", "reason": str(exc), "requestable": False}
-        if call.ref != WRITE:
-            raise CoreError("ACCESS_DENIED", "仅允许试算未批准的文件写入")
+        if call.ref not in (WRITE, EDIT):
+            raise CoreError("ACCESS_DENIED", "仅允许试算未批准的文件写入或修改")
         owner, identity = self.prepare(call)
+        if call.ref == EDIT:
+            return self.effects.file_edit_plan(
+                owner, **identity, arguments=call.arguments, version=call.ref.version
+            ).value
         return self.effects.file_write_plan(
             owner, **identity, arguments=call.arguments, version=call.ref.version
         ).value
@@ -120,7 +125,7 @@ class WorkspaceHost:
             ):
                 raise CoreError("ACCESS_DENIED", "读取期间项目归属改变")
             return result
-        if call.ref not in (WRITE, *REQUEST_WRITES) or call.approval is None:
+        if call.ref not in (WRITE, EDIT, *REQUEST_WRITES) or call.approval is None:
             raise CoreError("ACCESS_DENIED", "文件成员或原调用批准无效")
         owner, identity = self.prepare(call)
         if isinstance(call.approval, DirectPlan):
@@ -132,6 +137,14 @@ class WorkspaceHost:
                 arguments=call.arguments,
                 plan=call.approval,
                 version=call.ref.version,
+            )
+        elif call.ref == EDIT:
+            receipt = self.effects.file_edit_execute(
+                owner,
+                **identity,
+                arguments=call.arguments,
+                version=call.ref.version,
+                **asdict(call.approval),
             )
         else:
             receipt = self.effects.file_write_execute(

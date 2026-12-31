@@ -6,6 +6,7 @@ import { computed, h, onUnmounted, ref, shallowRef, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { fileProblem, useRoomUploads } from "./composer/room-uploads.ts";
 import { attachmentDraft, newId, type AttachmentDraft, type Chat } from "./personal-data.ts";
+import { stripDesktopContext } from "./personal-desktop.ts";
 import { AttachmentView } from "./room/attachment-view.ts";
 import type { TurnData } from "./room/turn-data.ts";
 
@@ -24,7 +25,8 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
   const error = ref("");
   let pending: AbortController | undefined;
   const items = computed(() => uploads.value?.items.value ?? []);
-  const ids = computed(() => uploads.value?.ready().map(a => a.attachment_id) ?? []);
+  const ready = computed(() => uploads.value?.ready() ?? []);
+  const ids = computed(() => ready.value.map(a => a.attachment_id));
   const blocked = computed(() => preparing.value || items.value.length !== ids.value.length ||
     (!enabled.value && items.value.length > 0));
 
@@ -83,7 +85,10 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
     if (!enabled.value) return null;
     return [
       h("button", { type: "button", class: "pc-add", title: "添加附件", "aria-label": "添加附件",
-        disabled: disabled || preparing.value, onClick: () => input.value?.click() }, "+"),
+        disabled: disabled || preparing.value, onClick: () => input.value?.click() },
+      h("svg", { width: 17, height: 17, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+        "stroke-width": 2, "stroke-linecap": "round", "aria-hidden": "true" },
+      h("path", { d: "M12 5v14M5 12h14" }))),
       h("input", { type: "file", hidden: true, multiple: true, ref: input, "aria-label": "选择附件",
         onChange(e: Event) {
           const field = e.currentTarget as HTMLInputElement;
@@ -120,14 +125,23 @@ export function usePersonalAttachments(host: ObserverHost, chat: Ref<Chat | null
         ]))),
     ];
   }
+  function formatUserText(raw: string) {
+    const split = stripDesktopContext(raw);
+    if (split.observation) return h("small", { class: "pc-context-tag" }, "已回传桌面读取结果");
+    if (!split.hasContext) return split.userText;
+    return [
+      split.userText ? h("div", split.userText) : null,
+      h("small", { class: "pc-context-tag" }, "已附带桌面上下文"),
+    ];
+  }
   function message(turn: TurnData) {
     const current = chat.value;
-    if (!turn.blocks?.length || !current) return turn.text;
-    return turn.blocks.map(block => block.type === "text" ? h("div", block.text) :
+    if (!turn.blocks?.length || !current) return formatUserText(turn.text);
+    return turn.blocks.map(block => block.type === "text" ? h("div", formatUserText(block.text)) :
       enabled.value ? h(AttachmentView, {
         key: block.attachment_id, host, scope: scope(current), attachmentId: block.attachment_id,
         image: block.type === "image",
       }) : h("small", "当前无法查看附件"));
   }
-  return { enabled, draft, ids, blocked, reset, add, remove, button, tray, message };
+  return { enabled, draft, ready, ids, blocked, reset, add, remove, button, tray, message };
 }

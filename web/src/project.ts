@@ -28,19 +28,22 @@ import { WorkspacePanel } from "./workspace-panel.ts";
 import { WorkspaceTabStrip } from "./workspace-tab-strip.ts";
 import type { WorkspaceTab } from "./workspace-tabs.ts";
 import { initialWorkspace, saveWorkspace, startsInChat, tabKey, useWorkspaceTabs, writeRoomUrl } from "./workspace-tabs.ts";
+import { userScopeId } from "./user-scope.ts";
 
-function isMissing(error: unknown) {
-  return error instanceof Error && "code" in error && (error.code === "NOT_FOUND" || error.code === "ACCESS_DENIED");
+function isMissingOrDenied(error: unknown) {
+  return error instanceof Error && "code" in error
+    && (error.code === "NOT_FOUND" || error.code === "ACCESS_DENIED");
 }
 
 export default defineComponent({
   props: { host: { type: Object as PropType<ObserverHost>, required: true } },
   setup({ host }, { slots }) {
+    const userId = userScopeId(host);
     const api = managementApi(host);
     const projects = usePage(api.projects);
     const rooms = useRoomDirectory(api);
     const url = new URL(window.location.href);
-    const initial = initialWorkspace(url);
+    const initial = initialWorkspace(url, userId);
     const direct = ref(startsInChat(url, host));
     const canChat = !host.borrowed;
     const tabs = useWorkspaceTabs(initial);
@@ -72,12 +75,15 @@ export default defineComponent({
         if (!request.signal.aborted && result.project_id === project_id) details.set(project_id, result);
       } catch (error) {
         if (request.signal.aborted) return;
-        if (isMissing(error)) {
+        if (isMissingOrDenied(error)) {
           details.delete(project_id);
           for (const tab of tabs.tabs.value) {
             if (tab.projectId === project_id) tabs.close(tab);
           }
           if (selected.value === project_id) selected.value = tabs.active.value?.projectId ?? null;
+          if (error instanceof Error && "code" in error && error.code === "ACCESS_DENIED") {
+            detailErrors.set(project_id, "无权访问该项目。");
+          }
         } else {
           detailErrors.set(project_id, "无法读取项目详情。");
         }
@@ -90,7 +96,7 @@ export default defineComponent({
       try {
         await rooms.refreshRoom(tab.projectId, tab.roomId, signal);
       } catch (error) {
-        if (!signal.aborted && isMissing(error)) close(tab);
+        if (!signal.aborted && isMissingOrDenied(error)) close(tab);
       }
     }
 
@@ -113,7 +119,7 @@ export default defineComponent({
       void refreshTabRoom(tab, request.signal);
     }, { immediate: true });
     watch([selected, tabs.tabs, tabs.activeKey], ([selected, tabs, activeKey]) => {
-      if (!direct.value) saveWorkspace({ selected, tabs, activeKey });
+      if (!direct.value) saveWorkspace({ selected, tabs, activeKey }, userId);
     }, { immediate: true });
     const restoreRequest = new AbortController();
     onUnmounted(() => {
@@ -166,6 +172,7 @@ export default defineComponent({
         ? { kind: "room", projectId: record.project_id, roomId: record.room_id }
         : { kind: "rooms", projectId: record.project_id });
     }
+
 
     function openDetails(projectId: string, roomId: string) {
       detailsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -272,6 +279,7 @@ export default defineComponent({
       const navigation: ProjectNavigationScope = {
         project, view: tab?.projectId === selected.value && tab.kind !== "room" ? tab.kind : null,
         rooms, profileTarget: profileTarget.value, settingsTarget: settingsTarget.value, appearance,
+        userId,
         selectView, openRoom, manageRoom,
         archiveRoom: askArchive, createRoom,
         creatingRoom: roomWrite.busy.value,
@@ -303,7 +311,7 @@ export default defineComponent({
         "data-borrowed": host.borrowed ? "" : undefined,
         "data-ghrah-color-mode": visual.mode === "system" ? undefined : visual.mode,
         "data-ghrah-text-scale": visual.text_scale === 100 ? undefined : "",
-        style: { "--ghrah-text-scale": visual.text_scale / 100 },
+        style: visual.text_scale === 100 ? undefined : { "--ghrah-text-scale": visual.text_scale / 100 },
       }, [
         h("style", styles + roomWorkspaceStyles + workspaceStyles),
         h(ProjectSelector, {
@@ -316,7 +324,10 @@ export default defineComponent({
         h("aside", { class: "project-navigation" }, [
           renderSlot(slots, "navigation", { ...navigation }, () => [
             h(RoomNavigation, { key: project?.project_id, scope: navigation }),
-            h(Instance, { host, scope: { target: profileTarget.value, settingsTarget: settingsTarget.value, appearance } }),
+            h(Instance, { host, scope: {
+              target: profileTarget.value, settingsTarget: settingsTarget.value,
+              appearance,
+            } }),
           ]),
         ]),
         h("div", { ref: profileTarget, class: "project-profile" }),
@@ -344,7 +355,7 @@ export default defineComponent({
               !tab && h("p", { class: "project-empty" }, selected.value ? "从侧栏打开一个 Room 或管理视图。" : "选择项目，或新建项目。"),
               tab?.kind === "room" && h("p", "Room 构件暂不可用。"),
               viewed && tab?.kind === "settings" && h(ProjectSettings, {
-                key: viewed.project_id, project: viewed, busy: command.busy.value,
+                key: viewed.project_id, project: viewed, busy: command.busy.value, host, api,
                 onSave: (name: string, description: string, on_restart?: RestartPolicy) => command.run("project-update", {
                   project_id: viewed.project_id, expected_revision: viewed.revision, name, description,
                   ...(on_restart === undefined ? {} : { on_restart }),
@@ -360,6 +371,7 @@ export default defineComponent({
               }),
               viewed && tab?.kind === "workspaces" && h(WorkspacePanel, {
                 key: viewed.project_id, api, projectId: viewed.project_id, archived: viewed.archived,
+                previewEnabled: viewed.workspace_preview === true,
               }),
               viewed?.agent_management && tab?.kind === "agents" && renderSlot(
                 slots, "agent-manager", { project: viewed }, () => [h("p", "AgentManager 暂不可用。")],

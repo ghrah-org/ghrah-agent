@@ -1,10 +1,10 @@
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import type { PropType } from "vue";
 import {
-  Teleport, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useId,
+  Teleport, computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useId, watch,
 } from "vue";
 import { managementApi } from "../api.ts";
-import type { ProjectComposerScope, ProjectRoomAddress, ProjectRoomScope } from "./composer-slot.ts";
+import type { DraftPrefill, ProjectComposerScope, ProjectRoomAddress, ProjectRoomScope } from "./composer-slot.ts";
 import { object } from "./attachment-data.ts";
 import { AttachmentView } from "./attachment-view.ts";
 import { formatClock } from "./card/model.ts";
@@ -22,6 +22,7 @@ import { turnCard } from "./turn-card.ts";
 import type { TurnData } from "./turn-data.ts";
 import { isTurnControlTarget, isTurnData, sameTurn, turnSequence, turnStateLabels } from "./turn-data.ts";
 import { TurnControls, turnControlErrors } from "./turn-controls.ts";
+import { RoomHistorySearch, matchTurnIds } from "./room-history-search.ts";
 
 const TRANSCRIPT = "/api/project-room/transcript";
 interface Turn extends TurnData {
@@ -79,14 +80,41 @@ function active(turn: Turn) {
   return ["pending", "processing", "pausing", "resume_queued"].includes(turn.state);
 }
 
+const CONTEXT_BEGIN = "[[OBSERVER_DESKTOP_CONTEXT]]";
+const CONTEXT_END = "[[/OBSERVER_DESKTOP_CONTEXT]]";
+
+function formatOpenerText(raw: string): string {
+  const start = raw.indexOf(CONTEXT_BEGIN);
+  const end = raw.indexOf(CONTEXT_END);
+  if (start === -1 || end === -1 || end < start) return raw;
+  const clean = (raw.slice(0, start) + raw.slice(end + CONTEXT_END.length)).trim();
+  return clean ? `${clean}（已附带桌面上下文）` : "（已附带桌面上下文）";
+}
+
+interface TurnActionHandlers {
+  readonly readOnly: boolean;
+  readonly copiedTurnId: string | null;
+  readonly copyFailedTurnId: string | null;
+  readonly searchHit: boolean;
+  readonly searchActive: boolean;
+  readonly onCopy: (turnId: string, text: string) => void;
+  readonly onRefill: (row: Turn) => void;
+}
+
 function turnRow(
   row: Turn, scope: ProjectRoomAddress, now: number, host: ObserverHost, preview: string | undefined, attachmentsEnabled: boolean,
   controls: ReturnType<typeof h> | null, humanInput: ReturnType<typeof h> | null,
-  detail: ReturnType<typeof h> | null,
+  detail: ReturnType<typeof h> | null, actions: TurnActionHandlers,
 ) {
   const submitted = Date.parse(row.submitted_at ?? "");
   const time = row.submitted_at ? formatClock(row.submitted_at, "zh-CN") : "";
-  const address = { key: row.delivery_id, "data-room-delivery": row.delivery_id, "data-room-turn": row.turn_id };
+  const address = {
+    key: row.delivery_id,
+    "data-room-delivery": row.delivery_id,
+    "data-room-turn": row.turn_id ?? undefined,
+    "data-search-hit": actions.searchHit ? "" : undefined,
+    "data-search-active": actions.searchActive ? "" : undefined,
+  };
   const content = [
     h("article", {
       class: "room-message-row project-room-opener",
@@ -99,10 +127,10 @@ function turnRow(
           time && h("time", { datetime: row.submitted_at }, time),
         ]),
         row.blocks?.length ? row.blocks.map((block, index) => block.type === "text"
-          ? h("p", { class: "project-room-opener-text", key: index }, block.text)
+          ? h("p", { class: "project-room-opener-text", key: index }, formatOpenerText(block.text))
           : attachmentsEnabled && h(AttachmentView, { host, scope, attachmentId: block.attachment_id,
               image: block.type === "image", key: block.attachment_id + ":" + index }))
-          : h("p", { class: "project-room-opener-text" }, row.text),
+          : h("p", { class: "project-room-opener-text" }, formatOpenerText(row.text)),
       ]),
     ]),
     detail,
@@ -115,6 +143,12 @@ function turnRow(
       h("p", { class: "project-room-turn-status", role: "status" }, row.agent_name + " · " + label),
     ]);
   }
+  const turn = card.turn;
+  const status = turn.status;
+  const replyText = row.reply?.text ?? "";
+  const canCopy = replyText.length > 0;
+  const canRefill = !actions.readOnly && (status === "failed" || status === "aborted" || status === "interrupted")
+    && row.text.trim().length > 0;
   return h("li", address, [...content,
     h(RoomCard, {
       ...scope, ...card, now,
@@ -127,6 +161,17 @@ function turnRow(
         controls,
       ],
     }),
+    (canCopy || canRefill) && h("div", { class: "project-room-turn-actions" }, [
+      canCopy && h("button", {
+        type: "button", class: "project-room-action-btn",
+        onClick: () => actions.onCopy(turn.turn_id, replyText),
+      }, actions.copiedTurnId === turn.turn_id ? "已复制"
+        : actions.copyFailedTurnId === turn.turn_id ? "复制失败" : "复制回复"),
+      canRefill && h("button", {
+        type: "button", class: "project-room-action-btn",
+        onClick: () => actions.onRefill(row),
+      }, "重新填入"),
+    ]),
   ]);
 }
 
@@ -150,9 +195,20 @@ export default defineComponent({
     const verified = ref(false);
     const history = ref<HTMLElement | null>(null);
     const flow = ref<HTMLElement | null>(null);
+    const searchTrigger = ref<HTMLButtonElement | null>(null);
     const historyId = useId();
-    const { position, restore, onScroll, resize } = useRoomViewport(history);
+    const searchId = useId();
+    const { position, restore, onScroll, resize, atBottom, scrollToBottom, scrollToTurn } = useRoomViewport(history);
     const column = useConversationWidth(flow, resize);
+    const searchOpen = ref(false);
+    const searchQuery = ref("");
+    const searchIndex = ref(0);
+    const seenLatest = ref<string | null>(cached?.turns.at(-1)?.sequence ?? null);
+    const copiedTurnId = ref<string | null>(null);
+    const copyFailedTurnId = ref<string | null>(null);
+    const prefill = shallowRef<DraftPrefill | null>(null);
+    let prefillToken = 0;
+    let copyTimer: number | undefined;
     const issue = ref("");
     const preview = usePreviews(host, () => verified.value && !issue.value && !snapshot.value?.read_only
       ? snapshot.value : null, turns, history, () => void refresh());
@@ -187,6 +243,92 @@ export default defineComponent({
       if (viewport) savedViews.delete(viewport);
       issue.value = error.code === "NOT_FOUND" ? "此 Project 下没有该 Room。" : "无权读取此 Room。";
       return true;
+    }
+
+    const matchedIds = computed(() => searchOpen.value ? matchTurnIds(turns.value, searchQuery.value) : []);
+    const matchedSet = computed(() => new Set(matchedIds.value));
+    const activeMatchId = computed(() => matchedIds.value[searchIndex.value] ?? null);
+    const unseenCount = computed(() => {
+      if (atBottom.value || !seenLatest.value) return 0;
+      const seen = BigInt(seenLatest.value);
+      return turns.value.filter((item) => BigInt(item.sequence) > seen).length;
+    });
+
+    watch([atBottom, turns], ([bottom, rows]) => {
+      const latest = rows.at(-1)?.sequence ?? null;
+      if (!latest) return;
+      if (bottom || seenLatest.value === null) seenLatest.value = latest;
+    }, { immediate: true });
+
+    watch(searchQuery, () => {
+      const ids = matchedIds.value;
+      searchIndex.value = ids.length ? ids.length - 1 : 0;
+      const target = ids[searchIndex.value];
+      if (target) void nextTick(() => { scrollToTurn(target); });
+    });
+
+    watch(matchedIds, (nextIds, prevIds) => {
+      if (!nextIds.length) {
+        searchIndex.value = 0;
+        return;
+      }
+      const prevActive = prevIds?.[searchIndex.value];
+      if (prevActive) {
+        const preserved = nextIds.indexOf(prevActive);
+        if (preserved >= 0) {
+          searchIndex.value = preserved;
+          return;
+        }
+      }
+      searchIndex.value = nextIds.length - 1;
+      const target = nextIds[searchIndex.value];
+      if (target) void nextTick(() => { scrollToTurn(target); });
+    });
+
+    function stepSearch(delta: -1 | 1) {
+      const ids = matchedIds.value;
+      if (!ids.length) return;
+      searchIndex.value = (searchIndex.value + delta + ids.length) % ids.length;
+      const target = ids[searchIndex.value];
+      if (target) scrollToTurn(target);
+    }
+
+    function toggleSearch() {
+      if (searchOpen.value) {
+        closeSearch();
+      } else {
+        searchOpen.value = true;
+      }
+    }
+
+    function closeSearch() {
+      searchOpen.value = false;
+      searchQuery.value = "";
+      searchIndex.value = 0;
+      void nextTick(() => searchTrigger.value?.focus());
+    }
+
+    async function copyReply(turnId: string, content: string) {
+      clearTimeout(copyTimer);
+      copiedTurnId.value = null;
+      copyFailedTurnId.value = null;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+        await navigator.clipboard.writeText(content);
+        copiedTurnId.value = turnId;
+      } catch {
+        copyFailedTurnId.value = turnId;
+      }
+      copyTimer = window.setTimeout(() => {
+        copiedTurnId.value = null;
+        copyFailedTurnId.value = null;
+      }, 2000);
+    }
+
+    function refillTurn(row: Turn) {
+      if (!verified.value || !snapshot.value || snapshot.value.read_only || !row.text.trim()) return;
+      prefillToken += 1;
+      prefill.value = { token: prefillToken, text: row.text, agentId: row.agent_id };
     }
 
     async function read(cursor?: string) {
@@ -402,6 +544,7 @@ export default defineComponent({
       unsubscribe?.();
       lifetime.abort();
       clearTimeout(timer);
+      clearTimeout(copyTimer);
     });
 
     return () => {
@@ -410,12 +553,14 @@ export default defineComponent({
         && BigInt(before.value) <= BigInt(current.archive_through) + 1n;
       const canArchive = props.scope.historyArchiveEnabled && verified.value && current && !current.read_only
         && turns.value.length > 0;
+      const readOnly = !verified.value || !current || current.read_only;
       const composer: ProjectComposerScope = {
         ...address,
         memberRevision: props.scope.memberRevision,
         attachmentsEnabled: current?.attachments_enabled === true,
-        readOnly: !verified.value || !current || current.read_only,
+        readOnly,
         seenRequestIds: new Set(turns.value.flatMap((turn) => turn.client_request_id ? [turn.client_request_id] : [])),
+        prefill: prefill.value,
         refresh,
       };
       return h("section", {
@@ -423,17 +568,38 @@ export default defineComponent({
         style: { "--room-column-width": `${column.width()}rem` },
       }, [
         h("style", roomCardStyles + projectRoomStyles),
-        h("header", { class: "project-room-header" }, [
-          h("div", { class: "project-room-header-main" }, [
-            h("h2", { title: current?.title }, current?.title ?? "Room 聊天"),
-            props.scope.memberCount !== undefined && h("p", { class: "project-room-meta" }, `${props.scope.memberCount} 位成员`),
-            current?.read_only && h("p", "此 Room 只读。"),
-            issue.value && h("p", { role: "status" }, issue.value),
+        h("div", { class: "project-room-top" }, [
+          h("header", { class: "project-room-header" }, [
+            h("div", { class: "project-room-header-main" }, [
+              h("h2", { title: current?.title }, current?.title ?? "Room 聊天"),
+              props.scope.memberCount !== undefined && h("p", { class: "project-room-meta" }, `${props.scope.memberCount} 位成员`),
+              current?.read_only && h("p", "此 Room 只读。"),
+              issue.value && h("p", { role: "status" }, issue.value),
+            ]),
+            current && h("div", { class: "project-room-header-actions" }, [
+              h("button", {
+                ref: searchTrigger, type: "button",
+                "aria-expanded": searchOpen.value, "aria-controls": searchId,
+                onClick: toggleSearch,
+              }, "查找消息"),
+              props.scope.openDetails && h("button", {
+                type: "button", "aria-haspopup": "dialog", "aria-controls": props.scope.detailsId,
+                "aria-expanded": props.scope.detailsOpen, onClick: props.scope.openDetails,
+              }, "详情"),
+            ]),
           ]),
-          current && props.scope.openDetails && h("button", {
-            type: "button", "aria-haspopup": "dialog", "aria-controls": props.scope.detailsId,
-            "aria-expanded": props.scope.detailsOpen, onClick: props.scope.openDetails,
-          }, "详情"),
+          current && searchOpen.value && h(RoomHistorySearch, {
+            id: searchId,
+            query: searchQuery.value,
+            matchCount: matchedIds.value.length,
+            activeIndex: searchIndex.value,
+            hasEarlier: before.value !== null,
+            loadingOlder: loadingOlder.value || archivingHistory.value,
+            "onUpdate:query": (value: string) => { searchQuery.value = value; },
+            onStep: stepSearch,
+            onEarlier: () => { void earlier(); },
+            onClose: closeSearch,
+          }),
         ]),
         props.historyArchiveTarget && (canArchive || archiveStatus.value)
           && h(Teleport, { to: props.historyArchiveTarget }, [
@@ -481,9 +647,25 @@ export default defineComponent({
                   row.detail_pending ? h("button", {
                     type: "button", disabled: loadingDetails.value.has(row.delivery_id), onClick: () => loadDetail(row),
                   }, detailErrors.value.has(row.delivery_id) ? "重试读取完整轮次"
-                    : loadingDetails.value.has(row.delivery_id) ? "正在读取完整轮次…" : "读取完整轮次") : null))),
+                    : loadingDetails.value.has(row.delivery_id) ? "正在读取完整轮次…" : "读取完整轮次") : null,
+                  {
+                    readOnly,
+                    copiedTurnId: copiedTurnId.value,
+                    copyFailedTurnId: copyFailedTurnId.value,
+                    searchHit: matchedSet.value.has(row.turn_id ?? row.delivery_id),
+                    searchActive: activeMatchId.value === (row.turn_id ?? row.delivery_id),
+                    onCopy: (turnId, content) => { void copyReply(turnId, content); },
+                    onRefill: refillTurn,
+                  }))),
             ]),
           ]),
+          !atBottom.value && turns.value.length > 0 && h("button", {
+            type: "button", class: "project-room-jump-bottom",
+            onClick: () => {
+              scrollToBottom();
+              seenLatest.value = turns.value.at(-1)?.sequence ?? null;
+            },
+          }, unseenCount.value > 0 ? `回到底部（${unseenCount.value} 条新消息）` : "回到底部"),
           column.handle("left", historyId),
           column.handle("right", historyId),
         ]),

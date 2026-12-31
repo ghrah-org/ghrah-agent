@@ -63,6 +63,24 @@ class SQLiteProjectReader:
             )
             return [_record(row) for row in rows]
 
+    def scan_for_user(
+        self, user_id: str, after: str, count: int, include_archived: bool
+    ) -> list[tuple[Project, str]]:
+        """按用户成员关系读取按项目 ID 排序的候选页及角色。"""
+        with _storage_errors():
+            rows = self._db.execute(
+                """SELECT p.project_id, p.name, p.description, p.archived, p.revision,
+                          p.on_restart, pm.role AS member_role
+                   FROM projects p
+                   JOIN project_members pm ON pm.project_id = p.project_id
+                   WHERE pm.user_id = ? AND p.project_id > ? AND (? OR NOT p.archived)
+                     AND NOT EXISTS (SELECT 1 FROM personal_assistant a
+                                     WHERE a.project_id = p.project_id)
+                   ORDER BY p.project_id LIMIT ?""",
+                (user_id, after, include_archived, count),
+            )
+            return [(_record(row), row["member_role"]) for row in rows]
+
     def other_ids(self, project_id: str) -> tuple[str, ...]:
         """读取其他项目的全部标识，供跨项目目录隔离检查使用。"""
         with _storage_errors():
@@ -97,6 +115,42 @@ class SQLiteProjectWriter:
                 ),
             )
             return candidate.view()
+
+        with _storage_errors():
+            receipt = once(
+                self._db,
+                principal,
+                "project_create",
+                request_id,
+                {"name": candidate.name, "description": candidate.description},
+                insert,
+            )
+        return _record({"on_restart": DEFAULT_ON_RESTART, **receipt.value}), receipt.changed
+
+    def create_once_for_user(
+        self, principal: str, owner: dict, request_id: str, candidate: Project
+    ) -> tuple[Project, bool]:
+        """首次创建项目并在同一事务内绑定创建者为所有者。"""
+
+        def insert() -> dict:
+            self._db.execute(
+                f"""INSERT INTO projects ({_COLUMNS})
+                    VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    candidate.project_id,
+                    candidate.name,
+                    candidate.description,
+                    candidate.archived,
+                    candidate.revision,
+                    candidate.on_restart,
+                ),
+            )
+            self._db.execute(
+                """INSERT INTO project_members (project_id, user_id, username, display_name, role)
+                   VALUES (?, ?, ?, ?, 'owner')""",
+                (candidate.project_id, owner["user_id"], owner["username"], owner["display_name"]),
+            )
+            return {**candidate.view(), "member_role": "owner"}
 
         with _storage_errors():
             receipt = once(

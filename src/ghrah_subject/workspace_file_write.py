@@ -17,6 +17,7 @@ from .fs_tools import WorkspaceFileScope
 
 # 指纹格式改变后，旧计划的批准失效。
 _PLAN_VERSION = 4
+_EDIT_PLAN_VERSION = 1
 
 
 def _file_identity(info: os.stat_result | None) -> tuple | None:
@@ -191,3 +192,119 @@ def _write(
 
     fs_paths.write(parent, name, value, guard=guard, reject_aliases=reject_aliases)
     return ProviderResult({"file_path": target, "bytes_written": len(value)}, "EFFECT_OCCURRED")
+
+
+def _edit_preview(old_str: str, new_str: str) -> tuple[str, bool]:
+    old_lines = old_str.splitlines() or [old_str]
+    new_lines = new_str.splitlines()
+    parts = [*(f"- {line}" for line in old_lines[:6]), *(f"+ {line}" for line in new_lines[:6])]
+    diff = "\n".join(parts)
+    truncated = len(diff) > 240 or len(old_lines) > 6 or len(new_lines) > 6
+    return diff[:240], truncated
+
+
+def file_edit(
+    scope: WorkspaceFileScope,
+    arguments: dict,
+    *,
+    approval: tuple[str, int] | None = None,
+) -> ProviderResult:
+    """复核当前路径、原文本唯一匹配和授权，在批准仍有效时原子替换文件片段。"""
+    with ExitStack() as stack:
+        try:
+            return _edit(stack, scope, arguments, approval)
+        except (CoreError, LookupError, ValueError, OSError) as exc:
+            if isinstance(exc, CoreError):
+                raise ProviderFault(exc.code, str(exc), effect="NO_EFFECT") from exc
+            if isinstance(exc, OSError):
+                if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise ProviderFault(
+                        "ACCESS_DENIED", "路径包含链接或非目录", effect="NO_EFFECT"
+                    ) from exc
+                if exc.errno == errno.ENOENT:
+                    code = "WORKSPACE_PLAN_CHANGED" if approval is not None else "TOOL_FAILED"
+                    raise ProviderFault(code, "目标文件不存在", effect="NO_EFFECT") from exc
+                if approval is not None:
+                    raise ProviderFault("TOOL_EFFECT_UNKNOWN", "无法确认文件修改结果") from exc
+                raise ProviderFault("TOOL_FAILED", "无法核验文件路径", effect="NO_EFFECT") from exc
+            raise ProviderFault("INVALID_ARGUMENT", "文件编码无效", effect="NO_EFFECT") from exc
+
+
+def _edit(
+    stack: ExitStack,
+    scope: WorkspaceFileScope,
+    arguments: dict,
+    approval: tuple[str, int] | None,
+) -> ProviderResult:
+    if not isinstance(arguments, dict):
+        raise CoreError("INVALID_ARGUMENT", "修改参数无效")
+    path = arguments.get("file_path")
+    old_str = arguments.get("old_str")
+    new_str = arguments.get("new_str")
+    encoding = arguments.get("encoding", "utf-8")
+    if (
+        arguments.keys() - {"file_path", "old_str", "new_str", "encoding"}
+        or not all(isinstance(value, str) for value in (path, old_str, new_str, encoding))
+        or not old_str
+    ):
+        raise CoreError("INVALID_ARGUMENT", "修改参数无效")
+    root, (target,) = scope.select(arguments, ("file_path",), write=True)
+    *parents, name = fs_paths.parts(root, target, file=True)
+    reject_aliases = bool(scope.excluded or scope.blocked_writes)
+    try:
+        root_fd = stack.enter_context(fs_paths.directory(root, ()))
+        parent, missing, identities = stack.enter_context(
+            _directory(stack, root_fd, tuple(parents))
+        )
+        if missing:
+            raise CoreError(
+                "WORKSPACE_PLAN_CHANGED" if approval else "TOOL_FAILED", "目标文件不存在"
+            )
+        info = fs_paths.regular(parent, name, reject_aliases=reject_aliases)
+        fs_paths.require_writable(parent, name, info, subdirectory=False)
+    except PermissionError as exc:
+        raise CoreError("ACCESS_DENIED", "执行账号无权访问目标路径") from exc
+    previous = _file_identity(info)
+    content = fs_paths.read(parent, name).decode(encoding)
+    if content.count(old_str) != 1:
+        raise CoreError(
+            "WORKSPACE_PLAN_CHANGED" if approval else "INVALID_ARGUMENT",
+            "待替换文本必须恰好出现一次",
+        )
+    value = content.replace(old_str, new_str, 1).encode(encoding)
+    if len(value) > fs_paths.MAX_FILE_BYTES:
+        raise CoreError("TOOL_PAYLOAD_TOO_LARGE", "文件超过写入上限")
+    plan = {"file_path": target, "bytes": len(value), "overwrite": True}
+    fingerprint = (
+        _EDIT_PLAN_VERSION,
+        scope.workspace,
+        plan,
+        str(scope.cwd),
+        str(root),
+        tuple(map(str, scope.write)),
+        hashlib.sha256(value).hexdigest(),
+        identities,
+        previous,
+    )
+    plan_id = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+    if approval is None:
+        preview_text, truncated = _edit_preview(old_str, new_str)
+        return ProviderResult(
+            {**plan, "plan_id": plan_id, "preview": preview_text, "truncated": truncated},
+            "NO_EFFECT",
+        )
+    expected, expires_at = approval
+    if plan_id != expected:
+        raise CoreError("WORKSPACE_PLAN_CHANGED", "Workspace 修改计划已改变")
+    if expires_at <= time():
+        raise CoreError("APPROVAL_EXPIRED", "写入审批已经到期")
+
+    def guard(current: os.stat_result | None) -> None:
+        fs_paths.verify_parent(parent, root, tuple(parents))
+        if _file_identity(current) != previous:
+            raise CoreError("WORKSPACE_PLAN_CHANGED", "目标文件已改变")
+        if expires_at <= time():
+            raise CoreError("APPROVAL_EXPIRED", "写入审批已经到期")
+
+    fs_paths.write(parent, name, value, guard=guard, reject_aliases=reject_aliases)
+    return ProviderResult({"file_path": target, "replacements": 1}, "EFFECT_OCCURRED")

@@ -200,6 +200,19 @@ CREATE TABLE instance_appearance (
 INSERT INTO instance_appearance (singleton) VALUES (1);
 """
 
+PROJECT_MEMBERS_SCHEMA = """
+CREATE TABLE project_members (
+    project_id TEXT NOT NULL REFERENCES projects(project_id),
+    user_id TEXT NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX project_members_by_user ON project_members (user_id, project_id);
+"""
+
 
 V15_SCHEMA = (
     SCHEMA
@@ -213,22 +226,26 @@ V15_SCHEMA = (
 )
 
 
-def _upgrade_v15(db: sqlite3.Connection, path: Path) -> None:
+def _upgrade_v15(db: sqlite3.Connection, path: Path, version: int) -> None:
     """比对原版表结构，生成一致快照后在单个事务中升级。"""
     with closing(sqlite3.connect(":memory:")) as expected:
         expected.executescript(V15_SCHEMA)
+        members = db.execute("SELECT 1 FROM sqlite_schema WHERE name='project_members'").fetchone()
+        if members:
+            expected.executescript(PROJECT_MEMBERS_SCHEMA)
         shape = "SELECT name, sql FROM sqlite_schema WHERE type='table' ORDER BY name"
         if (
             expected.execute(shape).fetchall() != [tuple(row) for row in db.execute(shape)]
             or db.execute("PRAGMA foreign_key_check").fetchone()
         ):
             raise ValueError("Project 数据库版本不兼容，请为当前版本使用新的数据目录")
-    fd, backup = mkstemp(dir=path.parent, prefix=path.name + ".v15-", suffix=".bak")
+    fd, backup = mkstemp(dir=path.parent, prefix=path.name + f".v{version}-", suffix=".bak")
     os.close(fd)
     with closing(sqlite3.connect(backup)) as copy:
         db.backup(copy)
+    member_sql = "" if members else PROJECT_MEMBERS_SCHEMA
     db.executescript(
-        f"BEGIN IMMEDIATE; {PERSONAL_SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+        f"BEGIN IMMEDIATE; {PERSONAL_SCHEMA} {member_sql} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
     )
 
 
@@ -251,14 +268,16 @@ def open_database(path: Path) -> Iterator[sqlite3.Connection]:
                 "SELECT 1 FROM sqlite_schema LIMIT 1"
             ).fetchone() is None:
                 db.executescript(
-                    f"BEGIN IMMEDIATE; {V15_SCHEMA} {PERSONAL_SCHEMA} "
+                    f"BEGIN IMMEDIATE; {V15_SCHEMA} {PERSONAL_SCHEMA} {PROJECT_MEMBERS_SCHEMA} "
                     f"PRAGMA application_id = {APPLICATION_ID}; "
                     f"PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
                 )
-            elif (owner, version) == (APPLICATION_ID, 15):
-                _upgrade_v15(db, path)
+            elif owner == APPLICATION_ID and version in (14, 15):
+                _upgrade_v15(db, path, version)
             elif (owner, version) != (APPLICATION_ID, SCHEMA_VERSION):
                 raise ValueError("Project 数据库版本不兼容，请为当前版本使用新的数据目录")
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='project_members'").fetchone():
+                db.executescript(f"BEGIN IMMEDIATE; {PROJECT_MEMBERS_SCHEMA} COMMIT;")
             db.execute("PRAGMA journal_mode = WAL")
             db.execute("PRAGMA synchronous = FULL")
             yield db

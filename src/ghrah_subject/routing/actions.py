@@ -23,6 +23,8 @@ class Action(StrEnum):
     PERSONAL_CHAT_FILES = "personal_chat_files"
     PERSONAL_CHAT_SKILLS = "personal_chat_skills"
     PERSONAL_CHAT_SKILL_SET = "personal_chat_skill_set"
+    PERSONAL_CHAT_FORK = "personal_chat_fork"
+    PERSONAL_CHAT_DELETE = "personal_chat_delete"
     PERSONAL_CHAT_LIST = "personal_chat_list"
     ROOM_LIST = "room_list"
     ROOM_GET = "room_get"

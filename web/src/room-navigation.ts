@@ -1,13 +1,43 @@
 import type { PropType } from "vue";
-import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId } from "vue";
+import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import type { ProjectNavigationScope, Room } from "./api.ts";
 import { more, notice } from "./controls.ts";
 import { projectNavigation } from "./project-navigation.ts";
+import { hydrateRecentRooms, recentRoomId, rememberRecentRoom } from "./recent-room.ts";
+import { scopedStorageKey } from "./user-scope.ts";
 
 const COLLAPSED = "ghrah.workspace.room-sidebar.collapsed";
+const recentRoomStyles = `
+.subject-project .room-sidebar-scroll .room-sidebar-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--project-space-2);
+  inline-size: 100%;
+  min-block-size: 2rem;
+  margin-block-end: var(--project-space-2);
+  padding: var(--ghrah-ui-space-text-3, 0.375em) var(--ghrah-ui-space-text-5, 0.625em);
+  border: var(--project-border-width) solid var(--project-border);
+  border-radius: 0.625rem;
+  background: var(--project-surface);
+  color: var(--project-text);
+  text-align: start;
+}
+.subject-project .room-sidebar-scroll .room-sidebar-resume:hover {
+  border-color: var(--project-highlight);
+  background: var(--project-hover);
+}
+.subject-project .room-sidebar-resume-target {
+  overflow: hidden;
+  color: var(--project-muted);
+  font-size: var(--project-font-size-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+`;
 
-function readCollapsed() {
-  try { return localStorage.getItem(COLLAPSED) === "1"; }
+function readCollapsed(userId?: string | null) {
+  try { return localStorage.getItem(scopedStorageKey(COLLAPSED, userId)) === "1"; }
   catch { return false; }
 }
 
@@ -16,7 +46,7 @@ export const RoomNavigation = defineComponent({
     scope: { type: Object as PropType<ProjectNavigationScope>, required: true },
   },
   setup(props) {
-    const collapsed = ref(readCollapsed());
+    const collapsed = ref(readCollapsed(props.scope.userId));
     const scroll = ref<HTMLElement | null>(null);
     const input = ref<HTMLInputElement | null>(null);
     const createButton = ref<HTMLButtonElement | null>(null);
@@ -26,11 +56,29 @@ export const RoomNavigation = defineComponent({
     const panelId = useId();
     let savedTop = 0;
 
+    hydrateRecentRooms(props.scope.userId);
+    watch(
+      () => {
+        const project = props.scope.project;
+        const roomId = props.scope.activeRoomId;
+        if (!project || project.archived || !roomId) return null;
+        const loaded = props.scope.rooms.get(project.project_id, roomId);
+        if (loaded && (loaded.project_id !== project.project_id || loaded.archived)) return null;
+        return { projectId: project.project_id, roomId };
+      },
+      (active) => {
+        if (active) rememberRecentRoom(active.projectId, active.roomId, props.scope.userId);
+      },
+      { immediate: true },
+    );
+
     function toggle() {
       if (!collapsed.value) savedTop = scroll.value?.scrollTop ?? 0;
       collapsed.value = !collapsed.value;
       menu.value = null;
-      try { localStorage.setItem(COLLAPSED, collapsed.value ? "1" : "0"); } catch { /* 保留内存状态 */ }
+      try {
+        localStorage.setItem(scopedStorageKey(COLLAPSED, props.scope.userId), collapsed.value ? "1" : "0");
+      } catch { /* 保留内存状态 */ }
       void nextTick(() => {
         if (!collapsed.value && scroll.value) scroll.value.scrollTop = savedTop;
       });
@@ -114,7 +162,12 @@ export const RoomNavigation = defineComponent({
       const project = scope.project;
       const state = project ? scope.rooms.page(project.project_id) : null;
       const activeRooms = state?.items.filter((room) => !room.archived) ?? [];
+      const lastId = project && !project.archived ? recentRoomId(project.project_id, scope.userId) : null;
+      const resumeRoom = lastId && scope.activeRoomId !== lastId
+        ? activeRooms.find((room) => room.room_id === lastId) ?? null
+        : null;
       return h("div", { class: ["room-navigation", collapsed.value && "room-navigation--collapsed"] }, [
+        h("style", recentRoomStyles),
         h("div", { class: "room-sidebar-head" }, [
           h("button", {
             class: "room-sidebar-toggle", type: "button", "aria-controls": panelId,
@@ -156,6 +209,14 @@ export const RoomNavigation = defineComponent({
             ]),
             notice(scope.creationError),
             notice(state?.error ?? ""),
+            resumeRoom && h("button", {
+              type: "button", class: "room-sidebar-resume",
+              title: resumeRoom.name,
+              onClick: () => scope.openRoom(resumeRoom),
+            }, [
+              h("span", "继续上次对话"),
+              h("small", { class: "room-sidebar-resume-target", "aria-hidden": "true" }, resumeRoom.name),
+            ]),
             activeRooms.length ? h("ul", { class: "room-sidebar-list", "aria-label": "活动 Room" }, activeRooms.map(row))
               : !state?.loading && !state?.error && h("p", { class: "room-sidebar-empty" }, project ? "暂无活动 Room" : "请先选择项目"),
             project && more(state?.next != null, state?.loading ?? false, () => scope.rooms.read(project.project_id, true)),

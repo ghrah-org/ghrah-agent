@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
-import { computed, nextTick, onUnmounted, ref, shallowRef, type Ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { managementApi } from "./api.ts";
 import { mergeHistory, newId, type Chat } from "./personal-data.ts";
 import { usePreviews } from "./room/previews.ts";
@@ -10,7 +10,7 @@ import { decodeTranscript } from "./room/project-room.ts";
 import { readTurnDetail } from "./room/room-turn-detail.ts";
 import { object } from "./room/attachment-data.ts";
 import type { ApprovalAnswer, AskAnswer } from "./room/human-input-data.ts";
-import { isTurnControlTarget, sameTurn, type TurnData } from "./room/turn-data.ts";
+import { isTurnControlTarget, isTurnData, sameTurn, type TurnData } from "./room/turn-data.ts";
 
 type PersonalAnswer = AskAnswer[] | ApprovalAnswer | null;
 
@@ -21,11 +21,32 @@ export function personalInput(turn: TurnData) {
   if (request?.kind === "workspace_write" || request?.kind === "workspace_shell") return request;
 }
 
+export function personalApproval(turn: TurnData) {
+  const request = personalInput(turn);
+  return request && !("questions" in request) ? request : undefined;
+}
+
+// 只重试只读的历史查询。发送、停止和审批必须各自核对操作回执。
+export function historyRetryDelay(error: unknown, failures: number) {
+  if (!object(error) || failures >= 2) return null;
+  if (error.kind !== "transport" && ![502, 503, 504].includes(Number(error.status))) return null;
+  return failures === 0 ? 400 : 1200;
+}
+
+export function historyPollDelay(state: TurnData["state"] | undefined, checks: number, light: boolean) {
+  if (!light || state === "paused") return 1200;
+  if (checks < 2) return state === "processing" ? 200 : 120;
+  return state === "processing" ? 600 : 450;
+}
+
 export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>) {
   const api = managementApi(host);
   const now = ref(Date.now());
   const log = ref<HTMLElement>();
   const turns = shallowRef<readonly TurnData[]>([]);
+  const inheritedTurns = shallowRef<readonly TurnData[]>([]);
+  let inheritedFor = "";
+  let inheritedReader: AbortController | undefined;
   const active = computed(() => turns.value.find(t =>
     ["processing", "pausing", "paused", "resume_queued"].includes(t.state)));
   const waiting = computed(() => !!active.value || turns.value.some(t => t.state === "pending"));
@@ -42,33 +63,85 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
   const preview = usePreviews(host, () => current.value?.archived || failed.value || readOnly.value
     || controlling.value ? null : current.value, turns, log, () => { if (!reading.value) void read(); });
   let timer: number | undefined;
+  let clock: number | undefined;
   let compactPage = false;
+  let checked = "";
+  let checks = 0;
+  let failures = 0;
   let reader: AbortController | undefined;
   let control: AbortController | undefined;
 
+  watch(waiting, (activeWaiting) => {
+    window.clearInterval(clock);
+    clock = undefined;
+    if (activeWaiting) {
+      now.value = Date.now();
+      clock = window.setInterval(() => { now.value = Date.now(); }, 1000);
+    }
+  });
+
   function reset() {
+    checked = "";
+    checks = failures = 0;
     canRespond.value = false;
     reader?.abort();
+    inheritedReader?.abort();
     control?.abort();
     window.clearTimeout(timer);
+    window.clearInterval(clock);
+    clock = undefined;
     action.value = null;
     reading.value = older.value = readOnly.value = false;
     failed.value = earlierFailed.value = stopFailed.value = false;
     before.value = null;
     turns.value = [];
+    inheritedTurns.value = [];
+    inheritedFor = "";
   }
   onUnmounted(reset);
+
+  async function loadInherited(chat: Chat) {
+    if (!chat.forked || !chat.agent_id || !chat.branch_id) {
+      inheritedTurns.value = [];
+      inheritedFor = "";
+      return;
+    }
+    const key = `${chat.chat_id}:${chat.branch_id}`;
+    if (inheritedFor === key) return;
+    inheritedReader?.abort();
+    inheritedReader = new AbortController();
+    const { signal } = inheritedReader;
+    try {
+      const res = await api.call("project-agent-branch-transcript", {
+        project_id: chat.project_id,
+        agent_id: chat.agent_id,
+        branch_id: chat.branch_id,
+      }, signal);
+      if (signal.aborted || current.value?.chat_id !== chat.chat_id) return;
+      if (object(res) && Array.isArray(res.turns)) {
+        const ancestors = res.turns.filter(
+          (row): row is TurnData => isTurnData(row) && row.room_id !== chat.room_id,
+        );
+        inheritedTurns.value = ancestors;
+        inheritedFor = key;
+      }
+    } catch {
+      /* 祖先预览加载失败不影响当前分支对话与发送。 */
+    }
+  }
 
   async function read(earlier = false, follow = false) {
     const chat = current.value;
     const cursor = earlier ? before.value : null;
     if (!chat || (earlier && (!cursor || reading.value))) return;
+    if (!earlier && chat.forked) void loadInherited(chat);
     window.clearTimeout(timer);
     reader?.abort();
     reader = new AbortController();
     const { signal } = reader;
     reading.value = true;
     older.value = earlier;
+    let retry: number | null = null;
     const error = earlier ? earlierFailed : failed;
     error.value = false;
     const scope = { projectId: chat.project_id, roomId: chat.room_id };
@@ -83,6 +156,7 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       const rows = await Promise.all(page.turns.map(row => row.detail_pending
         ? readTurnDetail(host, scope, row, signal) : row));
       if (signal.aborted) return;
+      if (!earlier) failures = 0;
       readOnly.value = page.read_only;
       canRespond.value = !!page.human_input_enabled && !page.read_only;
       const el = log.value;
@@ -97,17 +171,28 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (signal.aborted || !el) return;
       if (earlier) el.scrollTop = top + el.scrollHeight - height;
       else if (bottom) el.scrollTop = el.scrollHeight;
-    } catch {
-      if (!signal.aborted) {
+    } catch (cause) {
+      if (signal.aborted) return;
+      if (!earlier) retry = historyRetryDelay(cause, failures);
+      if (retry !== null) failures++;
+      else {
         error.value = true;
         if (!earlier) canRespond.value = false;
       }
     } finally {
       if (!signal.aborted) {
         reading.value = older.value = false;
-        if (!failed.value && waiting.value) timer = window.setTimeout(() => void read(),
-          !compactPage || document.hidden ? 1200 : !active.value ? 250
-            : active.value.state === "processing" && !preview(active.value) ? 500 : 1200);
+        if (retry !== null) {
+          // 保持发送禁用，直到读回已投递消息或明确显示恢复入口。
+          reading.value = true;
+          timer = window.setTimeout(() => void read(false, follow), retry);
+        } else if (!failed.value && waiting.value) {
+          const turn = active.value;
+          const key = (turn?.delivery_id ?? turns.value.at(-1)?.delivery_id) + "/" + turn?.state;
+          if (key !== checked) { checked = key; checks = 0; }
+          const light = compactPage && !document.hidden && !(turn && preview(turn));
+          timer = window.setTimeout(() => void read(), historyPollDelay(turn?.state, checks++, light));
+        }
       }
     }
   }
@@ -160,6 +245,6 @@ export function usePersonalHistory(host: ObserverHost, current: Ref<Chat | null>
       if (!signal.aborted) action.value = null;
     }
   }
-  return { log, now, turns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
-    controlling, action, stopFailed, readOnly, reset, read, stop };
+  return { log, now, turns, inheritedTurns, preview, canRespond, respond, active, waiting, reading, older, before, failed, earlierFailed,
+    controlling, stopping: controlling, action, stopFailed, readOnly, reset, read, stop };
 }

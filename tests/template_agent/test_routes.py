@@ -79,7 +79,7 @@ def test_packaged_contract_covers_old_and_new_handlers_without_overlap(tmp_path)
             project.appearance.close()
             project.attachments.close()
     actions = index_routes(ROUTES).keys()
-    assert len(legacy) == 68
+    assert len(legacy) == 73
 
     def check(old=legacy, payloads=TEMPLATE_PAYLOADS):
         validate_contract(contract, SCHEMES, actions, old, payloads, LARGE_PAYLOADS)

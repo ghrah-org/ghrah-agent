@@ -47,6 +47,56 @@ def upgrade(db: sqlite3.Connection) -> None:
         db.execute("PRAGMA user_version = 6")
 
 
+def browse_directory(
+    spaces: Workspaces, path: str | None
+) -> tuple[str, str | None, tuple[str, ...]]:
+    """安全列举本机可见子目录供前端可视化选择，允许途经受保护数据的上级目录，禁止进入受保护路径与隐藏目录。"""
+    excluded = fixed_exclusions(spaces.protected)
+    raw = path.strip() if isinstance(path, str) and path.strip() else str(Path.home())
+    if "\0" in raw or len(raw.encode("utf-8", errors="ignore")) > 4096:
+        raise SubjectError("INVALID_ARGUMENT", "目录路径无效")
+    source = Path(raw)
+    if not source.is_absolute():
+        raise SubjectError("INVALID_ARGUMENT", "请输入本地目录的绝对路径")
+    try:
+        target = source.resolve(strict=True)
+        if not target.is_dir():
+            raise SubjectError("WORKSPACE_UNAVAILABLE", "目标路径不是目录")
+    except SubjectError:
+        raise
+    except (OSError, RuntimeError) as exc:
+        raise SubjectError("WORKSPACE_UNAVAILABLE", "目录不可用") from exc
+    if any(target.is_relative_to(p) for p in excluded):
+        raise SubjectError("ACCESS_DENIED", "该目录受保护，无法浏览")
+    entries: list[str] = []
+    try:
+        for child in target.iterdir():
+            name = child.name
+            if not name or name.startswith("."):
+                continue
+            try:
+                if child.is_symlink() or not child.is_dir():
+                    continue
+                resolved = child.resolve()
+                if any(resolved.is_relative_to(p) for p in excluded):
+                    continue
+                entries.append(name)
+            except OSError:
+                continue
+    except PermissionError as exc:
+        raise SubjectError("ACCESS_DENIED", "无权读取该目录") from exc
+    except OSError as exc:
+        raise SubjectError("WORKSPACE_UNAVAILABLE", "目录不可用") from exc
+    entries.sort(key=str.casefold)
+    parent = target.parent
+    parent_str = (
+        str(parent)
+        if parent != target and not any(parent.is_relative_to(p) for p in excluded)
+        else None
+    )
+    return str(target), parent_str, tuple(entries[:120])
+
+
 def inspect_directory(
     spaces: Workspaces, path: str, db: sqlite3.Connection | None = None
 ) -> DirectoryGrant:

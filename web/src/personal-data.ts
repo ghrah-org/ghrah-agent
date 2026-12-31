@@ -11,6 +11,11 @@ export interface Chat {
   endpoint: string;
   revision: number | null;
   archived: boolean;
+  agent_id?: string | null;
+  branch_id?: string | null;
+  forked?: boolean;
+  running?: boolean;
+  updated_at?: string | null;
 }
 export type DirectoryGrant = { path: string; token: string; write: boolean; preset_revision?: number | null };
 export type Preset = { directory: DirectoryGrant; revision: number };
@@ -66,11 +71,34 @@ export function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
 }
 
+export function formatRelativeAge(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h`;
+  return `${Math.floor(diffHour / 24)}d`;
+}
+
 const valid = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 function chat(item: unknown): item is Chat {
   return object(item) && valid(item.chat_id) && valid(item.project_id) && valid(item.room_id)
     && Number.isSafeInteger(item.revision) && Number(item.revision) >= 0 && typeof item.archived === "boolean"
-    && typeof item.title === "string" && typeof item.endpoint === "string" && !!item.endpoint;
+    && typeof item.title === "string" && typeof item.endpoint === "string" && !!item.endpoint
+    && (item.agent_id === undefined || item.agent_id === null || valid(item.agent_id))
+    && (item.branch_id === undefined || item.branch_id === null || valid(item.branch_id))
+    && (item.forked === undefined || typeof item.forked === "boolean")
+    && (item.running === undefined || typeof item.running === "boolean")
+    && (item.updated_at === undefined || item.updated_at === null || typeof item.updated_at === "string");
+}
+
+export function forkedChat(value: unknown): Chat {
+  if (!chat(value)) throw new TypeError("无法确认分叉对话");
+  return value;
 }
 
 export function chatList(value: unknown) {
@@ -79,7 +107,12 @@ export function chatList(value: unknown) {
       || (typeof value.next_before === "number" && Number.isSafeInteger(value.next_before) && value.next_before > 0))) {
     throw new TypeError("无法读取私聊列表");
   }
-  return { name: value.name, items: value.items, next: value.next_before, attachments: value.attachments_enabled === true, skills: value.skills_enabled === true };
+  return {
+    name: value.name, items: value.items, next: value.next_before,
+    attachments: value.attachments_enabled === true,
+    skills: value.skills_enabled === true,
+    fork: value.fork_enabled === true,
+  };
 }
 
 export function accepted(value: unknown, request: Send, previous: Chat | null): Chat {
@@ -87,11 +120,28 @@ export function accepted(value: unknown, request: Send, previous: Chat | null): 
     || !valid(value.project_id) || !valid(value.room_id) || !valid(value.message_id) || !valid(value.delivery_id)
     || (previous && (previous.room_id !== value.room_id || previous.project_id !== value.project_id
       || previous.chat_id !== value.chat_id))) throw new TypeError("无法确认消息回执");
-  return { chat_id: request.chat_id, project_id: value.project_id, room_id: value.room_id,
+  return {
+    chat_id: request.chat_id, project_id: value.project_id, room_id: value.room_id,
     revision: previous?.revision ?? null, archived: previous?.archived ?? false,
-    title: previous?.title ?? Array.from(request.text.trim().split(/\r?\n/)[0]!).slice(0, 36).join(""), endpoint: request.endpoint };
+    title: previous?.title ?? Array.from(request.text.trim().split(/\r?\n/)[0]!).slice(0, 36).join(""),
+    endpoint: request.endpoint,
+    ...(previous?.agent_id ? { agent_id: previous.agent_id } : {}),
+    ...(previous?.branch_id ? { branch_id: previous.branch_id } : {}),
+    ...(previous?.forked ? { forked: previous.forked } : {}),
+    updated_at: new Date().toISOString(),
+  };
 }
 
+const DESKTOP_CONTEXT_BEGIN = "[[OBSERVER_DESKTOP_CONTEXT]]";
+const DESKTOP_CONTEXT_END = "[[/OBSERVER_DESKTOP_CONTEXT]]";
+
+function matchesDraftText(attemptText: string, draftText: string) {
+  if (attemptText === draftText) return true;
+  const start = attemptText.indexOf(DESKTOP_CONTEXT_BEGIN);
+  const end = attemptText.indexOf(DESKTOP_CONTEXT_END);
+  if (start === -1 || end === -1 || end < start) return false;
+  return (attemptText.slice(0, start) + attemptText.slice(end + DESKTOP_CONTEXT_END.length)).trim() === draftText.trim();
+}
 export function restoreDraft(raw: string | null, current: Chat | null) {
   const empty: { text: string; endpoint: string; attempt: Send | null; directory?: DirectoryGrant; attachments?: AttachmentDraft } =
     { text: "", endpoint: "", attempt: null };
@@ -106,7 +156,8 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
     if ((!current || value.base === current.endpoint) && typeof value.endpoint === "string") {
       empty.endpoint = value.endpoint;
     }
-    if (object(a) && valid(a.chat_id) && valid(a.client_request_id) && a.text === value.text
+    if (object(a) && valid(a.chat_id) && valid(a.client_request_id)
+      && typeof a.text === "string" && matchesDraftText(a.text, value.text)
       && (a.attachment_ids === undefined || (Array.isArray(a.attachment_ids) && a.attachment_ids.length > 0
         && a.attachment_ids.length < MAX_ROOM_BLOCKS && a.attachment_ids.every(valid)
         && new Set(a.attachment_ids).size === a.attachment_ids.length
@@ -118,7 +169,7 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
         ? a.mode === "existing" && a.chat_id === current.chat_id && (a.endpoint === current.endpoint || a.expected_endpoint === current.endpoint)
         : a.mode === "new")) {
       empty.attempt = { chat_id: a.chat_id, client_request_id: a.client_request_id,
-        mode: current ? "existing" : "new", text: value.text, endpoint: a.endpoint,
+        mode: current ? "existing" : "new", text: a.text, endpoint: a.endpoint,
         ...(current && typeof a.expected_endpoint === "string" ? { expected_endpoint: a.expected_endpoint } : {}) };
       if (Array.isArray(a.attachment_ids)) empty.attempt.attachment_ids = a.attachment_ids;
       if (directoryGrant(a.directory)) empty.directory = empty.attempt.directory = a.directory;

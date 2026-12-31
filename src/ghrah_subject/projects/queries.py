@@ -27,6 +27,23 @@ class ProjectQueries:
         records = self._reader.scan(after, count, include_archived)
         return page([record.view() for record in records], limit, "project_id")
 
+    def list_for_user(
+        self,
+        user_id: str,
+        *,
+        cursor: str | None = None,
+        limit: int = PAGE_SIZE,
+        include_archived: bool = False,
+    ) -> dict:
+        """按用户成员关系稳定分页列出可见项目。"""
+        after, count = page_args(cursor, limit, include_archived)
+        rows = self._reader.scan_for_user(resource_id(user_id), after, count, include_archived)
+        return page(
+            [{**record.view(), "member_role": role} for record, role in rows],
+            limit,
+            "project_id",
+        )
+
     def get(self, *, project_id: str) -> dict:
         """读取项目的业务记录。"""
         return self._reader.read(resource_id(project_id)).view()

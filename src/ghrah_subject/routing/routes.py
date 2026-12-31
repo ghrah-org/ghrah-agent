@@ -358,4 +358,18 @@ ROUTES = (
         PersonalChatFacade,
         PersonalChatFacade.send,
     ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_FORK,
+        personal.PersonalChatForkInputDTO,
+        personal.PersonalChatForkOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.fork,
+    ),
+    RouteSpec(
+        Action.PERSONAL_CHAT_DELETE,
+        personal.PersonalChatDeleteInputDTO,
+        personal.PersonalChatDeleteOutputDTO,
+        PersonalChatFacade,
+        PersonalChatFacade.delete,
+    ),
 )

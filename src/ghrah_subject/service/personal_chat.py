@@ -13,13 +13,19 @@ from ..entity.personal_chat import (
     Accepted,
     ArtifactPage,
     Assistant,
+    Chat,
     ChatWorkspace,
     Conversation,
+    DeletedChat,
     DraftAddress,
+    PersonalChatDeleteInputDTO,
+    PersonalChatDeleteOutputDTO,
     PersonalChatDraftInputDTO,
     PersonalChatDraftOutputDTO,
     PersonalChatFilesInputDTO,
     PersonalChatFilesOutputDTO,
+    PersonalChatForkInputDTO,
+    PersonalChatForkOutputDTO,
     PersonalChatListInputDTO,
     PersonalChatListOutputDTO,
     PersonalChatSendInputDTO,
@@ -64,6 +70,7 @@ class Documents(Protocol):
     ) -> PersonalChatWorkspacesOutputDTO: ...
     def register(self, project: str, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
+    def inherit_branch(self, project: str, source_branch: str, target_branch: str) -> None: ...
     def files(self, request: PersonalChatFilesInputDTO) -> ArtifactPage: ...
 
 
@@ -81,6 +88,8 @@ class Store(Protocol):
     def chat(self, chat_id: str) -> Conversation: ...
     def save_assistant(self, value: Assistant) -> None: ...
     def save_chat(self, value: Conversation) -> None: ...
+    def save_forked_chat(self, value: Conversation, source_chat_id: str, turn_id: str) -> None: ...
+    def delete_chat(self, chat_id: str) -> bool: ...
     def membership(self, chat: Conversation, assistant: Assistant) -> bool: ...
 
 
@@ -100,6 +109,7 @@ class PersonalChat:
         self.directory_selection = False
         self.attachments_enabled = False
         self.skills_enabled = False
+        self.fork_enabled = False
         self.store = store
         self.call = call
         self.lifecycle = lifecycle
@@ -118,7 +128,273 @@ class PersonalChat:
             self.store.recent(request),
             attachments_enabled=self.attachments_enabled,
             skills_enabled=self.skills_enabled,
+            fork_enabled=self.fork_enabled,
         )
+
+    async def recent_live(
+        self, ctx: CallContext, request: PersonalChatListInputDTO
+    ) -> PersonalChatListOutputDTO:
+        """读取个人会话列表，并尽力补齐各分支实时运行态与最近活跃时间。"""
+        page = self.recent(request)
+        if not page.items:
+            return page
+        project = self.store.personal_project()
+        if not project:
+            return page
+        assistant = self.store.assistant()
+        if not (assistant.project_id and assistant.agent_id):
+            return page
+        running_branches: set[str] = set()
+        activity_by_branch: dict[str, str] = {}
+        try:
+            state = await self.call(
+                ctx,
+                "project_agent_get",
+                {"project_id": assistant.project_id, "agent_id": assistant.agent_id},
+            )
+            runtime = state.get("runtime") if isinstance(state, dict) else None
+            if isinstance(runtime, dict):
+                exec_branch = runtime.get("executing_branch_id")
+                if isinstance(exec_branch, str) and exec_branch:
+                    running_branches.add(exec_branch)
+                for key in ("active_turns", "suspended_turns"):
+                    rows = runtime.get(key)
+                    if isinstance(rows, list):
+                        for item in rows:
+                            if isinstance(item, dict) and isinstance(item.get("branch_id"), str):
+                                running_branches.add(item["branch_id"])
+        except Exception:
+            pass
+        try:
+            cursor: str | None = None
+            wanted = {item.branch_id for item in page.items if item.branch_id}
+            for _ in range(4):
+                directory = await self.call(
+                    ctx,
+                    "project_agent_branch_directory",
+                    {
+                        "project_id": assistant.project_id,
+                        "agent_id": assistant.agent_id,
+                        "order": "activity",
+                        **({"cursor": cursor} if cursor else {}),
+                    },
+                )
+                rows = directory.get("items") if isinstance(directory, dict) else None
+                if isinstance(rows, list):
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        bid = row.get("branch_id")
+                        ts = row.get("activity_at") or row.get("received_at")
+                        if isinstance(bid, str) and isinstance(ts, str) and bid not in activity_by_branch:
+                            activity_by_branch[bid] = ts
+                cursor = directory.get("next_cursor") if isinstance(directory, dict) else None
+                if wanted <= activity_by_branch.keys() or not cursor:
+                    break
+        except Exception:
+            pass
+        if not running_branches and not activity_by_branch:
+            return page
+        return replace(
+            page,
+            items=tuple(
+                replace(
+                    item,
+                    running=bool(item.branch_id and item.branch_id in running_branches),
+                    updated_at=activity_by_branch.get(item.branch_id) if item.branch_id else None,
+                )
+                for item in page.items
+            ),
+        )
+
+    async def fork(
+        self, ctx: CallContext, req: PersonalChatForkInputDTO
+    ) -> PersonalChatForkOutputDTO:
+        """从指定已结算轮次派生真实分支与独立新对话，完整保留分叉前上下文。"""
+        if not self.fork_enabled:
+            raise SubjectError("NOT_SUPPORTED", "当前组合未开放对话分叉")
+        source_id = resource_id(req.chat_id)
+        turn_id = resource_id(req.turn_id)
+        new_id = resource_id(req.new_chat_id)
+        if new_id == source_id:
+            raise SubjectError("INVALID_ARGUMENT", "新对话标识不能与原对话相同")
+        async with self._sending, self.lifecycle:
+            existing = self.store.recent(PersonalChatListInputDTO(chat_id=new_id)).items
+            if existing:
+                return PersonalChatForkOutputDTO(existing[0], False)
+            src = self._confirmed(source_id)
+            a = self.store.assistant()
+            if not (a.project_id and a.agent_id and src.branch_id):
+                raise SubjectError("NOT_FOUND", "原对话尚未绑定有效分支")
+            node_id: str | None = None
+            cursor = None
+            for _ in range(10):
+                history_page = await self.call(
+                    ctx,
+                    "project_agent_chain_history",
+                    {
+                        "project_id": a.project_id,
+                        "agent_id": a.agent_id,
+                        "branch_id": src.branch_id,
+                        **({"before": cursor} if cursor else {}),
+                    },
+                )
+                items = history_page.get("items") if isinstance(history_page, dict) else None
+                if isinstance(items, list):
+                    for node in items:
+                        if (
+                            isinstance(node, dict)
+                            and node.get("turn_id") == turn_id
+                            and node.get("settlement")
+                            and isinstance(node.get("node_id"), str)
+                        ):
+                            node_id = node["node_id"]
+                            break
+                cursor = history_page.get("next_cursor") if isinstance(history_page, dict) else None
+                if node_id or not cursor:
+                    break
+            if not node_id:
+                turn_info = await self.call(
+                    ctx,
+                    "project_agent_chain_turn",
+                    {
+                        "project_id": a.project_id,
+                        "agent_id": a.agent_id,
+                        "branch_id": src.branch_id,
+                        "turn_id": turn_id,
+                    },
+                )
+                steps = turn_info.get("steps") if isinstance(turn_info, dict) else None
+                if isinstance(steps, list):
+                    candidates = [
+                        step["node_id"]
+                        for step in steps
+                        if isinstance(step, dict) and isinstance(step.get("node_id"), str) and step["node_id"]
+                    ]
+                    if candidates:
+                        node_id = candidates[-1]
+            if not node_id:
+                raise SubjectError("INVALID_ARGUMENT", "该轮次尚未结算，暂无法从此分叉")
+            forked = await self.call(
+                ctx,
+                "project_agent_chain_fork",
+                {
+                    "project_id": a.project_id,
+                    "agent_id": a.agent_id,
+                    "branch_id": src.branch_id,
+                    "node_id": node_id,
+                    "request_id": "fork_" + a.seed + new_id,
+                    "terminal_only": True,
+                    "name": "chat-" + new_id,
+                },
+            )
+            new_branch_id = resource_id(forked["branch_id"])
+            base_title = src.title.removesuffix("（分叉）").strip() or "新对话"
+            new_title = (
+                text(req.title, 160)[:36]
+                if req.title and req.title.strip()
+                else f"{base_title[:30]}（分叉）"
+            )
+            room = await self.call(
+                ctx,
+                "room_create",
+                {
+                    "project_id": a.project_id,
+                    "request_id": "room_" + a.seed + new_id,
+                    "name": new_title,
+                },
+            )
+            new_room_id = resource_id(room["room_id"])
+            await self.call(
+                ctx,
+                "room_member_add",
+                {
+                    "project_id": a.project_id,
+                    "agent_id": a.agent_id,
+                    "room_id": new_room_id,
+                    "branch_id": new_branch_id,
+                    "expected_revision": 0,
+                },
+            )
+            if self.documents is not None:
+                self.documents.inherit_branch(a.project_id, src.branch_id, new_branch_id)
+            conv = Conversation(
+                chat_id=new_id,
+                first_request="fork:" + new_id,
+                title=new_title,
+                endpoint=src.endpoint,
+                room_id=new_room_id,
+                branch_id=new_branch_id,
+                bound=1,
+            )
+            self.store.save_forked_chat(conv, source_id, turn_id)
+            return PersonalChatForkOutputDTO(
+                Chat(
+                    chat_id=new_id,
+                    title=new_title,
+                    project_id=a.project_id,
+                    room_id=new_room_id,
+                    endpoint=src.endpoint,
+                    revision=0,
+                    archived=False,
+                    agent_id=a.agent_id,
+                    branch_id=new_branch_id,
+                    forked=True,
+                ),
+                True,
+            )
+
+    async def delete(
+        self, ctx: CallContext, req: PersonalChatDeleteInputDTO
+    ) -> PersonalChatDeleteOutputDTO:
+        """删除一条私聊会话：若仍在运行则拒绝，否则先归档房间再移除私聊索引。"""
+        chat_id = resource_id(req.chat_id)
+        async with self._sending, self.lifecycle:
+            items = self.store.recent(PersonalChatListInputDTO(chat_id=chat_id)).items
+            if not items:
+                return PersonalChatDeleteOutputDTO(DeletedChat(chat_id), False)
+            chat = items[0]
+            a = self.store.assistant()
+            if a.project_id and a.agent_id and chat.branch_id:
+                try:
+                    state = await self.call(
+                        ctx,
+                        "project_agent_get",
+                        {"project_id": a.project_id, "agent_id": a.agent_id},
+                    )
+                    runtime = state.get("runtime") if isinstance(state, dict) else None
+                    if isinstance(runtime, dict):
+                        busy_branches: set[str] = set()
+                        exec_branch = runtime.get("executing_branch_id")
+                        if isinstance(exec_branch, str) and exec_branch:
+                            busy_branches.add(exec_branch)
+                        for key in ("active_turns", "suspended_turns"):
+                            rows = runtime.get(key)
+                            if isinstance(rows, list):
+                                for item in rows:
+                                    if isinstance(item, dict) and isinstance(item.get("branch_id"), str):
+                                        busy_branches.add(item["branch_id"])
+                        if chat.branch_id in busy_branches:
+                            raise SubjectError("CHAT_BUSY", "当前对话仍在运行，请先停止后再删除")
+                except SubjectError:
+                    raise
+                except Exception:
+                    pass
+            if not chat.archived:
+                try:
+                    await self.call(
+                        ctx,
+                        "room_archive",
+                        {
+                            "project_id": chat.project_id,
+                            "room_id": chat.room_id,
+                            "expected_revision": chat.revision,
+                        },
+                    )
+                except Exception:
+                    pass
+            removed = self.store.delete_chat(chat_id)
+            return PersonalChatDeleteOutputDTO(DeletedChat(chat_id), removed)
 
     async def open_skills(self, ctx: CallContext) -> PersonalChatSkillsOutputDTO:
         """只在用户打开技能面板时准备助手，不创建对话或启动推理。"""

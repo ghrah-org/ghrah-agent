@@ -6,6 +6,7 @@ import test from "node:test";
 import { h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { RoomCard } from "../../src/room/room-card.ts";
+import { closeStreamingMarkdown } from "../../src/room/card/content.ts";
 import { initialWorkspace, startsInChat } from "../../src/workspace-tabs.ts";
 import { turnCard } from "../../src/room/turn-card.ts";
 import { isTurnData, type TurnData } from "../../src/room/turn-data.ts";
@@ -48,10 +49,11 @@ test("动作按绑定分类，未知包同名工具不冒充文件操作", async
   assert.equal(isTurnData({ ...row, tool_calls: [{ ...write, target_ref: { member: false } }] }), false);
 });
 
-test("只有正在生成的公开预览按纯文本渲染，终态折叠时也只显示完整 Markdown 回复", async () => {
+test("正在生成的公开预览实时渲染安全 Markdown，终态折叠时也只显示完整回复", async () => {
   assert.match(await render(), /等待模型响应/);
   const draft = await render({}, "<img>**正文**");
-  assert.match(draft, /&lt;img&gt;\*\*正文\*\*/);
+  assert.match(draft, /&lt;img&gt;<strong>正文<\/strong>/);
+  assert.doesNotMatch(draft, /<img/);
   const text = "完整".repeat(160);
   const html = await render({ state: "completed", tool_calls: [read],
     reply: { text: "**结论**\n\n" + text, message_id: "r" } }, "过期片段");
@@ -59,6 +61,15 @@ test("只有正在生成的公开预览按纯文本渲染，终态折叠时也�
   assert.match(html, /<strong>结论<\/strong>/);
   assert.equal(html.split(text).length, 2);
   assert.doesNotMatch(html, /过期片段|tc-draft|tc-moving/);
+});
+
+test("流式 Markdown 补全未闭合语法，避免半截标记裸露", () => {
+  assert.equal(closeStreamingMarkdown("1. **虚拟内存"), "1. **虚拟内存**");
+  assert.equal(closeStreamingMarkdown("1. **虚拟内存*"), "1. **虚拟内存**");
+  assert.equal(closeStreamingMarkdown("1. **"), "1. ");
+  assert.equal(closeStreamingMarkdown("示例 `code"), "示例 `code`");
+  assert.equal(closeStreamingMarkdown("```ts\nconst x = 1"), "```ts\nconst x = 1\n```");
+  assert.equal(closeStreamingMarkdown("```ts\nconst x = **1**\n```"), "```ts\nconst x = **1**\n```");
 });
 
 test("审批或终止时停止动画，未知结果保持可见，补充投递不再建卡", async () => {
@@ -79,7 +90,7 @@ test("审批或终止时停止动画，未知结果保持可见，补充投递�
   assert.equal(turnCard({ ...row, turn_id: null, state: "pending" }, "小九"), null);
 });
 
-test("私聊和正式 Room 同步显示可撤回的纯文本草稿，终态不采纳迟到快照", async () => {
+test("私聊和正式 Room 同步显示流式安全 Markdown 草稿，终态不采纳迟到快照", async () => {
   const card = turnCard(row, "小九", "首段\n<em>后续</em>")!;
   assert.equal(card.activity?.phase, "drafting");
   for (const direct of [true, false]) {
@@ -87,7 +98,8 @@ test("私聊和正式 Room 同步显示可撤回的纯文本草稿，终态不�
       ...card, direct, roomId: "r", projectId: "p", now: Date.parse(opened) + 1200,
     }));
     assert.match(html, /tc-draft/);
-    assert.equal(html.match(/首段\n&lt;em&gt;后续&lt;\/em&gt;/g)?.length, 1);
+    assert.match(html, /首段<br>\n?&lt;em&gt;后续&lt;\/em&gt;/);
+    assert.doesNotMatch(html, /<em>/);
   }
   assert.equal(turnCard({ ...row, state: "completed" }, "小九", "迟到")!.activity, undefined);
 });
@@ -113,6 +125,48 @@ test("中间说明和公开摘要按调用顺序恢复，最终正文只显示�
 test("仅收到思考信号时可显示阶段，普通等待不推断思考", () => {
   assert.equal(turnCard(row, "小九", "")?.activity?.phase, "thinking");
   assert.equal(turnCard(row, "小九")?.activity?.phase, "generating");
+});
+
+test("多步执行、审批目标、失败自动展开和步骤输出详情正确展示", async () => {
+  const stepTwo = await render({ tool_calls: [read, write] });
+  assert.match(stepTwo, /正在写入文件（第 2\/2 步）/);
+
+  const afterTool = await render({ tool_calls: [read] });
+  assert.match(afterTool, /已完成 1 步（读取文件）· 等待模型响应/);
+
+  const approvalHtml = await render({
+    state: "paused",
+    error: "WAITING_HUMAN_INPUT",
+    tool_calls: [write],
+    human_input: {
+      kind: "workspace_write", request_id: "req", expires_at: 9999999999,
+      file_path: "/work/notes.md", bytes: 12, overwrite: false, preview: "hello", truncated: false,
+    },
+  });
+  assert.match(approvalHtml, /等待确认 · 写入文件 · notes\.md/);
+
+  const failedHtml = await render({
+    state: "completed",
+    tool_calls: [read, { call_id: "two", name: "execute_command", state: "failed", error: "TOOL_TIMEOUT" }],
+    reply: { message_id: "r", text: "命令超时了" },
+  });
+  assert.match(failedHtml, /data-expanded="true"/);
+  assert.match(failedHtml, /1 项失败（工具执行超时）/);
+
+  const cardWithDetail = turnCard(
+    { ...row, state: "completed", tool_calls: [read], reply: { message_id: "r", text: "已读完" } },
+    "小九",
+    undefined,
+    { one: { target: "README.md", badge: "18 行", durationMs: 120, output: "README.md\n\n内容", recordedAt: opened } },
+  )!;
+  const detailHtml = await renderToString(h(RoomCard, {
+    ...cardWithDetail, direct: true, roomId: "r", projectId: "p", now: Date.parse(opened) + 1200,
+    detail: { ...cardWithDetail.detail, model_steps: [{ before_call: "one", text: "先看一下文档", thinking_summary: null }] },
+  }));
+  assert.match(detailHtml, /README\.md/);
+  assert.match(detailHtml, /18 行/);
+  assert.match(detailHtml, /120ms/);
+  assert.match(detailHtml, /查看输出/);
 });
 
 test("旧项目和 Room 标签不接管首屏，明确的 Room 链接与借还仍进工作台", (t) => {

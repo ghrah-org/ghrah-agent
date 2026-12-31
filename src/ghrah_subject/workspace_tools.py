@@ -19,6 +19,7 @@ from .storage import SubjectError
 from .workspace_ability import (
     BUNDLED_REFS,
     CONTRACT,
+    EDIT,
     LEGACY_SHELL,
     REQUEST_WRITES,
     SHELL,
@@ -131,7 +132,7 @@ def workspace_hosts(
     )
     registrations = []
     if workspace.refs:
-        approvals = (WRITE,) if WRITE in refs else ()
+        approvals = tuple(ref for ref in (WRITE, EDIT) if ref in refs)
         requests = tuple(ref for ref in REQUEST_WRITES if ref in refs)
         registrations.append(
             HostRegistration(

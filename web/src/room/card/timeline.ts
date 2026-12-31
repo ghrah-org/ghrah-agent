@@ -5,7 +5,7 @@ import { h, nextTick } from "vue";
 import type { VNodeChild } from "vue";
 import { toolIcon } from "./activity.ts";
 import { entryContent } from "./content.ts";
-import { firstLine, formatClock, formatTokens, nodeSummary } from "./model.ts";
+import { firstLine, formatClock, formatDuration, formatTokens, nodeSummary } from "./model.ts";
 import type { injectedSummary, Translate } from "./model.ts";
 import {
   actionOf,
@@ -41,7 +41,13 @@ function renderNode(
     typeof total === "number" && Number.isFinite(total)
       ? t("room.node.tokens", { n: formatTokens(total) })
       : "";
-  const meta = [time, tokens].filter(Boolean).join(" · ");
+  const stepTarget = typeof node.metadata.step_target === "string" ? node.metadata.step_target : "";
+  const stepBadge = typeof node.metadata.step_badge === "string" ? node.metadata.step_badge : "";
+  const stepDuration = typeof node.metadata.step_duration_ms === "number" && Number.isFinite(node.metadata.step_duration_ms)
+    ? (node.metadata.step_duration_ms < 1000 ? `${Math.round(node.metadata.step_duration_ms)}ms` : formatDuration(node.metadata.step_duration_ms))
+    : "";
+  const stepOutput = typeof node.metadata.step_output === "string" ? node.metadata.step_output : "";
+  const meta = [stepBadge, stepDuration, time, tokens].filter(Boolean).join(" · ");
   const metrics = kind === "compact" ? compactMetrics(node) : null;
   const labels = [];
   if (metrics?.tokensBefore != null && metrics.tokensAfter !== null) {
@@ -65,7 +71,7 @@ function renderNode(
     ? (node.messages_snapshot ?? [])
     : node.messages_delta;
   const tool = node.metadata.node_kind === "managed_tool" && locale.startsWith("zh") ? actionOf(node) : null;
-  const title = metrics ? "" : nodeSummary(node);
+  const title = metrics ? "" : (stepTarget || nodeSummary(node));
   const detailId = `${idPrefix}-node-${node.id}`;
   return h(
     "div",
@@ -111,6 +117,12 @@ function renderNode(
             { class: "node-error" },
             t("actionChain.compactTruncatedInput"),
           ),
+        stepOutput && !messages.length && !metrics
+          ? h("details", { class: "node-output" }, [
+              h("summary", locale.startsWith("en") ? "Output" : "查看输出"),
+              h("pre", { class: "node-output-pre" }, stepOutput),
+            ])
+          : null,
         messages.length || metrics
           ? h("details", [
               h(

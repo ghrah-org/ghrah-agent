@@ -27,6 +27,11 @@ class Chat:
     endpoint: str
     revision: int
     archived: bool
+    agent_id: str | None = None
+    branch_id: str | None = None
+    forked: bool = False
+    running: bool = False
+    updated_at: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +41,35 @@ class PersonalChatListOutputDTO:
     next_before: int | None
     attachments_enabled: bool = False
     skills_enabled: bool = False
+    fork_enabled: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatForkInputDTO:
+    chat_id: str
+    turn_id: str
+    new_chat_id: str
+    title: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatForkOutputDTO(CommandResult):
+    value: Chat
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatDeleteInputDTO:
+    chat_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeletedChat:
+    chat_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class PersonalChatDeleteOutputDTO(CommandResult):
+    value: DeletedChat
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +138,7 @@ class ChatWorkspace:
 class PersonalChatWorkspacesInputDTO:
     chat_id: str | None = None
     path: str | None = None
+    browse: str | None = None
     chat_ids: tuple[str, ...] = ()
     after: int | None = None
 
@@ -129,6 +164,9 @@ class PersonalChatWorkspacesOutputDTO:
     groups: tuple[WorkspaceGroup, ...] = ()
     presets: tuple[WorkspacePreset, ...] = ()
     next_after: int | None = None
+    browse_dir: str | None = None
+    browse_parent: str | None = None
+    browse_entries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

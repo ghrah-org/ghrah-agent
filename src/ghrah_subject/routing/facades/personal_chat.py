@@ -18,8 +18,8 @@ class PersonalChatFacade:
     async def list(
         self, ctx: CallContext, request: dto.PersonalChatListInputDTO
     ) -> dto.PersonalChatListOutputDTO:
-        """读取个人会话摘要。"""
-        return self.service.recent(request)
+        """读取个人会话摘要及分支运行状态。"""
+        return await self.service.recent_live(ctx, request)
 
     @implements(Action.PERSONAL_CHAT_SKILLS)
     async def skills(
@@ -69,3 +69,17 @@ class PersonalChatFacade:
     ) -> dto.PersonalChatSendOutputDTO:
         """发送私聊消息和本会话附件。"""
         return await self.service.send(ctx, request)
+
+    @implements(Action.PERSONAL_CHAT_FORK)
+    async def fork(
+        self, ctx: CallContext, request: dto.PersonalChatForkInputDTO
+    ) -> dto.PersonalChatForkOutputDTO:
+        """从指定轮次派生新私聊分支。"""
+        return await self.service.fork(ctx, request)
+
+    @implements(Action.PERSONAL_CHAT_DELETE)
+    async def delete(
+        self, ctx: CallContext, request: dto.PersonalChatDeleteInputDTO
+    ) -> dto.PersonalChatDeleteOutputDTO:
+        """删除一条私聊会话。"""
+        return await self.service.delete(ctx, request)

@@ -3,6 +3,7 @@
 import logging
 from dataclasses import asdict
 
+from ghrah.legacy.agents.entity.model_usage import TokenUsage
 from ghrah.legacy.agents.service.model_tool_wire import (
     call_wire,
     read_inputs,
@@ -15,11 +16,34 @@ from ghrah.project_runtime.model_contract import MAX_INPUT_BYTES
 from ghrah_kernel.payloads import encode_payload
 from ghrah_kernel.provider import ProviderFault, ProviderResult
 
+from .desktop_tools import INVALID, client_reply, desktop_tools, model_tools, sanitize_desktop_history
 from .model_assets import ReadBlock
+from .model_receipts import EndpointReply
 from .model_stream import current_draft
 from .models import EndpointModel
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _merge_usage(first: TokenUsage | None, second: TokenUsage | None) -> TokenUsage | None:
+    if first is None:
+        return second
+    if second is None:
+        return first
+    return TokenUsage(
+        input_tokens=first.input_tokens + second.input_tokens,
+        output_tokens=first.output_tokens + second.output_tokens,
+        cache_read_tokens=(
+            None
+            if first.cache_read_tokens is None and second.cache_read_tokens is None
+            else (first.cache_read_tokens or 0) + (second.cache_read_tokens or 0)
+        ),
+        cache_write_tokens=(
+            None
+            if first.cache_write_tokens is None and second.cache_write_tokens is None
+            else (first.cache_write_tokens or 0) + (second.cache_write_tokens or 0)
+        ),
+    )
 
 
 async def generate_step(
@@ -32,11 +56,32 @@ async def generate_step(
 ) -> ProviderResult:
     """在已验证的领取范围内执行单次模型调用。"""
     try:
-        inputs = read_inputs(arguments["messages"])
+        inputs = sanitize_desktop_history(read_inputs(arguments["messages"]))
         tools = read_tools(arguments.get("tools", []))
     except (CoreError, ModelError) as exc:
         raise ProviderFault("INVALID_ARGUMENT", "模型步骤输入格式无效", effect="NO_EFFECT") from exc
     messages = tuple(item for item in inputs if isinstance(item, Message))
+    registry = {}
+    core_names = frozenset(t["name"] for t in tools)
+    if (
+        arguments["purpose"] == "dialogue"
+        and isinstance(model, EndpointModel)
+        and model.supports_tool_calls
+    ):
+        registry = desktop_tools(inputs, tools)
+        if registry:
+            tools = (*tools, *model_tools(registry))
+            limits = model.token_limits
+            if (
+                limits
+                and limits.measure({**arguments, "tools": list(tools)}, None).fits_model_context
+                is False
+            ):
+                raise ProviderFault(
+                    "MODEL_CONTEXT_BUDGET_EXCEEDED",
+                    "桌面工具及消息超过模型窗口",
+                    effect="NO_EFFECT",
+                )
     structured = bool(tools) or len(messages) != len(inputs)
     if structured and arguments["purpose"] != "dialogue":
         raise ProviderFault("INVALID_ARGUMENT", "当前模型步骤不允许工具", effect="NO_EFFECT")
@@ -50,6 +95,28 @@ async def generate_step(
             if not isinstance(model, EndpointModel):
                 raise ModelError("MODEL_TOOLS_UNSUPPORTED")
             received = await model.generate_tool_step(inputs, tools, token, read_asset)
+            if registry:
+                received = client_reply(received, registry, core_names)
+                if received.text == INVALID and received.error is None:
+                    hint = received.diagnostic or "请按 caps 传合法参数"
+                    retry_inputs = (
+                        *inputs,
+                        Message("assistant", "刚才的桌面动作参数未通过校验。"),
+                        Message(
+                            "user",
+                            f"上一次桌面工具调用参数无效（{hint}）。请严格按上下文 caps 只调用一次 desktop_batch；"
+                            '打开/聚焦/关闭/排布应用一律使用 target="desktop"，不要传 null 或未声明参数。',
+                        ),
+                    )
+                    second = await model.generate_tool_step(retry_inputs, tools, token, read_asset)
+                    second = client_reply(second, registry, core_names)
+                    received = EndpointReply(
+                        second.text,
+                        _merge_usage(received.usage, second.usage),
+                        error=second.error,
+                        tool_calls=second.tool_calls,
+                        diagnostic=second.diagnostic,
+                    )
             result, usage, error, calls = (
                 received.text,
                 received.usage,

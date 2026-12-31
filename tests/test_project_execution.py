@@ -554,6 +554,8 @@ async def test_room_branch_switch_replays_original_and_model_uses_only_fork_ance
                 "temperature": 0.4,
                 "top_p": 0.7,
                 "max_completion_tokens": 2048,
+                "stream": True,
+                "stream_options": {"include_usage": True},
             }
             ancestry = await call("project/project-agent-chain-history", chain)
             assert ancestry["usage"]["input_tokens"] == 10
@@ -623,6 +625,8 @@ async def test_room_branch_switch_replays_original_and_model_uses_only_fork_ance
                 "model": "future-branch-endpoint",
                 "temperature": 0.8,
                 "max_completion_tokens": 2048,
+                "stream": True,
+                "stream_options": {"include_usage": True},
             }
             budget = await call("project/project-agent-branch-compaction-status", fork_scope)
             assert budget["budget"]["context_window_tokens"] == 32000

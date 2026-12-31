@@ -34,6 +34,14 @@ readonly = ["list_directory", "read_file", "search_files"]
 requests = { write_file = "workspace_write" }
 
 [[packages]]
+package = "ghrah.fs"
+version = "0.5.0"
+definition = "fs/0.5.0/ability.yaml"
+readonly = ["list_directory", "read_file", "search_files"]
+approvals = { edit_file = "workspace_write" }
+requests = { write_file = "workspace_write" }
+
+[[packages]]
 package = "ghrah.shell"
 version = "0.2.0"
 definition = "shell/0.2.0/ability.yaml"

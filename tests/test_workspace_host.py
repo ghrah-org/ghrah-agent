@@ -25,6 +25,7 @@ from ghrah_subject.projects import Projects
 from ghrah_subject.storage import SubjectError, open_database
 from ghrah_subject.workspace_ability import (
     CONTRACT,
+    EDIT,
     READS,
     REQUEST_WRITES,
     SHELL,
@@ -239,7 +240,7 @@ async def test_workspace_publication_replaces_only_changed_refs(tmp_path):
         adapter = ExecutorRegistry(kernel, registry, definitions)
         assert adapter.lifecycle("admit_executor", instance)
         offer = WorkspaceHost(None, None).describe()
-        assert set(offer.refs) == {*READS, WRITE, *REQUEST_WRITES}
+        assert set(offer.refs) == {*READS, WRITE, EDIT, *REQUEST_WRITES}
         refs = [asdict(ref) for ref in (*offer.refs, SHELL)]
         initial = {"contract": offer.contract, "refs": refs, "expected_revision": 0}
         with pytest.raises(CoreError, match="未获接纳"):
@@ -443,3 +444,114 @@ async def test_every_bundled_file_member_runs_with_a_real_workspace(tmp_path):
             receipt = await host.invoke(replace(call, approval=approved))
             assert receipt["file_path"] == str(root / name)
             assert (root / name).read_bytes() == body["content"].encode()
+
+
+def test_file_edit_plan_approval_and_toctou_guard(tmp_path):
+    """edit_file 走 workspace_write 审批，唯一匹配校验、外部修改冲突与过期拦截均生效。"""
+    root = tmp_path / "workspace"
+    root.mkdir()
+    target = root / "guide.md"
+    target.write_text("# 标题\n旧版本内容\n结尾\n", encoding="utf-8")
+    with open_database(tmp_path / "db/subject.db") as db:
+        projects = Projects(db)
+        mounts = Workspaces(db)
+        runs = WorkspaceRuns(mounts)
+        effects = WorkspaceEffects(runs)
+        project = projects.create("caller", request_id="p1", name="demo").value["project_id"]
+        mounts.attach(
+            "caller",
+            project_id=project,
+            request_id="a1",
+            expected_revision=0,
+            name="demo",
+            path=str(root),
+        )
+        agent = {"project_id": project, "agent_id": uuid4().hex}
+        runs.configure(
+            **agent,
+            expected_revision=1,
+            override=None,
+            read_roots=[str(root)],
+            write_roots=[str(root)],
+        )
+        identity = {**agent, "instance_id": uuid4().hex}
+        effects.prepare("core", **identity)
+
+        edit_args = {"file_path": "guide.md", "old_str": "旧版本内容", "new_str": "新版本内容"}
+        plan = effects.file_edit_plan("core", **identity, arguments=edit_args).value
+        assert plan["file_path"] == str(target)
+        assert plan["overwrite"] is True
+        assert "- 旧版本内容" in plan["preview"]
+        assert "+ 新版本内容" in plan["preview"]
+        assert len(plan["plan_id"]) == 64
+
+        target.write_text("# 标题\n外部改动\n结尾\n", encoding="utf-8")
+        with pytest.raises(ProviderFault) as stale:
+            effects.file_edit_execute(
+                "core",
+                **identity,
+                arguments=edit_args,
+                plan_id=plan["plan_id"],
+                expires_at=int(time()) + 60,
+            )
+        assert (stale.value.code, stale.value.effect) == ("WORKSPACE_PLAN_CHANGED", "NO_EFFECT")
+
+        target.write_text("# 标题\n旧版本内容\n结尾\n", encoding="utf-8")
+        plan2 = effects.file_edit_plan("core", **identity, arguments=edit_args).value
+        with pytest.raises(ProviderFault) as expired:
+            effects.file_edit_execute(
+                "core",
+                **identity,
+                arguments=edit_args,
+                plan_id=plan2["plan_id"],
+                expires_at=int(time()) - 1,
+            )
+        assert (expired.value.code, expired.value.effect) == ("APPROVAL_EXPIRED", "NO_EFFECT")
+
+        receipt = effects.file_edit_execute(
+            "core",
+            **identity,
+            arguments=edit_args,
+            plan_id=plan2["plan_id"],
+            expires_at=int(time()) + 60,
+        )
+        assert receipt.reported_effect == "EFFECT_OCCURRED"
+        assert receipt.value == {"file_path": str(target), "replacements": 1}
+        assert target.read_text(encoding="utf-8") == "# 标题\n新版本内容\n结尾\n"
+
+        with pytest.raises(ProviderFault) as missing:
+            effects.file_edit_plan(
+                "core",
+                **identity,
+                arguments={"file_path": "guide.md", "old_str": "不存在", "new_str": "x"},
+            )
+        assert (missing.value.code, missing.value.effect) == ("INVALID_ARGUMENT", "NO_EFFECT")
+
+
+def test_existing_core_db_upgrades_cleanly_with_fs_0_5_0(tmp_path):
+    """已有实例升级引入 ghrah.fs@0.5.0 时，不得改变既有 0.1.0/0.4.0 指纹或触发版本冲突。"""
+    root = Path(subject_file).parent / "ability_packages"
+    full = workspace_definitions("subject", root)
+    legacy = {
+        "subject": {
+            **full["subject"],
+            "packages": [
+                pkg
+                for pkg in full["subject"]["packages"]
+                if not (pkg["package"] == "ghrah.fs" and pkg["version"] == "0.5.0")
+            ],
+        }
+    }
+    db_path = tmp_path / "core/core.sqlite3"
+    kernel = Kernel()
+    with open_core(db_path) as core:
+        ExecutorRegistry(kernel, core.abilities.registry, legacy)
+        digest_01 = core.abilities.catalog.version_digest("ghrah.fs", "0.1.0")
+        digest_04 = core.abilities.catalog.version_digest("ghrah.fs", "0.4.0")
+    assert digest_01 == "sha256:1552cd5b755d39748c93b5f972a2ce5df653fd52dca7bcd44bbeb92e06061390"
+    with open_core(db_path) as core:
+        ExecutorRegistry(kernel, core.abilities.registry, full)
+        assert core.abilities.catalog.version_digest("ghrah.fs", "0.1.0") == digest_01
+        assert core.abilities.catalog.version_digest("ghrah.fs", "0.4.0") == digest_04
+        assert core.abilities.registry.approval_kind(EDIT) == "workspace_write"
+        assert core.abilities.registry.declares(EDIT)

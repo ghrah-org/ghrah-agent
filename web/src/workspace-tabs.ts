@@ -1,5 +1,6 @@
 import { computed, shallowRef } from "vue";
 import { projectViews, type ProjectView } from "./project-navigation.ts";
+import { scopedStorageKey } from "./user-scope.ts";
 
 export type WorkspaceTab =
   | { readonly kind: "room"; readonly projectId: string; readonly roomId: string }
@@ -30,9 +31,9 @@ function decodeTab(value: unknown): WorkspaceTab | undefined {
   if (view) return { kind: view.id, projectId };
 }
 
-function readWorkspace(): WorkspaceState {
+function readWorkspace(userId?: string | null): WorkspaceState {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    const saved: unknown = JSON.parse(localStorage.getItem(scopedStorageKey(STORAGE_KEY, userId)) ?? "null");
     if (!saved || typeof saved !== "object" || !("tabs" in saved) || !Array.isArray(saved.tabs)) return EMPTY;
     const tabs = new Map<string, WorkspaceTab>();
     for (const entry of saved.tabs) {
@@ -50,8 +51,8 @@ function readWorkspace(): WorkspaceState {
   }
 }
 
-export function initialWorkspace(url: URL): WorkspaceState {
-  const saved = readWorkspace();
+export function initialWorkspace(url: URL, userId?: string | null): WorkspaceState {
+  const saved = readWorkspace(userId);
   const room = roomTabFromUrl(url);
   if (!room) return saved;
   const activeKey = tabKey(room);
@@ -61,8 +62,10 @@ export function initialWorkspace(url: URL): WorkspaceState {
   return { selected: room.projectId, tabs, activeKey };
 }
 
-export function saveWorkspace(state: WorkspaceState) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* 浏览器可能禁用存储。 */ }
+export function saveWorkspace(state: WorkspaceState, userId?: string | null) {
+  try {
+    localStorage.setItem(scopedStorageKey(STORAGE_KEY, userId), JSON.stringify(state));
+  } catch { /* 浏览器可能禁用存储。 */ }
 }
 
 export function tabKey(tab: WorkspaceTab) {

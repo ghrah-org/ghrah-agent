@@ -47,7 +47,7 @@ class PersonalStore:
         )
 
     def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO:
-        """先检索已确认的会话，再以最后发送序号定位分页，同名时最近的排在前面。"""
+        """先检索已确认或已分叉的会话，再以最后序号定位分页，同名时最近的排在前面。"""
         name = self.db.execute("""SELECT a.name FROM personal_assistant p
             JOIN project_agents a USING(agent_id)""").fetchone()
         condition, ordering = {
@@ -62,12 +62,14 @@ class PersonalStore:
         rows = self.db.execute(
             f"""WITH chats AS (
               SELECT c.chat_id,r.name AS title,r.project_id,r.room_id,c.endpoint,r.revision,
-                     r.archived,max(s.seq) AS last_seq
+                     r.archived,max(s.seq) AS last_seq,a.agent_id,c.branch_id,
+                     max(CASE WHEN s.request_id='fork:' || c.chat_id THEN 1 ELSE 0 END) AS forked
               FROM personal_sends s JOIN personal_chats c USING(chat_id)
               JOIN rooms r USING(room_id)
-              JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
-              JOIN personal_assistant a ON a.project_id=r.project_id AND a.agent_id=t.agent_id
-              WHERE t.delivery_id IS NOT NULL AND t.branch_id=c.branch_id
+              JOIN personal_assistant a ON a.project_id=r.project_id
+              LEFT JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
+                  AND t.agent_id=a.agent_id AND t.branch_id=c.branch_id
+              WHERE (t.delivery_id IS NOT NULL OR s.request_id='fork:' || c.chat_id)
                 AND (c.chat_id=:id OR (:id IS NULL AND (:archived IS NULL OR r.archived=:archived)
                      AND (:query='' OR instr(lower(r.name),lower(:query))>0)))
               GROUP BY c.chat_id
@@ -83,7 +85,10 @@ class PersonalStore:
         ).fetchall()
         return PersonalChatListOutputDTO(
             name[0] if name else "小九",
-            tuple(Chat(*row[:6], bool(row[6])) for row in rows[:30]),
+            tuple(
+                Chat(*row[:6], bool(row[6]), row[8], row[9], bool(row[10]))
+                for row in rows[:30]
+            ),
             rows[29][7] if len(rows) > 30 else None,
         )
 
@@ -174,6 +179,7 @@ class PersonalStore:
                     raise SubjectError("IDEMPOTENCY_CONFLICT", "此会话已有首发请求")
                 if (
                     req.mode == "existing"
+                    and not (old["first_request"].startswith("fork:") and old["bound"] == 1)
                     and not self.db.execute(
                         """SELECT 1 FROM room_turns WHERE client_request_id=?
                         AND room_id=? AND branch_id=? AND delivery_id IS NOT NULL""",
@@ -238,6 +244,30 @@ class PersonalStore:
             (value.room_id, value.branch_id, value.bound, value.endpoint, value.chat_id),
         )
 
+    def save_forked_chat(self, value: Conversation, source_chat_id: str, turn_id: str) -> None:
+        """原子记录已绑定完成的分叉会话及其列表排序占位。"""
+        marker = "fork:" + value.chat_id
+        fingerprint = hashlib.sha256(
+            f"fork:{value.chat_id}:{source_chat_id}:{turn_id}".encode()
+        ).hexdigest()
+        with transaction(self.db):
+            self.db.execute(
+                """INSERT INTO personal_chats(chat_id,first_request,title,endpoint,room_id,branch_id,bound)
+                   VALUES (?,?,?,?,?,?,1)""",
+                (
+                    value.chat_id,
+                    marker,
+                    value.title,
+                    value.endpoint,
+                    value.room_id,
+                    value.branch_id,
+                ),
+            )
+            self.db.execute(
+                "INSERT INTO personal_sends(request_id,chat_id,fingerprint) VALUES(?,?,?)",
+                (marker, value.chat_id, fingerprint),
+            )
+
     def membership(self, chat: Conversation, assistant: Assistant) -> bool:
         """仅全新空室可以继续首次入房。任何冲突均不得自动修复。"""
         row = self.db.execute(
@@ -261,6 +291,16 @@ class PersonalStore:
             ):
                 return True
         raise SubjectError("ROOM_READ_ONLY", "私聊成员或归属已变化，请先核对")
+
+
+    def delete_chat(self, chat_id: str) -> bool:
+        """原子移除私聊记录与发送索引，不影响房间和链上历史外键。"""
+        with transaction(self.db):
+            self.db.execute("DELETE FROM personal_sends WHERE chat_id=?", (chat_id,))
+            deleted = self.db.execute(
+                "DELETE FROM personal_chats WHERE chat_id=?", (chat_id,)
+            ).rowcount
+            return deleted > 0
 
 
 def _fingerprint(req: PersonalChatSendInputDTO) -> str:

@@ -89,6 +89,17 @@ class RoomAttachmentCommands:
             if item.until <= now:
                 self._discard(key)
 
+    def project_for_upload(self, key: str) -> str | None:
+        """查询进行中上传所属的项目标识，供调用前权限校验。"""
+        try:
+            normalized = resource_id(key)
+        except SubjectError:
+            return None
+        item = self._uploads.get(normalized)
+        if item is None or item.until <= self.clock():
+            return None
+        return item.project_id
+
     def _find(self, key: str) -> _Upload:
         item = self._uploads.get(resource_id(key))
         if item is None or item.until <= self.clock():
