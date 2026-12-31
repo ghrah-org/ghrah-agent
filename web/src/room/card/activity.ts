@@ -66,9 +66,13 @@ export function directProgress(
   } else if (phase.kind === "done" && nodes.length) label = nodes.length + " 次工具调用";
   else if (phase.kind === "aborted") label = "已停止回复";
   else if (phase.kind === "waiting_human_input") {
-    const pendingTool = running[0] ?? queued;
-    label = waitingLabel ? "等待确认 · " + waitingLabel
-      : pendingTool ? "等待确认 · " + actionOf(pendingTool).label : "等待确认";
+    if (phase.awaitingAnswer) {
+      label = "等待答复";
+    } else {
+      const pendingTool = running[0] ?? queued;
+      label = waitingLabel ? "等待确认 · " + waitingLabel
+        : pendingTool ? "等待确认 · " + actionOf(pendingTool).label : "等待确认";
+    }
   } else if (draft) label = "正在回复";
   else if (phase.kind === "generating" || phase.kind === "thinking") {
     if (queued) {

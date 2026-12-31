@@ -16,11 +16,13 @@ import {
   resolveTakeover, sanitizeDesktopPreview, stripDesktopContext,
 } from "../../src/personal-desktop.ts";
 import { extractToolFeedback, formatToolOutput } from "../../src/personal-step-details.ts";
-import { historyPollDelay, historyRetryDelay, personalApproval } from "../../src/personal-history.ts";
+import { historyPollDelay, historyRetryDelay, personalInput, usePersonalHistory } from "../../src/personal-history.ts";
 import type { TurnData } from "../../src/room/turn-data.ts";
 import { PersonalModelMenu } from "../../src/personal-model-menu.ts";
+import { PersonalToolbar } from "../../src/personal-toolbar.ts";
+import { workspaceGroups, useWorkspaceSidebar } from "../../src/personal-sidebar.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
-import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, restoreDraft, type Send } from "../../src/personal-data.ts";
+import { workspace, directoryGrant, filePage, readArtifact, accepted, chatList, draftEndpoint, mergeHistory, newId, openingSelection, restoreDraft, type Send } from "../../src/personal-data.ts";
 
 const attempt: Send = {
   chat_id: newId(), client_request_id: newId(), mode: "new", endpoint: "example", text: "你好",
@@ -40,6 +42,25 @@ test("只接受原发送的回执和原会话的地址", () => {
   const page = { name: "小九", items: [{ ...chat, revision: 1 }], next_before: 36 };
   assert.equal(chatList(page).next, 36);
   assert.throws(() => chatList({ ...page, items: [{ ...chat, chat_id: "bad" }] }));
+});
+
+test("启动优先恢复选中的会话或工作区草稿，无选择时只在空白页续接最近对话", () => {
+  const empty = restoreDraft(null, null);
+  const text = { ...empty, text: "正在输入" };
+  const key = "new-" + "a".repeat(64);
+  assert.equal(openingSelection(null, empty).resume, true);
+  assert.equal(openingSelection(null, text).resume, false);
+  assert.equal(openingSelection("new", empty).resume, false);
+  assert.deepEqual(openingSelection(key, empty), { draftId: key, resume: false });
+  assert.equal(openingSelection(attempt.chat_id, text).chatId, attempt.chat_id);
+  assert.equal(openingSelection(attempt.chat_id, { ...text, attempt }).resume, false);
+});
+
+test("恢复工作区首发时保留原权限修订，拒绝损坏的修订", () => {
+  const directory = { path: "/甲", write: true, token: "a".repeat(64), preset_revision: 2 };
+  const raw = JSON.stringify({ text: attempt.text, attempt: { ...attempt, directory } });
+  assert.deepEqual(restoreDraft(raw, null).attempt?.directory, directory);
+  assert.equal(directoryGrant({ ...directory, preset_revision: -1 }), false);
 });
 
 test("私聊附件仅在服务明确支持时启用，重试保留同一草稿的附件顺序", () => {
@@ -195,7 +216,7 @@ test("状态栏显示完整工作区路径与权限，保留切换入口", async
       setup() {
         const folders = usePersonalDirectories({} as ObserverHost, ref(null), ref(false), () => {});
         folders.draft.value = { path, token: "a".repeat(64), write };
-        return () => folders.statusBar(false);
+        return () => folders.statusBar();
       },
     }));
     assert.match(html, /aria-label="切换工作区"/);
@@ -222,19 +243,84 @@ test("私聊文件列表兼容旧服务，显示当前主机的命令限制", ()
   const page = { workspace: "助手文件", skill: true, items: [], next_before: null };
   assert.equal(filePage(page).shellUnavailable, null);
   assert.equal(filePage({ ...page, shell_unavailable: "没有可用沙箱" }).shellUnavailable, "没有可用沙箱");
+  assert.equal(filePage(page).powershellCompat, false);
+  const compat = { ...page, shell_backend: "mxc-windows-pwsh-compat" };
+  assert.equal(filePage(compat).powershellCompat, true);
+  assert.equal(filePage({ ...compat, shell_unavailable: "已停用" }).powershellCompat, false);
+  assert.equal(filePage({ ...page, shell_unavailable: "没有可用沙箱" }).shellUnavailable, "没有可用沙箱");
   assert.throws(() => filePage({ ...page, shell_unavailable: true }));
 });
 
-test("私聊只响应等待人工输入的命令与文件审批", () => {
+test("私聊只响应等待中的提问、命令和文件审批", () => {
   const input = { kind: "workspace_shell", request_id: "r", command: "pwd", cwd: "/work",
     read_roots: ["/work"], write_roots: [], expires_at: 1234, timeout_ms: 300000 } as const;
   const turn = { state: "paused", error: "WAITING_HUMAN_INPUT", human_input: input } as TurnData;
-  assert.equal(personalApproval(turn), input);
-  assert.equal(personalApproval({ ...turn, state: "completed" }), undefined);
-  assert.equal(personalApproval({ ...turn, error: "OTHER" }), undefined);
-  assert.equal(personalApproval({ ...turn, human_input: undefined }), undefined);
-  assert.equal(personalApproval({ ...turn, human_input: { kind: "ask", request_id: "r2",
-    expires_at: 1234, questions: [] } }), undefined);
+  assert.equal(personalInput(turn), input);
+  assert.equal(personalInput({ ...turn, state: "completed" }), undefined);
+  assert.equal(personalInput({ ...turn, error: "OTHER" }), undefined);
+  assert.equal(personalInput({ ...turn, human_input: undefined }), undefined);
+  const ask = { request_id: "r2", expires_at: 1234,
+    questions: [{ id: "text", kind: "text", prompt: "需要什么格式？" }] } as const;
+  assert.equal(personalInput({ ...turn, human_input: ask }), ask);
+  assert.equal(personalInput({ ...turn, human_input: { ...ask, kind: "ask" } })?.request_id, "r2");
+  assert.equal(personalInput({ ...turn, human_input: { ...input, kind: "operation_request",
+    principal: "svc", operation: "run", effects: ["write"], target: "a", impact: "b",
+    reason: "c", request_reason: "d" } }), undefined);
+});
+
+test("私聊答复按原请求提交，隔离过期、跨会话、换代、只读及审批混用", async t => {
+  for (const [key, value] of [["document", new EventTarget()], ["window", globalThis]] as const) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const chat = accepted(receipt, attempt, null);
+  const current = ref(chat);
+  const ask = { request_id: "one", expires_at: Math.floor(Date.now() / 1000) + 600,
+    questions: [{ id: "title", kind: "text", prompt: "文件名？" }] } as const;
+  const turn = { room_id: chat.room_id, agent_id: "a", instance_id: "i", generation: 1,
+    state: "paused", error: "WAITING_HUMAN_INPUT", human_input: ask } as TurnData;
+  const sent: unknown[] = [];
+  const host = { async request(path: string, method: string, { body }: { body: unknown }) {
+    if (path === "/api/project-room/respond") {
+      assert.equal(method, "POST");
+      sent.push(body);
+      return { request_id: "one" };
+    }
+    return { project_id: chat.project_id, room_id: chat.room_id, title: "标题", read_only: false,
+      human_input_enabled: true, turns: [], next_before: null };
+  }} as unknown as ObserverHost;
+  let history!: ReturnType<typeof usePersonalHistory>;
+  await renderToString(createSSRApp({ setup() {
+    history = usePersonalHistory(host, current);
+    return () => null;
+  }}));
+  history.turns.value = [turn];
+  await assert.rejects(history.respond(turn, null));
+  history.canRespond.value = true;
+  await assert.rejects(history.respond(turn, { approve: true }));
+  await assert.rejects(history.respond({ ...turn, generation: 2 }, null));
+  await assert.rejects(history.respond({ ...turn, human_input: { ...ask, request_id: "two" } }, null));
+  current.value = { ...chat, room_id: newId() };
+  await assert.rejects(history.respond(turn, null));
+  current.value = { ...chat, archived: true };
+  await assert.rejects(history.respond(turn, null));
+  current.value = chat;
+  history.turns.value = [{ ...turn, human_input: { ...ask, expires_at: 1 } }];
+  await assert.rejects(history.respond(turn, null));
+  history.turns.value = [turn];
+  const answers = [{ id: "title", text: "记录" }];
+  const pending = history.respond(turn, answers);
+  await assert.rejects(history.respond(turn, null));
+  await pending;
+  history.turns.value = [turn];
+  await history.respond(turn, null);
+  assert.deepEqual(sent, [answers, null].map(answers => ({
+    project_id: chat.project_id, room_id: chat.room_id, agent_id: "a", kind: "ask", request_id: "one", answers,
+  })));
 });
 
 test("旧组合隐藏技能入口，面板能区分部分启用、不可用和未启用", async () => {
@@ -306,11 +392,9 @@ test("消息排队支持增删改，修改内容时刷新幂等请求编号并�
   assert.equal(q.items.length, 2);
   assert.equal(q.armedDeliveryId, "d1");
 
-  // 文本和附件未变时不刷新请求号
   const unchanged = updateQueuedItem(q, "q1", "第一条", [file]);
   assert.equal(unchanged.items[0]?.client_request_id, "req1");
 
-  // 修改文本后保留顺序并刷新请求号，清空旧的失败请求快照
   const failed = restoreFailedHead(popQueuedItem(q, "q1").next, q.items[0]!, { ...attempt, mode: "existing" }, "UNKNOWN");
   assert.equal(failed.items[0]?.id, "q1");
   assert.equal(failed.paused, "send_failed");
@@ -320,7 +404,6 @@ test("消息排队支持增删改，修改内容时刷新幂等请求编号并�
   assert.equal(edited.items[0]?.request, null);
   assert.equal(edited.error, "");
 
-  // 移除元素直至清空，重置暂停状态
   const afterRemove = removeQueuedItem(edited, "q1");
   assert.deepEqual(afterRemove.items.map(i => i.id), ["q2"]);
   assert.deepEqual(removeQueuedItem(afterRemove, "q2"), EMPTY_QUEUE);
@@ -328,58 +411,40 @@ test("消息排队支持增删改，修改内容时刷新幂等请求编号并�
 
 test("仅当原会话的已观测轮次正常完成且无审批/停止/切会话/编辑干扰时，才自动发出队首", () => {
   const queued = enqueueItem(EMPTY_QUEUE, { text: "继续整理", id: "q1", client_request_id: "req1" }, "d1");
-
-  // 1. 当前轮次仍在进行中：不发出
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "processing" })], waiting: true,
   })), { action: "noop" });
-
-  // 2. 等待审批：不发出
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued,
     turns: [makeTurn({ delivery_id: "d1", state: "paused", error: "WAITING_HUMAN_INPUT" })],
     waiting: true, hasApproval: true,
   })), { action: "noop" });
-
-  // 3. 切会话、手动停止、拒绝审批后，即便原轮次已完成也绝不自动误发
   for (const reason of ["switched", "stopped", "approval_denied"] as const) {
     const paused = pauseQueue(queued, reason);
     assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
       queue: paused, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], waiting: false,
     })), { action: "noop" });
   }
-
-  // 4. 轮次失败或中断时暂停队列，不接着发下一条
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "failed", error: "MODEL_INCOMPLETE" })],
   })), { action: "pause", reason: "turn_failed" });
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "interrupted", error: "TURN_ABORTED" })],
   })), { action: "pause", reason: "turn_interrupted" });
-
-  // 5. 正在修改排队消息时轮次结束：转入暂停，避免半截发送
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], editing: true,
   })), { action: "pause", reason: "editing" });
-
-  // 6. 读取中断时暂停队列
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })], historyFailed: true,
   })), { action: "pause", reason: "read_failed" });
-
-  // 7. 未观测到目标投递（例如刚切回或历史未加载）时不误发
   assert.deepEqual(evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "other", state: "completed" })],
   })), { action: "noop" });
-
-  // 8. 正常完成后自动发出队首
   const ok = evaluateQueueAutoDispatch(autoCtx({
     queue: queued, turns: [makeTurn({ delivery_id: "d1", state: "completed" })],
   }));
   assert.equal(ok.action, "dispatch");
   assert.equal(ok.action === "dispatch" ? ok.item.id : "", "q1");
-
-  // 9. 恢复自动发送与连发接续
   const resumed = resumeQueueAuto(pauseQueue(queued, "switched"), "d2");
   assert.equal(resumed.paused, null);
   assert.equal(resumed.armedDeliveryId, "d2");
@@ -414,7 +479,6 @@ test("桌面上下文剥离、流式脱敏、草稿重发匹配与回执跟进�
   assert.deepEqual(stripped, { userText: "把壁纸换成海上清晨", hasContext: true, observation: false });
   assert.equal(stripDesktopContext("[桌面执行回执] widgets.read_widgets" + ctx).observation, true);
 
-  // 草稿暂存干净正文，重试原请求保留附带的桌面上下文载荷
   const chat = accepted(receipt, attempt, null);
   const desktopAttempt: Send = { ...attempt, mode: "existing", text: "把壁纸换成海上清晨" + ctx };
   const restored = restoreDraft(JSON.stringify({ text: "把壁纸换成海上清晨", attempt: desktopAttempt }), chat);
@@ -422,13 +486,11 @@ test("桌面上下文剥离、流式脱敏、草稿重发匹配与回执跟进�
   assert.equal(restored.attempt?.client_request_id, desktopAttempt.client_request_id);
   assert.equal(restored.attempt?.text, desktopAttempt.text);
 
-  // 流式预览与离线回看均不暴露协议头
   assert.equal(sanitizeDesktopPreview("[[OBSERVER_PLAN_V1]]{\"steps\":[]}\n便签正文"), "便签正文");
   assert.equal(sanitizeDesktopPreview("正在规划\n```desktop-actions\n{\"steps\":[{\"target\":"), "正在规划");
   assert.equal(fallbackParseDesktopReply("[[OBSERVER_PLAN_V1]]{\"summary\":\"换壁纸\",\"steps\":[{}]}\n").prose, "换壁纸");
   assert.ok(fallbackParseDesktopReply("[[OBSERVER_INVALID_PLAN]]").parseError);
 
-  // 仅 continueAfter + read 步骤产生自动回执跟进
   const readPlan = { id: "p1", summary: "读便签", continueAfter: true, steps: [{ target: "widgets", action: "read_widgets", args: {}, reason: "" }] };
   const readResult = {
     planId: "p1", turnId: "t1", status: "executed" as const, summary: "读便签",
@@ -438,4 +500,72 @@ test("桌面上下文剥离、流式脱敏、草稿重发匹配与回执跟进�
   assert.match(formatFollowupReceipt(readResult), /^\[桌面执行回执\] widgets\.read_widgets/);
   assert.equal(needsDesktopFollowup({ ...readPlan, continueAfter: false }, readResult), false);
   assert.equal(resolveTakeover({} as ObserverHost), null);
+});
+
+test("按完整路径分组，区分同名目录，保留空组、未迁移会话和撤权记录", () => {
+  const a = accepted(receipt, attempt, null);
+  const b = { ...a, chat_id: newId() }, c = { ...a, chat_id: newId() };
+  const paths = new Map([[a.chat_id, "/甲/资料"], [b.chat_id, "off"]]);
+  const directory = { path: "/乙/资料", token: "a".repeat(64), write: false };
+  const presets = [{ directory, revision: 1 }];
+  const groups = workspaceGroups([a, b, c], paths, presets, undefined, false);
+  assert.deepEqual(groups.map(g => [g.label, g.items]), [
+    ["助手文件", [c]], ["/乙/资料", []], ["/甲/资料", [a]], ["已撤销访问", [b]],
+  ]);
+  assert.deepEqual(workspaceGroups([a], paths, presets, undefined, true).map(g => g.key), ["/甲/资料"]);
+});
+
+test("工作区管理行显示搜索与当前排序筛选，旧组合隐藏新建工作区", async () => {
+  const render = (supported: boolean) => renderToString(createSSRApp(PersonalToolbar, {
+    order: "title", filter: "archive", query: "收据", supported,
+  }));
+  const html = await render(true);
+  assert.match(html, /aria-label="搜索会话标题".*value="收据"/);
+  assert.match(html, /排序会话 · 按标题排序/);
+  assert.match(html, /筛选会话 · 已归档/);
+  assert.match(html, /aria-label="新建工作区"/);
+  assert.doesNotMatch(await render(false), /新建工作区/);
+});
+
+test("搜索临时展开匹配组，隐藏空组和草稿，清空后恢复折叠", async () => {
+  const chat = { ...accepted(receipt, attempt, null), archived: true };
+  const query = ref("你好");
+  const sidebar = useWorkspaceSidebar({} as ObserverHost, ref(null), ref(null), () => assert.fail(), query);
+  sidebar.supported.value = true;
+  sidebar.folded.value.add("default");
+  const render = () => renderToString(createSSRApp({
+    render: () => sidebar.render([chat], "/甲/资料", false, () => assert.fail(), () => assert.fail()),
+  }));
+  const result = await render();
+  assert.match(result, /已归档 · 你好/);
+  assert.doesNotMatch(result, /资料|pc-blank/);
+  query.value = "";
+  const restored = await render();
+  assert.doesNotMatch(restored, /已归档 · 你好/);
+  assert.match(restored, /pc-blank/);
+  assert.match(restored, /资料/);
+});
+
+test("侧栏按页读取归属和默认权限，分组浏览不发切换请求", async () => {
+  const chat = accepted(receipt, attempt, null);
+  const directory = { path: "/甲/资料", token: "a".repeat(64), write: true };
+  const host = { async request(url: string, method: string, { body }: { body: { chat_ids: string[]; after: number } }) {
+    assert.match(url, /personal-chat-workspaces$/);
+    assert.equal(method, "POST");
+    if (body.after === 0) {
+      assert.deepEqual(body.chat_ids, [chat.chat_id]);
+      return { groups: [{ chat_id: chat.chat_id, path: directory.path, revoked: false }], presets: [], next_after: 8 };
+    }
+    assert.equal(body.after, 8);
+    return { groups: [], presets: [{ directory, revision: 1 }], next_after: null };
+  } };
+  const sidebar = useWorkspaceSidebar(host as unknown as ObserverHost, ref(chat), ref(false), () => assert.fail());
+  await sidebar.load([chat], new AbortController().signal, true);
+  assert.deepEqual(sidebar.preset(directory.path)?.directory, directory);
+  const html = await renderToString(createSSRApp({
+    render: () => sidebar.render([chat], undefined, false, () => assert.fail(), () => assert.fail()),
+  }));
+  assert.match(html, /在“资料”中新建会话/);
+  assert.match(html, /管理本对话的工作区/);
+  assert.match(html, /aria-current="true"/);
 });

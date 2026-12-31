@@ -7,8 +7,7 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import { createSSRApp, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { shouldAutoApproveTool, shouldAutoRunDesktopPlan } from "../../src/personal-approval.ts";
-import { formatRelativeAge } from "../../src/personal-chat.ts";
-import { chatList, forkedChat, newId } from "../../src/personal-data.ts";
+import { chatList, forkedChat, formatRelativeAge, newId } from "../../src/personal-data.ts";
 import { usePersonalDirectories } from "../../src/personal-directories.ts";
 import {
   formatVoiceDuration, joinSpeechText, speechErrorMessage, usePersonalVoice,

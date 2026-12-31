@@ -8,7 +8,16 @@ from pathlib import Path
 from uuid import uuid4
 
 from .entity.common import SubjectError
-from .entity.personal_chat import ChatWorkspace, DirectoryGrant
+from .entity.identifiers import resource_id
+from .entity.personal_chat import (
+    ChatWorkspace,
+    DirectoryGrant,
+    PersonalChatSwitchInputDTO,
+    PersonalChatWorkspacesInputDTO,
+    PersonalChatWorkspacesOutputDTO,
+    WorkspaceGroup,
+    WorkspacePreset,
+)
 from .storage import transaction
 from .workspace_policy import Scope, file_scope, fixed_exclusions, stored_policy
 from .workspace_store import bump_revision, directory_id
@@ -111,9 +120,12 @@ def inspect_directory(
             if root == other:
                 if identity != row["directory_id"]:
                     raise SubjectError("WORKSPACE_UNAVAILABLE", "目录身份已改变")
-                if db.execute(
-                    "SELECT 1 FROM assistant_files WHERE workspace_id=?", (row["workspace_id"],)
-                ).fetchone():
+                if (
+                    db.execute("PRAGMA user_version").fetchone()[0] >= 5
+                    and db.execute(
+                        "SELECT 1 FROM assistant_files WHERE workspace_id=?", (row["workspace_id"],)
+                    ).fetchone()
+                ):
                     raise SubjectError("CONFLICT", "请直接选择助手文件")
                 write = not row["read_only"]
             elif root.is_relative_to(other) or other.is_relative_to(root):
@@ -261,3 +273,124 @@ def choose(
     if folder and folder.write and current.access != "write":
         raise SubjectError("ACCESS_DENIED", "当前文件权限禁止写入")
     return current
+
+
+def register_folder(
+    spaces: Workspaces, db: sqlite3.Connection, managed: Path, request: PersonalChatSwitchInputDTO
+) -> ChatWorkspace:
+    """登记空工作区及新对话的选择。登记本身不创建挂载，也不参与执行范围计算。"""
+    folder = request.directory
+    if folder is None:
+        raise SubjectError("INVALID_ARGUMENT", "请选择目录")
+    candidate = inspect_directory(spaces, folder.path, db)
+    if candidate.token != folder.token or candidate.path != folder.path:
+        raise SubjectError("WORKSPACE_UNAVAILABLE", "目录已改变")
+    if folder.write and not candidate.write:
+        raise SubjectError("ACCESS_DENIED", "此工作区只读")
+    root = Path(folder.path)
+    if managed.resolve().is_relative_to(root):
+        raise SubjectError("CONFLICT", "目录与助手文件重叠")
+    # 与可选的命令登记表一样，首次启用时才建表，兼容尚未装配助手的项目。
+    db.execute("""CREATE TABLE IF NOT EXISTS personal_folders(
+        id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, token TEXT NOT NULL,
+        writable INTEGER NOT NULL, revision INTEGER NOT NULL)""")
+    revision = 0
+    for row in db.execute("SELECT path,revision FROM personal_folders"):
+        other = Path(row["path"])
+        if folder.path == row["path"]:
+            revision = row["revision"]
+        elif root.is_relative_to(other) or other.is_relative_to(root):
+            raise SubjectError("CONFLICT", "目录与已有工作区重叠")
+    if revision != request.expected_revision:
+        raise SubjectError("REVISION_CONFLICT", "工作区设置已改变")
+    db.execute(
+        """INSERT INTO personal_folders(path,token,writable,revision) VALUES(?,?,?,?)
+        ON CONFLICT(path) DO UPDATE SET token=excluded.token,writable=excluded.writable,
+        revision=excluded.revision""",
+        (folder.path, folder.token, folder.write, revision + 1),
+    )
+    return ChatWorkspace(
+        revision + 1, root.name, folder.path, "write" if folder.write else "read", True
+    )
+
+
+def _groups(
+    main: sqlite3.Connection, db: sqlite3.Connection, project: str, ids: tuple[str, ...]
+) -> tuple[WorkspaceGroup, ...]:
+    """只读已投递的私聊，批量连接两个库，不逐条探测物理目录。"""
+    if not ids:
+        return ()
+    marks = ",".join("?" for _ in ids)
+    branches = dict(
+        main.execute(
+            f"""SELECT c.branch_id,c.chat_id FROM personal_chats c
+        JOIN rooms r USING(room_id) JOIN personal_assistant a USING(project_id)
+        WHERE r.project_id=? AND c.chat_id IN ({marks}) AND c.bound=1 AND EXISTS(
+            SELECT 1 FROM personal_sends s JOIN room_turns t ON t.client_request_id=s.request_id
+            WHERE s.chat_id=c.chat_id AND t.room_id=c.room_id AND t.branch_id=c.branch_id
+              AND t.agent_id=a.agent_id AND t.delivery_id IS NOT NULL)""",
+            (project, *ids),
+        )
+    )
+    if not branches:
+        return ()
+    keys = ",".join("?" for _ in branches)
+    return tuple(
+        WorkspaceGroup(branches[row["branch_id"]], row["path"], row["access"] == "off")
+        for row in db.execute(
+            f"SELECT branch_id,path,access FROM chat_workspaces WHERE branch_id IN ({keys})",
+            tuple(branches),
+        )
+    )
+
+
+def group_page(
+    main: sqlite3.Connection,
+    spaces: Workspaces,
+    project: str | None,
+    branch: str | None,
+    request: PersonalChatWorkspacesInputDTO,
+) -> PersonalChatWorkspacesOutputDTO:
+    """按需分页列出登记项，与最近目录、当前分支有效权限分开返回。"""
+    if len(request.chat_ids) > 30 or (request.after is not None and not 0 <= request.after < 2**63):
+        raise SubjectError("INVALID_ARGUMENT", "工作区分页参数无效")
+    for chat_id in request.chat_ids:
+        resource_id(chat_id)
+    current = ChatWorkspace(0, "助手文件", None, "default", True)
+    path = request.path
+    if not project:
+        candidate = inspect_directory(spaces, path) if path is not None else None
+        return PersonalChatWorkspacesOutputDTO(current, (), candidate)
+    with spaces.open(project) as db:
+        upgrade(db)
+        recent: list[str] = []
+        groups = ()
+        if db.execute("PRAGMA user_version").fetchone()[0] == 6:
+            if branch:
+                current = describe(spaces, db, branch)
+            groups = _groups(main, db, project, request.chat_ids)
+            for row in db.execute("""SELECT path FROM mounts WHERE workspace_id !=
+                    (SELECT workspace_id FROM assistant_files) ORDER BY last_selected DESC,rowid DESC LIMIT 8"""):
+                if sum(len(p.encode()) for p in recent) + len(row[0].encode()) <= 8000:
+                    recent.append(row[0])
+        candidate = inspect_directory(spaces, path, db) if path is not None else None
+        presets: list[WorkspacePreset] = []
+        next_after = None
+        if (request.after is not None or path is not None) and db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='personal_folders'"
+        ).fetchone():
+            if request.after is not None:
+                rows = db.execute(
+                    "SELECT * FROM personal_folders WHERE id>? ORDER BY id LIMIT 9",
+                    (request.after,),
+                ).fetchall()
+            else:
+                rows = db.execute("SELECT * FROM personal_folders WHERE path=?", (path,)).fetchall()
+            for row in rows[:8]:
+                grant = DirectoryGrant(row["path"], row["token"], bool(row["writable"]))
+                presets.append(WorkspacePreset(grant, row["revision"]))
+            if len(rows) > 8:
+                next_after = rows[7]["id"]
+        return PersonalChatWorkspacesOutputDTO(
+            current, tuple(recent), candidate, groups, tuple(presets), next_after
+        )

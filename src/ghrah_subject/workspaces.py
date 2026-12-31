@@ -1,6 +1,7 @@
 """本地 Workspace 的位置解析与 Project 挂载管理。"""
 
 import json
+import os
 import sqlite3
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -57,6 +58,7 @@ class Workspaces:
             self._project_data_root,
             database,
             database.with_suffix(".lock"),
+            *((database.parent / "windows-shell",) if os.name == "nt" else ()),
             Path(str(database) + "-wal"),
             Path(str(database) + "-shm"),
             *(Path(root).expanduser().resolve() for root in protected),

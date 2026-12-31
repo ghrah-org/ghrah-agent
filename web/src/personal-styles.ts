@@ -227,8 +227,11 @@ export const personalStyles = `
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .subject-direct strong { flex: none; font-size: 14.5px; font-weight: 600 }
-.subject-direct .pc-avatar { display: block; border-radius: 50%; overflow: hidden; width: 26px; height: 26px; flex: none }
-.subject-direct header .pc-avatar { width: 24px; height: 24px }
+.subject-direct .pc-avatar {
+  display: block; width: 28px; height: 28px; flex: none; object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(87, 34, 51, .14));
+}
+.subject-direct header .pc-avatar { width: 25px; height: 25px }
 .subject-direct .pc-options { margin-inline-start: auto; flex: none }
 .subject-direct .pc-options > button {
   height: 30px; min-width: 30px; padding: 0 8px; border-radius: 8px; color: var(--pc-muted);
@@ -260,6 +263,20 @@ export const personalStyles = `
 .subject-direct .room-human-input button {
   background: var(--pc-bg); border: 1px solid var(--pc-line-strong); margin-inline-end: 8px;
 }
+.subject-direct .room-human-input fieldset { min-width: 0; padding: 0; margin: 0 0 12px; border: 0 }
+.subject-direct .room-human-input legend { font-weight: 600; margin-bottom: 6px; max-width: 100%; font-size: 13.5px }
+.subject-direct .room-human-input label { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; cursor: pointer }
+.subject-direct .room-human-input small { display: block }
+.subject-direct .room-human-input input { accent-color: var(--pc-accent) }
+.subject-direct .room-human-input :is(textarea,input[type=text]) {
+  min-width: 0; width: 100%; font: inherit; color: inherit; background: var(--pc-bg); padding: 8px 10px;
+  border: 1px solid var(--pc-line-strong); border-radius: 8px; outline: none; resize: vertical;
+}
+.subject-direct .room-human-input :is(textarea,input[type=text]):focus { border-color: var(--pc-ink) }
+.subject-direct .room-human-input input[type=text] { flex: 1 }
+.subject-direct .room-human-input button[type=submit] { background: var(--pc-accent); border-color: var(--pc-accent); color: var(--pc-on-accent) }
+.subject-direct .room-human-input button[type=submit]:enabled:hover { background: var(--pc-accent); color: var(--pc-on-accent); opacity: .88 }
+.subject-direct .room-human-input button[type=submit]:disabled { opacity: .45 }
 .subject-direct .pc-context-tag { display: block; margin-top: 4px; font-size: 11.5px; color: var(--pc-muted) }
 .subject-direct .pc-desktop-plan {
   margin: 8px 0 14px 36px; padding: 12px 14px; border: 1px solid var(--pc-line-strong);
@@ -504,6 +521,9 @@ export const personalStyles = `
 .subject-direct .pc-history { overflow: auto; overflow-anchor: none; display: flex; flex-direction: column; padding: 20px 0 12px }
 .subject-direct .pc-width { width: min(760px, 92%); margin-inline: auto }
 .subject-direct .pc-width:has(.pc-greeting) { margin-block: auto }
+.subject-direct .pc-greeting .illustration {
+  display: block; width: min(176px, 46vw); aspect-ratio: 340 / 208; height: auto; margin: 0 auto 12px;
+}
 .subject-direct .pc-message { display: flex; margin: 14px 0; gap: 10px; align-items: flex-start }
 .subject-direct .pc-bubble {
   padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 88%;

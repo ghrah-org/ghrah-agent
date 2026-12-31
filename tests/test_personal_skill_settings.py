@@ -80,7 +80,7 @@ async def test_open_before_send_and_use_skill(tmp_path):
         history[:] = messages
         assert "<bound_skills>" not in str(messages)
         tools = {t["function"]["name"]: t["function"]["description"] for t in body["tools"]}
-        assert set(tools) == {"search_skills", "load_skill"}
+        assert set(tools) == {"search_skills", "load_skill", "ask", "read_payload"}
         last = messages[-1]
         if last["role"] == "user":
             observed.append("user")

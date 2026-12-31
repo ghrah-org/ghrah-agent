@@ -75,6 +75,11 @@ test("流式 Markdown 补全未闭合语法，避免半截标记裸露", () => {
 test("审批或终止时停止动画，未知结果保持可见，补充投递不再建卡", async () => {
   const paused = await render({ state: "paused", error: "WAITING_HUMAN_INPUT", tool_calls: [write] });
   assert.match(paused, /等待确认/);
+  const question = await render({ state: "paused", error: "WAITING_HUMAN_INPUT", human_input: {
+    request_id: "q", expires_at: 12345, questions: [{ id: "q", kind: "text", prompt: "请补充" }],
+  }, tool_calls: [{ ...write, name: "ask", state: "queued" }] });
+  assert.match(question, /等待答复/);
+  assert.doesNotMatch(question, /等待确认/);
   assert.doesNotMatch(paused, /tc-moving/);
   const stopped = await render({ state: "interrupted", error: "TURN_ABORTED", tool_calls: [
     { ...write, state: "unknown" }] }, "迟到正文");

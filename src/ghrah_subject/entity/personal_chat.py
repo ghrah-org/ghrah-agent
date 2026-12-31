@@ -12,8 +12,10 @@ from .identifiers import resource_id
 @dataclass(frozen=True, slots=True)
 class PersonalChatListInputDTO:
     before: int | None = None
-    archived: bool = False
+    archived: bool | None = False
     chat_id: str | None = None
+    query: str = ""
+    order: Literal["recent", "oldest", "title"] = "recent"
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +122,7 @@ class DirectoryGrant:
     path: str
     token: str
     write: bool
+    preset_revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +139,21 @@ class PersonalChatWorkspacesInputDTO:
     chat_id: str | None = None
     path: str | None = None
     browse: str | None = None
+    chat_ids: tuple[str, ...] = ()
+    after: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceGroup:
+    chat_id: str
+    path: str | None
+    revoked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspacePreset:
+    directory: DirectoryGrant
+    revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +161,9 @@ class PersonalChatWorkspacesOutputDTO:
     current: ChatWorkspace
     recent: tuple[str, ...]
     candidate: DirectoryGrant | None = None
+    groups: tuple[WorkspaceGroup, ...] = ()
+    presets: tuple[WorkspacePreset, ...] = ()
+    next_after: int | None = None
     browse_dir: str | None = None
     browse_parent: str | None = None
     browse_entries: tuple[str, ...] = ()
@@ -150,10 +171,11 @@ class PersonalChatWorkspacesOutputDTO:
 
 @dataclass(frozen=True, slots=True)
 class PersonalChatSwitchInputDTO:
-    chat_id: str
+    chat_id: str | None
     expected_revision: int
     directory: DirectoryGrant | None = None
     revoke: bool = False
+    register: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +290,7 @@ class ArtifactPage:
     data: str | None = None
     next_offset: int | None = None
     shell_unavailable: str | None = None
+    shell_backend: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,3 +302,4 @@ class PersonalChatFilesOutputDTO:
     data: str | None = None
     next_offset: int | None = None
     shell_unavailable: str | None = None
+    shell_backend: str | None = None

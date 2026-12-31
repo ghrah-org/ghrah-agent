@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 from tempfile import mkdtemp
 from uuid import uuid4
@@ -27,26 +28,34 @@ from .entity.personal_chat import (
     PersonalChatFilesInputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSwitchInputDTO,
+    PersonalChatWorkspacesInputDTO,
     PersonalChatWorkspacesOutputDTO,
 )
 from .entity.room_attachments import Attachment
 from .fs_tools import WorkspaceFileScope, read
-from .personal_abilities import FILES, add_members
+from .personal_abilities import DEFAULT_SHELL, FILES, add_members, prepare_default_shell
 from .personal_directories import (
     browse_directory,
     choose,
-    describe,
-    inspect_directory,
+    group_page,
     readonly,
+    register_folder,
     resolve_mount,
     selection,
     upgrade,
 )
 from .sandbox import Availability
-from .service.personal_chat import Call
+from .service.personal_chat import Call, require_idle
 from .shell_execution import ShellCoordinator
 from .storage import transaction
-from .workspace_ability import BUNDLED_REFS, PAGED_READS, READS, REQUEST_WRITES, SHELL
+from .workspace_ability import (
+    BUNDLED_REFS,
+    PAGED_READS,
+    READS,
+    REQUEST_WRITES,
+    SHELL,
+    SHELLS,
+)
 from .workspace_file_write import file_write
 from .workspace_policy import Scope, fixed_exclusions
 from .workspace_store import bump_revision, directory_id, enable_file_policies
@@ -55,10 +64,11 @@ from .workspaces import Workspaces
 _LOG = logging.getLogger(__name__)
 
 
-def _shell_registered(db: sqlite3.Connection) -> bool:
+def _shell_registered(db: sqlite3.Connection, *, current: bool = False) -> bool:
     return (
         db.execute(
-            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='shell_requests'"
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
+            ("workspace_shell_requests" if current else "shell_requests",),
         ).fetchone()
         is not None
     )
@@ -80,8 +90,11 @@ class PersonalWorkspace:
     ) -> None:
         self.enabled = enabled
         self.shell = shell
+        self.shell_backend = (
+            shell_status.backend if shell_status and shell_status.available else None
+        )
         self.shell_unavailable = "当前组合未启用命令隔离"
-        if shell is not None and shell_status and SHELL in BUNDLED_REFS:
+        if shell is not None and shell_status and DEFAULT_SHELL in BUNDLED_REFS:
             self.shell_unavailable = None if shell_status.available else shell_status.reason
         self.db = db
         self.spaces = spaces
@@ -157,23 +170,45 @@ class PersonalWorkspace:
         """首次可用时增补精确成员。成功后不重复绑定，以免覆盖用户的撤销。"""
         if self.shell_unavailable is not None:
             return False
-        if _shell_registered(db):
+        if _shell_registered(db, current=True):
             return True
         if not db.execute("SELECT files FROM assistant_files").fetchone()[0]:
             return False
+        registered = _shell_registered(db)
         try:
-            granted = await add_members(
-                ctx, self.call, agent, [(SHELL.package, SHELL.version, SHELL.member)]
-            )
+            if registered:
+                # 等原有分支的在途命令和待批调用结束，避免替换其精确绑定。
+                rooms = self.db.execute(
+                    """SELECT DISTINCT r.room_id FROM rooms r JOIN personal_chats c USING(room_id)
+                       JOIN room_turns t USING(room_id) WHERE r.project_id=? AND r.archived=0""",
+                    (agent["project_id"],),
+                ).fetchall()
+                for room in rooms:
+                    require_idle(
+                        await self.call(
+                            ctx,
+                            "room_chat_read",
+                            {
+                                "project_id": agent["project_id"],
+                                "room_id": room[0],
+                                "summary": True,
+                            },
+                        )
+                    )
+            if not await prepare_default_shell(ctx, self.call, agent, registered=registered):
+                return False
         except SubjectError as error:
-            _LOG.warning("个人助手命令暂不可用 (%s)", error.code)
-            return False
-        if granted:
-            # 旧版本只登记 file_requests。保留其数据和写入格式，不追授历史投递。
+            _LOG.warning("个人助手命令换版暂缓 (%s)", error.code)
+            return registered
+        # 保留旧表和旧投递的审批资格。新版只接受换版后新登记的投递。
+        with transaction(db):
             db.execute(
                 "CREATE TABLE IF NOT EXISTS shell_requests(request_id TEXT PRIMARY KEY REFERENCES file_requests(request_id))"
             )
-        return granted
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS workspace_shell_requests(request_id TEXT PRIMARY KEY REFERENCES shell_requests(request_id))"
+            )
+        return True
 
     async def prepare(
         self, ctx: CallContext, address: dict, request: PersonalChatSendInputDTO
@@ -230,6 +265,11 @@ class PersonalWorkspace:
             db.execute("INSERT OR IGNORE INTO file_requests VALUES(?,?,?,?,?,?)", values)
             if shell_ready and not previous:
                 db.execute("INSERT INTO shell_requests VALUES(?)", (request.client_request_id,))
+                if _shell_registered(db, current=True):
+                    db.execute(
+                        "INSERT INTO workspace_shell_requests VALUES(?)",
+                        (request.client_request_id,),
+                    )
 
     def stage_attachments(self, address: dict, request: PersonalChatSendInputDTO) -> None:
         """在模型与收件人就绪后按本次投递授权复制选中的成品。"""
@@ -267,40 +307,24 @@ class PersonalWorkspace:
         return None
 
     def workspaces(
-        self,
-        project: str | None,
-        branch: str | None,
-        path: str | None,
-        browse: str | None = None,
+        self, project: str | None, branch: str | None, request: PersonalChatWorkspacesInputDTO
     ) -> PersonalChatWorkspacesOutputDTO:
-        """草稿只验证路径，不创建项目、目录或挂载。"""
-        current = ChatWorkspace(0, "助手文件", None, "default", True)
-        browse_dir: str | None = None
-        browse_parent: str | None = None
-        browse_entries: tuple[str, ...] = ()
-        if browse is not None:
-            browse_dir, browse_parent, browse_entries = browse_directory(self.spaces, browse)
-        if project:
-            with self.spaces.open(project) as db:
-                upgrade(db)
-                if db.execute("PRAGMA user_version").fetchone()[0] == 6:
-                    if branch:
-                        current = describe(self.spaces, db, branch)
-                    recent = []
-                    for row in db.execute("""SELECT path FROM mounts WHERE workspace_id !=
-                            (SELECT workspace_id FROM assistant_files) ORDER BY last_selected DESC,rowid DESC LIMIT 8"""):
-                        if sum(len(p.encode()) for p in recent) + len(row[0].encode()) <= 8000:
-                            recent.append(row[0])
-                    candidate = (
-                        inspect_directory(self.spaces, path, db) if path is not None else None
-                    )
-                    return PersonalChatWorkspacesOutputDTO(
-                        current, tuple(recent), candidate, browse_dir, browse_parent, browse_entries
-                    )
-        candidate = inspect_directory(self.spaces, path) if path is not None else None
-        return PersonalChatWorkspacesOutputDTO(
-            current, (), candidate, browse_dir, browse_parent, browse_entries
+        """批量读取侧栏归属，并按需列举本机可见子目录。查询和草稿检查均不登记目录。"""
+        page = group_page(self.db, self.spaces, project, branch, request)
+        if request.browse is None:
+            return page
+        browse_dir, browse_parent, browse_entries = browse_directory(self.spaces, request.browse)
+        return replace(
+            page,
+            browse_dir=browse_dir,
+            browse_parent=browse_parent,
+            browse_entries=browse_entries,
         )
+
+    def register(self, project: str, request: PersonalChatSwitchInputDTO) -> ChatWorkspace:
+        """只登记新对话的默认选择，不改已有分支或助手的权限。"""
+        with self.spaces.open(project, writable=True) as db, transaction(db):
+            return register_folder(self.spaces, db, self.root, request)
 
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace:
         """核对同一分支的原修订，再更新对话范围。"""
@@ -346,11 +370,11 @@ class PersonalWorkspace:
             pass
 
     def shell_scope(self, call: HostCall, project: str) -> Scope:
-        """只向这次待审批命令提供当前投递的单个目录，不继承项目显式根。"""
-        if call.ref != SHELL or self.shell_unavailable is not None:
+        """只向这次命令提供当前投递的单个目录，不继承项目显式根。"""
+        if call.ref not in SHELLS or self.shell_unavailable is not None:
             raise SubjectError("SANDBOX_UNAVAILABLE", self.shell_unavailable or "私聊未开放此操作")
         files = self._scope(call, project)
-        working = call.arguments.get("working_dir")
+        working = None if call.ref == SHELL else call.arguments.get("working_dir")
         if working is not None and (not isinstance(working, str) or not working):
             raise SubjectError("INVALID_ARGUMENT", "单次工作目录无效")
         requested = files.cwd / (working or ".")
@@ -373,7 +397,8 @@ class PersonalWorkspace:
     def _scope(self, call: HostCall, project: str) -> WorkspaceFileScope:
         address = call.address
         if not self.enabled or (
-            call.ref != SHELL and (call.ref.package, call.ref.version, call.ref.member) not in FILES
+            call.ref not in SHELLS
+            and (call.ref.package, call.ref.version, call.ref.member) not in FILES
         ):
             raise SubjectError("ACCESS_DENIED", "私聊未开放此操作")
         origin = self.db.execute(
@@ -414,13 +439,20 @@ class PersonalWorkspace:
                 ),
             ).fetchone():
                 raise SubjectError("ACCESS_DENIED", "本次投递的工作区授权已失效")
-            if call.ref == SHELL and not (
+            if call.ref in SHELLS and not (
                 _shell_registered(db)
                 and db.execute(
                     "SELECT 1 FROM shell_requests WHERE request_id=?", (origin[0],)
                 ).fetchone()
             ):
-                raise SubjectError("ACCESS_DENIED", "本次投递未登记命令审批")
+                raise SubjectError("ACCESS_DENIED", "本次投递未登记命令权限")
+            if call.ref == SHELL and not (
+                _shell_registered(db, current=True)
+                and db.execute(
+                    "SELECT 1 FROM workspace_shell_requests WHERE request_id=?", (origin[0],)
+                ).fetchone()
+            ):
+                raise SubjectError("ACCESS_DENIED", "原投递没有工作区命令权限")
             path = Path(mount["path"])
             read_only = readonly(mount, limits)
             return WorkspaceFileScope(
@@ -549,6 +581,7 @@ class PersonalWorkspace:
                     items,
                     rows[19]["seq"] if len(rows) > 20 else None,
                     shell_unavailable=self.shell_unavailable,
+                    shell_backend=self.shell_backend,
                 )
             if not rows:
                 raise SubjectError("NOT_FOUND", "没有此文件回执")
@@ -577,4 +610,5 @@ class PersonalWorkspace:
                 data=base64.b64encode(block).decode("ascii"),
                 next_offset=end if end < len(content) else None,
                 shell_unavailable=self.shell_unavailable,
+                shell_backend=self.shell_backend,
             )

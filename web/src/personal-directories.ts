@@ -4,12 +4,12 @@
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { computed, h, onUnmounted, ref, shallowRef, type Ref } from "vue";
 import { managementApi } from "./api.ts";
-import { directoryGrant, workspace, type Chat, type ChatWorkspace, type DirectoryGrant } from "./personal-data.ts";
+import { directoryGrant, preset, workspace, type Chat, type ChatWorkspace, type DirectoryGrant, type Preset } from "./personal-data.ts";
 import { object } from "./room/attachment-data.ts";
 
 const assistant: ChatWorkspace = { name: "选择项目", revision: 0, access: "default", path: null, available: true };
 
-function folderIcon() {
+export function folderIcon() {
   return h("svg", { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
     "stroke-width": 1.7, "stroke-linejoin": "round", "aria-hidden": "true" }, [
     h("path", { d: "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18" }),
@@ -42,13 +42,22 @@ function problem(e: unknown) {
 }
 
 export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null>, waiting: Ref<boolean>,
-  changed: () => void) {
+  changed: () => void, sidebar?: {
+    locate(chat: Chat, item: ChatWorkspace): void;
+    remember(directory: DirectoryGrant, revision: number): void;
+    preset(path: string): Preset | undefined;
+    refresh(): void;
+    registered(dir: DirectoryGrant, revision: number, start: boolean): void;
+  }) {
   const api = managementApi(host);
   const dialog = ref<HTMLDialogElement>();
   const recent = shallowRef<string[]>([]);
   const selected = shallowRef(assistant);
   const draft = shallowRef<DirectoryGrant>();
   const candidate = shallowRef<DirectoryGrant>();
+  const inspected = shallowRef<Preset>();
+  const registering = ref(false);
+  const editing = ref(false);
   const write = ref(false);
   const path = ref("");
   const error = ref("");
@@ -83,6 +92,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
         throw new TypeError();
       }
       selected.value = workspace(data.current);
+      if (chat.value) sidebar?.locate(chat.value, selected.value);
       recent.value = data.recent;
       enabled.value = true;
     } catch (e) {
@@ -99,6 +109,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
     life.abort();
     life = new AbortController();
     dialog.value?.close();
+    registering.value = editing.value = false;
     selected.value = assistant;
     draft.value = directory;
     recent.value = [];
@@ -109,13 +120,16 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
     void load();
   }
 
-  function open() {
-    if (failed.value) { void load(); return; }
-    path.value = current.value.path ?? "";
+  function open(register = false, folder?: string) {
+    if (failed.value && !register) { void load(); return; }
+    registering.value = register;
+    editing.value = !!folder && !!sidebar?.preset(folder);
+    path.value = folder ?? "";
     candidate.value = undefined;
     browsing.value = false;
     error.value = "";
     dialog.value?.showModal();
+    if (folder) void inspect(folder);
   }
 
   async function browseFolder(target = "") {
@@ -147,8 +161,8 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
     return base.endsWith("/") || base.endsWith("\\") ? base + child : base + "/" + child;
   }
 
-  async function inspect(value?: string) {
-    if (checking.value || applying.value || waiting.value) return;
+  async function inspect(value?: string, permissions = false) {
+    if (checking.value || applying.value || (!registering.value && waiting.value)) return;
     const { signal } = life;
     checking.value = true;
     error.value = "";
@@ -164,17 +178,25 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
       }
       path.value = value;
       const data = await api.call("personal-chat-workspaces", {
-        chat_id: chat.value?.chat_id ?? null, path: path.value,
+        chat_id: registering.value ? null : chat.value?.chat_id ?? null, path: path.value,
       }, signal);
       if (signal.aborted || !dialog.value?.open) return;
       if (!object(data) || !directoryGrant(data.candidate)) throw new TypeError();
-      if (chat.value && workspace(data.current).revision !== selected.value.revision) {
+      if (!registering.value && chat.value && workspace(data.current).revision !== selected.value.revision) {
         await load();
         throw { code: "REVISION_CONFLICT" };
       }
-      candidate.value = data.candidate;
+      const dir = data.candidate;
+      const same = !registering.value && dir.path === current.value.path && current.value.available;
+      if (same && !permissions) { dialog.value.close(); return; }
+      const entry = Array.isArray(data.presets) ? data.presets.find(p => preset(p) && p.directory.path === dir.path) : undefined;
+      inspected.value = entry;
+      if (entry) sidebar?.remember(entry.directory, entry.revision);
+      const previous = inspected.value?.directory;
+      candidate.value = dir;
       browsing.value = false;
-      write.value = false;
+      write.value = dir.write && (same ? current.value.access === "write"
+        : previous?.token === dir.token && previous.write);
     } catch (e) {
       if (!signal.aborted) error.value = problem(e);
     } finally {
@@ -183,17 +205,35 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
   }
 
   async function apply(revoke = false) {
-    if (applying.value || checking.value || loading.value || (!revoke && waiting.value)) return;
+    if (applying.value || checking.value || loading.value || (!registering.value && !revoke && waiting.value)) return;
     const { signal } = life;
     const directory = candidate.value ? { ...candidate.value, write: write.value } : undefined;
     applying.value = true;
     error.value = "";
     try {
+      if (registering.value && directory && sidebar) {
+        const previous = inspected.value;
+        if (previous && previous.directory.token === directory.token && previous.directory.write === directory.write) {
+          dialog.value?.close();
+          sidebar.registered(directory, previous.revision, !editing.value);
+          return;
+        }
+        const result = workspace(await api.call("personal-chat-switch", { chat_id: null, register: true,
+          expected_revision: previous?.revision ?? 0, directory }, signal));
+        if (signal.aborted) return;
+        if (result.path !== directory.path || result.access !== (directory.write ? "write" : "read")) throw new TypeError();
+        dialog.value?.close();
+        sidebar.registered(directory, result.revision, !editing.value);
+        return;
+      }
       if (chat.value) {
+        if (directory && directory.path === selected.value.path && selected.value.available
+          && directory.write === (selected.value.access === "write")) { dialog.value?.close(); return; }
         const result = await api.call("personal-chat-switch", { chat_id: chat.value.chat_id,
           expected_revision: selected.value.revision, directory: directory ?? null, revoke }, signal);
         if (signal.aborted) return;
         selected.value = workspace(result);
+        sidebar?.locate(chat.value, selected.value);
         if (directory) recent.value = [directory.path, ...recent.value.filter(p => p !== directory.path)].slice(0, 8);
       } else draft.value = directory;
       dialog.value?.close();
@@ -202,13 +242,14 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
       if (signal.aborted) return;
       error.value = problem(e);
       candidate.value = undefined;
+      if (registering.value) sidebar?.refresh();
       if (chat.value) await load();
     } finally {
       if (!signal.aborted) applying.value = false;
     }
   }
 
-  function statusBar(disabled: boolean) {
+  function statusBar(disabled = false) {
     if (!enabled.value && !draft.value) return null;
     const item = current.value;
     const isLocked = disabled || applying.value || loading.value;
@@ -226,7 +267,7 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
         "aria-description": access ? fullPath + "，" + access : fullPath,
         "aria-haspopup": "dialog",
         disabled: isLocked,
-        onClick: open,
+        onClick: () => open(),
       }, [
         folderIcon(),
         h("span", { class: "pc-path" }, h("bdi", { dir: "ltr" }, folderTitle)),
@@ -333,5 +374,5 @@ export function usePersonalDirectories(host: ObserverHost, chat: Ref<Chat | null
       ]),
     ]);
   }
-  return { draft, enabled, current, reset, load, panel, statusBar, loading, applying, failed };
+  return { draft, enabled, current, reset, load, open, panel, statusBar, loading, applying, failed };
 }

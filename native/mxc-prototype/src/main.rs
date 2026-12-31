@@ -136,10 +136,18 @@ fn run() -> Result<Value, &'static str> {
             (Some("--pwsh-compat"), None) => (policy::pwsh_compat(req)?, "pwsh-compat"),
             _ => return Err("invalid-mode"),
         };
-        let desktop = (mode == "pwsh-compat")
-            .then(desktop::Desktop::create)
-            .transpose()?;
         let mut req = req;
+        let desktop = if mode == "pwsh-compat" {
+            let v1::Containment::ProcessContainer(config) = &mut req.containment else {
+                return Err("expected-processcontainer");
+            };
+            let capability = format!("ghrahDesktop{}", uuid::Uuid::new_v4().simple());
+            let desktop = desktop::Desktop::create(&capability)?;
+            config.capabilities.push(capability);
+            Some(desktop)
+        } else {
+            None
+        };
         if let Some(d) = desktop.as_ref() {
             req.environment
                 .as_mut()

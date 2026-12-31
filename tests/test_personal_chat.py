@@ -12,9 +12,49 @@ from test_project_execution import _edition, _wait_delivery, _wait_state
 from test_project_managed_tools import _reply
 
 from ghrah_subject import storage
+from ghrah_subject.adapters.persistence.personal import PersonalStore
+from ghrah_subject.entity.personal_chat import PersonalChatListInputDTO
 
 LIST = "project/personal-chat-list"
 SEND = "project/personal-chat-send"
+
+
+def test_personal_chat_search_and_pagination():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+            CREATE TABLE personal_assistant AS SELECT 1 project_id, 2 agent_id;
+            CREATE TABLE project_agents AS SELECT 2 agent_id, '小九' name;
+            CREATE TABLE rooms(room_id, name, archived, project_id DEFAULT 1, revision DEFAULT 1);
+            CREATE TABLE personal_chats AS SELECT NULL chat_id, NULL room_id, 3 branch_id, 'm' endpoint;
+            CREATE TABLE personal_sends(seq, chat_id, request_id);
+            CREATE TABLE room_turns(room_id, client_request_id, delivery_id, branch_id, agent_id);
+        """)
+        for i in range(1, 36):
+            title = {1: "ABC%_报告", 2: "abc存档", 3: "置顶"}.get(i, "同名")
+            db.execute("INSERT INTO rooms VALUES(?,?,?,1,1)", (i, title, i == 2))
+            db.execute("INSERT INTO personal_chats VALUES(?,?,3,'m')", (str(i), i))
+            db.execute("INSERT INTO personal_sends VALUES(?,?,?)", (i, str(i), i))
+            db.execute("INSERT INTO room_turns VALUES(?,?,?,3,2)", (i, i, i if i < 35 else None))
+        store = PersonalStore(db)
+
+        def ids(**kwargs):
+            page = store.recent(PersonalChatListInputDTO(**kwargs))
+            result = [int(c.chat_id) for c in page.items]
+            if page.next_before:
+                assert len(result) == 30
+                more = store.recent(PersonalChatListInputDTO(before=page.next_before, **kwargs))
+                assert more.next_before is None
+                result.extend(int(c.chat_id) for c in more.items)
+            return result
+
+        assert ids() == [*range(34, 2, -1), 1]
+        assert ids(order="oldest") == [1, *range(3, 35)]
+        assert ids(order="title", archived=None) == [1, 2, *range(34, 3, -1), 3]
+        assert ids(query="同名", order="title") == list(range(34, 3, -1))
+        assert ids(query=" abc%_ ") == [1]
+        assert ids(query="ABC", archived=True) == [2]
+        assert ids(query="ABC", archived=None) == [2, 1]
+        assert ids(chat_id="2") == [2]
 
 
 async def test_personal_chat_first_send(tmp_path):
@@ -22,7 +62,12 @@ async def test_personal_chat_first_send(tmp_path):
 
     async def infer(request):
         body = await request.json()
-        assert {t["function"]["name"] for t in body["tools"]} == {"search_skills", "load_skill"}
+        assert {t["function"]["name"] for t in body["tools"]} == {
+            "search_skills",
+            "load_skill",
+            "ask",
+            "read_payload",
+        }
         calls.append(
             (
                 body["model"],
@@ -102,6 +147,8 @@ async def test_personal_chat_first_send(tmp_path):
             )
             await completed(second)
             assert second["project_id"] == ack["project_id"] and second["room_id"] != ack["room_id"]
+            result = await call(LIST, {"archived": None, "order": "oldest", "query": "好"})
+            assert [c["title"] for c in result["items"]] == ["你好"]
             agents = await call("project/project-agent-list", {"project_id": ack["project_id"]})
             assert [a["agent_id"] for a in agents["items"]] == [member["agent_id"]]
         async with _edition(manifest, {}) as call:

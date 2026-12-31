@@ -178,7 +178,21 @@ async def test_subject_hosts_share_one_publisher(tmp_path, monkeypatch):
             assert await send(FIRST) == {"error": "TOOL_UNAVAILABLE"}
             await notes(SECOND)
             if shell:
-                key, turn, prompt = await send(SHELL, {"command": "pwd"}, pause=True)
+                direct = await send(SHELL, {"command": "pwd"})
+                assert direct["stdout"].strip() == str(workspace)
+                assert direct["receipt"]["actual"]["write_roots"] == []
+                extra = tmp_path / "extra"
+                extra.mkdir()
+                key, turn, prompt = await send(
+                    SHELL,
+                    {
+                        "command": "pwd",
+                        "working_dir": str(extra),
+                        "request_reason": "读取额外目录",
+                    },
+                    pause=True,
+                )
+                assert prompt["cwd"] == str(extra) and prompt["write_roots"] == []
             await change("withdraw", 5)
             if shell:
                 await call(

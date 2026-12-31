@@ -17,7 +17,12 @@ export interface Chat {
   running?: boolean;
   updated_at?: string | null;
 }
-export type DirectoryGrant = { path: string; token: string; write: boolean };
+export type DirectoryGrant = { path: string; token: string; write: boolean; preset_revision?: number | null };
+export type Preset = { directory: DirectoryGrant; revision: number };
+export function preset(value: unknown): value is Preset {
+  return object(value) && directoryGrant(value.directory) && typeof value.revision === "number"
+    && Number.isSafeInteger(value.revision) && value.revision > 0;
+}
 export type ChatWorkspace = {
   name: string;
   revision: number;
@@ -28,6 +33,8 @@ export type ChatWorkspace = {
 
 export function directoryGrant(value: unknown): value is DirectoryGrant {
   return object(value) && typeof value.path === "string" && !!value.path
+    && (value.preset_revision == null || (typeof value.preset_revision === "number"
+      && Number.isSafeInteger(value.preset_revision) && value.preset_revision > 0))
     && typeof value.token === "string" && /^[a-f0-9]{64}$/.test(value.token) && typeof value.write === "boolean";
 }
 
@@ -62,6 +69,19 @@ export type Send = {
 
 export function newId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+export function formatRelativeAge(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 60) return "刚刚";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h`;
+  return `${Math.floor(diffHour / 24)}d`;
 }
 
 const valid = (id: unknown): id is string => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
@@ -160,6 +180,14 @@ export function restoreDraft(raw: string | null, current: Chat | null) {
   return empty;
 }
 
+/** 兼容旧版只有草稿、没有选中记录的页面。发送结果未确认时保留原请求。 */
+export function openingSelection(saved: string | null, draft: ReturnType<typeof restoreDraft>) {
+  if (saved === "new" || (saved && /^new-[a-f0-9]{64}$/.test(saved))) return { draftId: saved, resume: false };
+  const chatId = valid(saved) ? saved : null;
+  const resume = !draft.attempt && (!!chatId || !(draft.text || draft.attachments || draft.directory || draft.endpoint));
+  return { draftId: "new", chatId, resume };
+}
+
 /** 仅为新草稿预选唯一可用模型，不替换旧会话或待核对的发送目标。 */
 export function draftEndpoint(options: readonly string[], selected: string, attempt: Send | null) {
   if (attempt?.mode === "new") return attempt.endpoint;
@@ -203,7 +231,8 @@ export function filePage(value: unknown, before: number | null = null) {
   const unavailable = value.shell_unavailable;
   if (unavailable != null && typeof unavailable !== "string") throw new TypeError("无法读取命令隔离状态");
   return { workspace: value.workspace, skill: value.skill, items: value.items, next: value.next_before,
-    shellUnavailable: unavailable ?? null };
+    shellUnavailable: unavailable ?? null,
+    powershellCompat: !unavailable && value.shell_backend === "mxc-windows-pwsh-compat" };
 }
 
 export async function readArtifact(file: Artifact, fetchBlock: (offset: number) => Promise<unknown>) {

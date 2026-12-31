@@ -4,7 +4,7 @@
 
 import type { ObserverHost } from "@ghrah/observer-web/host";
 import { defineComponent, h, onMounted, onUnmounted, ref, toRef, watch, type PropType } from "vue";
-import { avatar } from "./personal-art.ts";
+import avatar from "./icons/project.svg";
 import type { Chat } from "./personal-data.ts";
 import { usePersonalHistory } from "./personal-history.ts";
 import { RoomCard } from "./room/room-card.ts";
@@ -63,7 +63,7 @@ export const PersonalSplitPane = defineComponent({
       } catch { /* ignore */ }
     }
 
-    function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
+    function face() { return h("img", { class: "pc-avatar", src: avatar, alt: "", draggable: false }); }
 
     function renderTurn(t: (typeof history.turns.value)[number], keyPrefix: string) {
       const card = turnCard(t, props.assistantName);

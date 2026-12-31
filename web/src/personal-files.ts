@@ -105,7 +105,13 @@ export function usePersonalFiles(host: ObserverHost, current: Ref<Chat | null>, 
       ]));
   }
 
-  const shellUnavailable = computed(() => page.value?.shellUnavailable ?? null);
+  const shellUnavailable = computed(() => {
+    const p = page.value;
+    if (!p) return null;
+    if (p.shellUnavailable) return p.shellUnavailable;
+    if (p.powershellCompat) return "PowerShell 兼容模式 · 桌面隐私隔离有限，请仅运行可信项目";
+    return null;
+  });
 
   function status(showName: boolean) {
     if (failed.value) return h("button", { class: "pc-place", onClick: () => refresh() }, "文件暂不可用 · 重试");

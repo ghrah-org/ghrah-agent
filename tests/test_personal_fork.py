@@ -16,6 +16,7 @@ from ghrah_subject.entity.personal_chat import (
     Conversation,
     PersonalChatDeleteInputDTO,
     PersonalChatForkInputDTO,
+    PersonalChatListInputDTO,
     PersonalChatSendInputDTO,
 )
 from ghrah_subject.personal_directories import browse_directory
@@ -117,7 +118,7 @@ def test_personal_chat_fork_and_subsequent_send_reserve() -> None:
             return {"ok": True}
         raise AssertionError(f"unexpected action {action}")
 
-    service = PersonalChat(store, fake_call, asyncio.Lock(), skills=None)  # type: ignore[arg-type]
+    service = PersonalChat(store, fake_call, asyncio.Lock(), abilities=None)  # type: ignore[arg-type]
     service.fork_enabled = True
     ctx = CallContext(principal="observer", resource="/project", invocation_id="inv1", deadline=None)
     out = asyncio.run(
@@ -131,7 +132,7 @@ def test_personal_chat_fork_and_subsequent_send_reserve() -> None:
     assert out.value.title == "原对话（分叉）"
 
     # 分叉会话立即出现在最近对话顶部且标记 forked=True
-    listing = service.recent(None, False, None)
+    listing = service.recent(PersonalChatListInputDTO())
     assert listing.fork_enabled is True
     assert [c.chat_id for c in listing.items] == [new_chat_id, ids["chat_id"]]
     assert listing.items[0].forked is True
@@ -182,9 +183,9 @@ def test_personal_chat_recent_live_enriches_running_and_updated_at() -> None:
             }
         raise AssertionError(f"unexpected action {action}")
 
-    service = PersonalChat(store, fake_call, asyncio.Lock(), skills=None)  # type: ignore[arg-type]
+    service = PersonalChat(store, fake_call, asyncio.Lock(), abilities=None)  # type: ignore[arg-type]
     ctx = CallContext(principal="observer", resource="/project", invocation_id="inv2", deadline=None)
-    page = asyncio.run(service.recent_live(ctx, None, False, None))
+    page = asyncio.run(service.recent_live(ctx, PersonalChatListInputDTO()))
     assert len(page.items) == 1
     assert page.items[0].running is True
     assert page.items[0].updated_at == "2026-12-30T08:00:00Z"
@@ -231,21 +232,21 @@ def test_personal_chat_delete_blocks_running_and_removes_idle() -> None:
             return {"room_id": args["room_id"], "archived": True, "revision": 1}
         raise AssertionError(f"unexpected action {action}")
 
-    service = PersonalChat(store, fake_call, asyncio.Lock(), skills=None)  # type: ignore[arg-type]
+    service = PersonalChat(store, fake_call, asyncio.Lock(), abilities=None)  # type: ignore[arg-type]
     ctx = CallContext(principal="observer", resource="/project", invocation_id="inv3", deadline=None)
 
     with pytest.raises(SubjectError) as exc:
         asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
     assert exc.value.code == "CHAT_BUSY"
-    assert len(service.recent(None, False, None).items) == 1
+    assert len(service.recent(PersonalChatListInputDTO()).items) == 1
 
     running_flag["busy"] = False
     out = asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
     assert out.changed is True
     assert out.value.chat_id == ids["chat_id"]
     assert len(archived_calls) == 1
-    assert service.recent(None, False, None).items == ()
-    assert service.recent(None, True, None).items == ()
+    assert service.recent(PersonalChatListInputDTO()).items == ()
+    assert service.recent(PersonalChatListInputDTO(archived=True)).items == ()
 
     again = asyncio.run(service.delete(ctx, PersonalChatDeleteInputDTO(ids["chat_id"])))
     assert again.changed is False

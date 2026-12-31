@@ -26,6 +26,7 @@ from ..entity.personal_chat import (
     PersonalChatFilesOutputDTO,
     PersonalChatForkInputDTO,
     PersonalChatForkOutputDTO,
+    PersonalChatListInputDTO,
     PersonalChatListOutputDTO,
     PersonalChatSendInputDTO,
     PersonalChatSendOutputDTO,
@@ -46,12 +47,13 @@ from ..entity.template_config import is_endpoint_name
 type Call = Callable[[CallContext, str, dict], Awaitable[dict]]
 
 
-class Skills(Protocol):
+class Abilities(Protocol):
     async def page(self, ctx: CallContext, agent: dict) -> SkillPage: ...
     async def change(
         self, ctx: CallContext, agent: dict, request: PersonalChatSkillSetInputDTO
     ) -> bool: ...
-    async def prepare(self, ctx: CallContext, agent: dict) -> None: ...
+    async def prepare_ask(self, ctx: CallContext, agent: dict) -> None: ...
+    async def prepare_skills(self, ctx: CallContext, agent: dict) -> None: ...
     async def available(self, ctx: CallContext, agent: dict) -> bool: ...
 
 
@@ -64,12 +66,9 @@ class Documents(Protocol):
         self, project: str, room: str, delivery: str, item: Attachment
     ) -> str | None: ...
     def workspaces(
-        self,
-        project: str | None,
-        branch: str | None,
-        path: str | None,
-        browse: str | None = None,
+        self, project: str | None, branch: str | None, request: PersonalChatWorkspacesInputDTO
     ) -> PersonalChatWorkspacesOutputDTO: ...
+    def register(self, project: str, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     async def switch(self, address: dict, request: PersonalChatSwitchInputDTO) -> ChatWorkspace: ...
     def inherit_branch(self, project: str, source_branch: str, target_branch: str) -> None: ...
     def files(self, request: PersonalChatFilesInputDTO) -> ArtifactPage: ...
@@ -79,9 +78,7 @@ class Store(Protocol):
     def reserve_assistant(self) -> bool: ...
     def setup_done(self, agent_id: str, step: str) -> bool: ...
     def finish_setup(self, agent_id: str, step: str) -> None: ...
-    def recent(
-        self, before: int | None, archived: bool, chat_id: str | None
-    ) -> PersonalChatListOutputDTO: ...
+    def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO: ...
     def draft(self, chat_id: str, title: str) -> Conversation: ...
     def attachment(self, chat_id: str, attachment_id: str) -> Attachment: ...
     def receipt(self, req: PersonalChatSendInputDTO) -> Accepted | None: ...
@@ -103,8 +100,11 @@ def require_idle(page: dict) -> None:
 
 
 class PersonalChat:
-    def __init__(self, store: Store, call: Call, lifecycle: asyncio.Lock, skills: Skills) -> None:
-        self.skills = skills
+    def __init__(
+        self, store: Store, call: Call, lifecycle: asyncio.Lock, abilities: Abilities
+    ) -> None:
+        self.abilities = abilities
+        self.ask_enabled = False
         self.documents: Documents | None = None
         self.directory_selection = False
         self.attachments_enabled = False
@@ -115,26 +115,27 @@ class PersonalChat:
         self.lifecycle = lifecycle
         self._sending = asyncio.Lock()
 
-    def recent(
-        self, before: int | None, archived: bool, chat_id: str | None
-    ) -> PersonalChatListOutputDTO:
+    def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO:
         """列表查询不创建助手或发送请求。"""
+        before = request.before
+        if len(request.query) > 256:
+            raise SubjectError("INVALID_ARGUMENT", "搜索内容过长")
         if before is not None and not 0 < before < 2**63:
             raise SubjectError("INVALID_ARGUMENT", "会话游标无效")
-        if chat_id is not None:
-            resource_id(chat_id)
+        if request.chat_id is not None:
+            resource_id(request.chat_id)
         return replace(
-            self.store.recent(before, archived, chat_id),
+            self.store.recent(request),
             attachments_enabled=self.attachments_enabled,
             skills_enabled=self.skills_enabled,
             fork_enabled=self.fork_enabled,
         )
 
     async def recent_live(
-        self, ctx: CallContext, before: int | None, archived: bool, chat_id: str | None
+        self, ctx: CallContext, request: PersonalChatListInputDTO
     ) -> PersonalChatListOutputDTO:
         """读取个人会话列表，并尽力补齐各分支实时运行态与最近活跃时间。"""
-        page = self.recent(before, archived, chat_id)
+        page = self.recent(request)
         if not page.items:
             return page
         project = self.store.personal_project()
@@ -218,7 +219,7 @@ class PersonalChat:
         if new_id == source_id:
             raise SubjectError("INVALID_ARGUMENT", "新对话标识不能与原对话相同")
         async with self._sending, self.lifecycle:
-            existing = self.store.recent(None, False, new_id).items
+            existing = self.store.recent(PersonalChatListInputDTO(chat_id=new_id)).items
             if existing:
                 return PersonalChatForkOutputDTO(existing[0], False)
             src = self._confirmed(source_id)
@@ -349,7 +350,7 @@ class PersonalChat:
         """删除一条私聊会话：若仍在运行则拒绝，否则先归档房间再移除私聊索引。"""
         chat_id = resource_id(req.chat_id)
         async with self._sending, self.lifecycle:
-            items = self.store.recent(None, False, chat_id).items
+            items = self.store.recent(PersonalChatListInputDTO(chat_id=chat_id)).items
             if not items:
                 return PersonalChatDeleteOutputDTO(DeletedChat(chat_id), False)
             chat = items[0]
@@ -406,11 +407,11 @@ class PersonalChat:
             agent = {"project_id": a.project_id, "agent_id": a.agent_id}
             steps = ("discovery", "meeting")
             pending = [step for step in steps if not self.store.setup_done(a.agent_id, step)]
-            await self.skills.prepare(ctx, agent)
+            await self.abilities.prepare_skills(ctx, agent)
             changed = not before.agent_id or any(
                 self.store.setup_done(a.agent_id, step) for step in pending
             )
-            return PersonalChatSkillsOutputDTO(await self.skills.page(ctx, agent), changed)
+            return PersonalChatSkillsOutputDTO(await self.abilities.page(ctx, agent), changed)
 
     async def set_skill(
         self, ctx: CallContext, request: PersonalChatSkillSetInputDTO
@@ -423,7 +424,7 @@ class PersonalChat:
             if not a or not a.agent_id:
                 raise SubjectError("REVISION_CONFLICT", "请先打开技能列表")
             agent = {"project_id": a.project_id, "agent_id": a.agent_id}
-            changed = await self.skills.change(ctx, agent, request)
+            changed = await self.abilities.change(ctx, agent, request)
             return PersonalChatSkillSetOutputDTO(
                 SkillSelection(request.key, request.enabled), changed
             )
@@ -439,16 +440,17 @@ class PersonalChat:
         agent = {"project_id": assistant.project_id, "agent_id": assistant.agent_id}
         return PersonalChatFilesOutputDTO(
             workspace=page.workspace,
-            skill=await self.skills.available(ctx, agent),
+            skill=await self.abilities.available(ctx, agent),
             items=page.items,
             next_before=page.next_before,
             data=page.data,
             next_offset=page.next_offset,
             shell_unavailable=page.shell_unavailable,
+            shell_backend=page.shell_backend,
         )
 
     def _confirmed(self, chat_id: str) -> Conversation:
-        if not self.recent(None, False, chat_id).items:
+        if not self.recent(PersonalChatListInputDTO(chat_id=chat_id)).items:
             raise SubjectError("NOT_FOUND", "没有此对话")
         return self.store.chat(chat_id)
 
@@ -459,9 +461,7 @@ class PersonalChat:
         if not self.documents or not self.directory_selection:
             raise SubjectError("NOT_SUPPORTED", "当前组合未启用工作区选择")
         branch = self._confirmed(request.chat_id).branch_id if request.chat_id is not None else None
-        return self.documents.workspaces(
-            self.store.personal_project(), branch, request.path, request.browse
-        )
+        return self.documents.workspaces(self.store.personal_project(), branch, request)
 
     async def switch(
         self, ctx: CallContext, request: PersonalChatSwitchInputDTO
@@ -470,6 +470,15 @@ class PersonalChat:
         if not self.documents or not self.directory_selection:
             raise SubjectError("NOT_SUPPORTED", "当前组合未启用工作区选择")
         async with self._sending, self.lifecycle:
+            if request.register:
+                if request.chat_id is not None or request.revoke or not request.directory:
+                    raise SubjectError("INVALID_ARGUMENT", "登记工作区不能修改对话")
+                self.store.reserve_assistant()
+                assistant = await self._project(ctx)
+                result = self.documents.register(resource_id(assistant.project_id), request)
+                return PersonalChatSwitchOutputDTO(result, True)
+            if request.chat_id is None:
+                raise SubjectError("INVALID_ARGUMENT", "缺少对话标识")
             chat = self._confirmed(request.chat_id)
             assistant = self.store.assistant()
             self.store.membership(chat, assistant)
@@ -722,11 +731,16 @@ class PersonalChat:
             if (req.directory or req.workspace_revision) and not self.directory_selection:
                 raise SubjectError("ACCESS_DENIED", "未启用工作区选择")
             if req.directory:
-                candidate = self.workspaces(
-                    PersonalChatWorkspacesInputDTO(path=req.directory.path)
-                ).candidate
+                page = self.workspaces(PersonalChatWorkspacesInputDTO(path=req.directory.path))
+                candidate = page.candidate
                 if not candidate or candidate.token != req.directory.token:
                     raise SubjectError("WORKSPACE_UNAVAILABLE", "目录已改变，请重新核对")
+                if req.directory.preset_revision is not None and not any(
+                    preset.revision == req.directory.preset_revision
+                    and preset.directory == replace(req.directory, preset_revision=None)
+                    for preset in page.presets
+                ):
+                    raise SubjectError("REVISION_CONFLICT", "工作区的新会话权限已改变")
                 if req.directory.write and not candidate.write:
                     raise SubjectError("ACCESS_DENIED", "此目录只读")
             cursor = None
@@ -744,9 +758,10 @@ class PersonalChat:
                 address = chat.address(a)
                 async with self.lifecycle:
                     self.store.membership(chat, a)
-                    await self.skills.prepare(
-                        ctx, {"project_id": a.project_id, "agent_id": a.agent_id}
-                    )
+                    agent = {"project_id": a.project_id, "agent_id": a.agent_id}
+                    if self.ask_enabled:
+                        await self.abilities.prepare_ask(ctx, agent)
+                    await self.abilities.prepare_skills(ctx, agent)
                     if self.documents is not None:
                         await self.documents.prepare(ctx, address, req)
                     if req.mode == "new":

@@ -110,6 +110,7 @@ export function turnCard(
   });
   const turn: TurnCardView = {
     turn_id: row.turn_id, agent_name: name, branch_id: row.branch_id,
+    awaitingAnswer: !!row.human_input && "questions" in row.human_input,
     status, turn_index: Number(row.sequence), opened_at: row.submitted_at ?? "",
     ...(status === "waiting_human_input" ? { waiting_label: waitingLabelOf(row) } : {}),
     abort_reason: row.error && (attachmentErrors[row.error] ?? turnControlErrors[row.error] ?? toolErrors[row.error] ?? row.error), stats: {

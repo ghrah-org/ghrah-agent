@@ -217,6 +217,7 @@ class BubblewrapSandbox:
     """用固定的运行时、环境白名单和私有临时目录执行一次非交互进程。"""
 
     backend = "bubblewrap"
+    shell_program = ("/bin/sh", "-c")
 
     async def probe(self) -> Availability:
         """检查 Bubblewrap 是否存在，实际启动仍可能失败。"""

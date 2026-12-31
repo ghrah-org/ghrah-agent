@@ -47,6 +47,7 @@ from .project_agents import COLLECTION, MEMBER, USAGE, AgentControl, ProjectAgen
 from .projects import Projects
 from .routing.actions import Action
 from .routing.dispatch import Dispatcher
+from .sandbox import default_sandbox
 from .service.personal_chat import require_idle
 from .service.room_attachments.commands import RoomAttachmentCommands
 from .storage import SubjectError, Write
@@ -270,7 +271,7 @@ class ProjectProtocol:
         self.workspaces = Workspaces(db, protected, project_data_root=project_data_root)
         self._workspace_preview = workspace_preview.WorkspacePreview(self.workspaces)
         runs = WorkspaceRuns(self.workspaces, can_attach=can_attach)
-        effects = WorkspaceEffects(runs, shell_timeout)
+        effects = WorkspaceEffects(runs, shell_timeout, sandbox=default_sandbox(data_dir))
         self.workspace_effects = effects
         self._agents = AgentStore(db)
         self.agent_deletions: AgentDeletions | None = None

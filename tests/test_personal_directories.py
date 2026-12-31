@@ -236,3 +236,132 @@ def test_v5_workspace_keeps_requests_and_independent_mount_revisions(tmp_path):
             right, _ = resolve_mount(spaces, db, "right")
             assert (left["mount_revision"], left["chat_revision"]) == (2, 0)
             assert (right["mount_revision"], right["chat_revision"]) == (3, 1)
+
+
+async def test_switch_while_writing(tmp_path):
+    """甲等待模型调用写工具时，拒绝切换甲，切换乙仍允许甲按原修订写入。"""
+    import asyncio
+
+    started = asyncio.Event()
+    resume = asyncio.Event()
+    observed = {}
+    infer = model(observed)
+
+    async def delayed(request):
+        body = await request.json()
+        if any(m.get("content") == "保存进行中" for m in body["messages"]):
+            started.set()
+            await resume.wait()
+        return await infer(request)
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", delayed)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        manifest = setup_directories(tmp_path, runner.addresses[0][1])
+        database = tmp_path / "core/core.sqlite3"
+        a, b = ({"chat_id": letter * 32} for letter in "ab")
+        left, right = tmp_path / "资料甲", tmp_path / "资料乙"
+        async with _edition(manifest, {}) as call:
+            first = (await call(WORKSPACES, {"path": str(left)}))["candidate"]
+            second = (await call(WORKSPACES, {"path": str(right)}))["candidate"]
+            common = {"endpoint": "fixture-model", "mode": "new"}
+            other = await call(SEND, dict(**common, **b, text="读取乙", client_request_id="other"))
+            await _wait_delivery(database, other["delivery_id"], "completed")
+            pending = await call(
+                SEND,
+                dict(**common, **a, text="保存进行中", client_request_id="active", directory=first),
+            )
+            try:
+                await asyncio.wait_for(started.wait(), 6)
+                await call(
+                    SWITCH,
+                    dict(**a, directory=second, expected_revision=1),
+                    expected_error="CHAT_BUSY",
+                )
+                await call(SWITCH, dict(**b, directory=second, expected_revision=0))
+                current = (await call(WORKSPACES, a))["current"]
+                assert current["revision"] == 1 and current["access"] == "write"
+                assert current["path"] == str(left)
+            finally:
+                resume.set()
+            await _wait_delivery(database, pending["delivery_id"], "completed")
+            assert (left / "清单.md").read_text() == "保存进行中"
+            assert not (right / "清单.md").exists()
+    finally:
+        await runner.cleanup()
+
+
+async def test_workspace_sidebar(tmp_path):
+    """空组可持久化，组设置不改旧对话，撤权、分组和目录身份按服务端事实回读。"""
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", model({}))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        manifest = setup_directories(tmp_path, runner.addresses[0][1])
+        left = tmp_path / "资料甲"
+        chat = {"chat_id": "a" * 32}
+        query = {"after": 0, "chat_ids": [chat["chat_id"]]}
+        async with _edition(manifest, {}) as call:
+            grant = (await call(WORKSPACES, {"path": str(left)}))["candidate"]
+            register = {
+                "chat_id": None,
+                "register": True,
+                "expected_revision": 0,
+                "directory": grant,
+            }
+            await call(SWITCH, {**register, **chat}, expected_error="INVALID_ARGUMENT")
+            await call(SWITCH, register)
+            await call(SWITCH, register, expected_error="REVISION_CONFLICT")
+            page = await call(WORKSPACES, query)
+            assert page["groups"] == [] and page["presets"] == [{"directory": grant, "revision": 1}]
+            assert not (tmp_path / "workspace").exists()
+        async with _edition(manifest, {}) as call:
+            assert (await call(WORKSPACES, query))["presets"] == page["presets"]
+            ack = await call(
+                SEND,
+                dict(
+                    **chat,
+                    mode="new",
+                    text="保存甲",
+                    client_request_id="first",
+                    endpoint="fixture-model",
+                    directory={**grant, "preset_revision": 1},
+                ),
+            )
+            await _wait_delivery(tmp_path / "core/core.sqlite3", ack["delivery_id"], "completed")
+            assert (left / "清单.md").read_text() == "保存甲"
+            await call(
+                SWITCH, {**register, "expected_revision": 1, "directory": {**grant, "write": False}}
+            )
+            page = await call(WORKSPACES, query)
+            assert page["groups"] == [{**chat, "path": str(left), "revoked": False}]
+            assert not page["presets"][0]["directory"]["write"]
+            await call(
+                SEND,
+                {
+                    "chat_id": "b" * 32,
+                    "mode": "new",
+                    "text": "保存过期草稿",
+                    "client_request_id": "stale-preset",
+                    "endpoint": "fixture-model",
+                    "directory": {**grant, "preset_revision": 1},
+                },
+                expected_error="REVISION_CONFLICT",
+            )
+            assert (await call(WORKSPACES, chat))["current"]["access"] == "write"
+            await call(SWITCH, dict(**chat, revoke=True, expected_revision=1))
+            assert (await call(WORKSPACES, query))["groups"] == [
+                {**chat, "path": None, "revoked": True}
+            ]
+            left.rename(tmp_path / "原目录")
+            left.mkdir()
+            await call(
+                SWITCH, {**register, "expected_revision": 2}, expected_error="WORKSPACE_UNAVAILABLE"
+            )
+    finally:
+        await runner.cleanup()

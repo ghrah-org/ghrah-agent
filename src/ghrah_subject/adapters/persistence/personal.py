@@ -13,6 +13,7 @@ from ...entity.personal_chat import (
     Assistant,
     Chat,
     Conversation,
+    PersonalChatListInputDTO,
     PersonalChatListOutputDTO,
     PersonalChatSendInputDTO,
 )
@@ -45,24 +46,42 @@ class PersonalStore:
             ("setup_" + step, agent_id),
         )
 
-    def recent(
-        self, before: int | None, archived: bool, chat_id: str | None
-    ) -> PersonalChatListOutputDTO:
-        """按最后一条已确认发送或分叉记录的序号分页。"""
+    def recent(self, request: PersonalChatListInputDTO) -> PersonalChatListOutputDTO:
+        """先检索已确认或已分叉的会话，再以最后序号定位分页，同名时最近的排在前面。"""
         name = self.db.execute("""SELECT a.name FROM personal_assistant p
             JOIN project_agents a USING(agent_id)""").fetchone()
+        condition, ordering = {
+            "recent": ("last_seq < :cursor", "last_seq DESC"),
+            "oldest": ("last_seq > :cursor", "last_seq ASC"),
+            "title": (
+                """(title COLLATE NOCASE, -last_seq) >
+                   (SELECT title, -last_seq FROM chats WHERE last_seq=:cursor)""",
+                "title COLLATE NOCASE, last_seq DESC",
+            ),
+        }[request.order]
         rows = self.db.execute(
-            """SELECT c.chat_id,r.name,r.project_id,r.room_id,c.endpoint,r.revision,r.archived,
-                      max(s.seq),a.agent_id,c.branch_id,(c.first_request LIKE 'fork:%') AS forked
-            FROM personal_sends s JOIN personal_chats c USING(chat_id)
-            JOIN rooms r USING(room_id)
-            JOIN personal_assistant a ON a.project_id=r.project_id
-            LEFT JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
-                AND t.agent_id=a.agent_id AND t.branch_id=c.branch_id
-            WHERE c.bound=1 AND (t.delivery_id IS NOT NULL OR s.request_id='fork:' || c.chat_id)
-              AND ((? IS NULL AND r.archived=?) OR c.chat_id=?) GROUP BY c.chat_id
-            HAVING ? IS NULL OR max(s.seq) < ? ORDER BY max(s.seq) DESC LIMIT 31""",
-            (chat_id, archived, chat_id, before, before),
+            f"""WITH chats AS (
+              SELECT c.chat_id,r.name AS title,r.project_id,r.room_id,c.endpoint,r.revision,
+                     r.archived,max(s.seq) AS last_seq,a.agent_id,c.branch_id,
+                     max(CASE WHEN s.request_id='fork:' || c.chat_id THEN 1 ELSE 0 END) AS forked
+              FROM personal_sends s JOIN personal_chats c USING(chat_id)
+              JOIN rooms r USING(room_id)
+              JOIN personal_assistant a ON a.project_id=r.project_id
+              LEFT JOIN room_turns t ON t.client_request_id=s.request_id AND t.room_id=c.room_id
+                  AND t.agent_id=a.agent_id AND t.branch_id=c.branch_id
+              WHERE (t.delivery_id IS NOT NULL OR s.request_id='fork:' || c.chat_id)
+                AND (c.chat_id=:id OR (:id IS NULL AND (:archived IS NULL OR r.archived=:archived)
+                     AND (:query='' OR instr(lower(r.name),lower(:query))>0)))
+              GROUP BY c.chat_id
+            )
+            SELECT * FROM chats WHERE :cursor IS NULL OR {condition}
+            ORDER BY {ordering} LIMIT 31""",
+            {
+                "id": request.chat_id,
+                "archived": request.archived,
+                "query": request.query.strip(),
+                "cursor": request.before,
+            },
         ).fetchall()
         return PersonalChatListOutputDTO(
             name[0] if name else "小九",
@@ -293,6 +312,8 @@ def _fingerprint(req: PersonalChatSendInputDTO) -> str:
         parts.append(
             [req.workspace_revision, [folder.path, folder.token, folder.write] if folder else None]
         )
+        if folder and folder.preset_revision is not None:
+            parts.append({"preset_revision": folder.preset_revision})
     if req.attachment_ids:
         parts.append({"attachment_ids": req.attachment_ids})
     payload = json.dumps(parts, ensure_ascii=False)

@@ -5,8 +5,9 @@ import type { ObserverHost } from "@ghrah/observer-web/host";
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, renderSlot, shallowRef, watch, type PropType } from "vue";
 import { managementApi, room } from "./api.ts";
 import { readDraft, writeDraft } from "./composer/draft.ts";
-import { avatar, greeting } from "./personal-art.ts";
-import { accepted, chatList, draftEndpoint, forkedChat, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
+import avatar from "./icons/project.svg";
+import greeting from "./personal-greeting.svg";
+import { accepted, chatList, draftEndpoint, forkedChat, formatRelativeAge, newId, restoreDraft, type Chat, type Send } from "./personal-data.ts";
 import {
   PersonalApprovalMenu, readApprovalMode, shouldAutoApproveTool, shouldAutoRunDesktopPlan,
   writeApprovalMode, type ApprovalMode,
@@ -14,11 +15,12 @@ import {
 import { personalStyles } from "./personal-styles.ts";
 import { object, type Attachment } from "./room/attachment-data.ts";
 import { deliveryLabel, isTurnControlTarget, type TurnData } from "./room/turn-data.ts";
-import { personalApproval, usePersonalHistory } from "./personal-history.ts";
+import { personalApproval, personalInput, usePersonalHistory } from "./personal-history.ts";
 import { usePersonalDirectories } from "./personal-directories.ts";
 import { usePersonalFiles } from "./personal-files.ts";
 import { WorkspaceApproval } from "./room/workspace-approval.ts";
-import type { ApprovalAnswer } from "./room/human-input-data.ts";
+import { HumanInputForm } from "./room/human-input-form.ts";
+import type { ApprovalAnswer, AskAnswer } from "./room/human-input-data.ts";
 import { PersonalModelMenu } from "./personal-model-menu.ts";
 import { RoomCard, roomCardStyles } from "./room/room-card.ts";
 import { actionIcon } from "./room/card/activity.ts";
@@ -220,23 +222,11 @@ function writeUnreadIds(host: ObserverHost, ids: readonly string[]) {
   writeIdList(host, UNREAD_STORAGE_KEY, ids);
 }
 
-export function formatRelativeAge(iso: string | null | undefined, nowMs: number): string {
-  if (!iso) return "";
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-  if (diffSec < 60) return "刚刚";
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m`;
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour}h`;
-  return `${Math.floor(diffHour / 24)}d`;
-}
-
 const errors: Record<string, string> = {
   ATTACHMENT_NOT_FOUND: "此对话的附件不可用，请移除后重新添加。",
   WORKSPACE_UNAVAILABLE: "工作目录无法使用，请重新选择。消息已保留。",
   WORKSPACE_CHANGED: "工作区已经改变，请核对当前目录后再发送。",
+  PRESET_CHANGED: "新会话权限已更新。请点击左侧工作区的 ＋，核对权限后再发送。草稿已保留。",
   START_REQUIRED: "助手已停用。要重新启动并发送这条消息吗？",
   MODEL_CHANGED: "对话的模型已变更，请核对模型后再发送。",
   REVISION_CONFLICT: "对话已在其他窗口修改，请核对后重试。",
@@ -650,7 +640,7 @@ export const PersonalChat = defineComponent({
       if (c.chat_id === current.value?.chat_id) return inFlight.value || history.stopping.value;
       return !!c.running;
     }
-    const hasPendingApproval = computed(() => turns.value.some(t => !!personalApproval(t)));
+    const hasPendingApproval = computed(() => turns.value.some(t => !!personalInput(t)));
     const hasPendingDesktopPlan = computed(() => desktop.hasPendingPlan(current.value, turns.value));
     function currentActiveDeliveryId(): string | null {
       const pending = [...turns.value].reverse().find(t => t.state === "pending");
@@ -794,6 +784,7 @@ export const PersonalChat = defineComponent({
     function showList(archive: boolean) {
       directory?.abort();
       listing.value = false;
+      listError.value = false;
       archived.value = archive;
       before.value = null;
       list.value = [];
@@ -907,7 +898,7 @@ export const PersonalChat = defineComponent({
     function canSend(model: string) {
       return !folders.applying.value && !folders.loading.value && !folders.failed.value
         && (!folders.current.value.path || folders.current.value.available || !!attempt)
-        && !busy.value && !inFlight.value && !history.stopping.value && !current.value?.archived
+        && !busy.value && !inFlight.value && !history.controlling.value && !current.value?.archived
         && !history.readOnly.value && !history.failed.value && !(reading.value && !history.older.value)
         && !configuring.value && !modelError.value && !checking.value
         && !attachments.blocked.value && (!!text.value.trim() || !!attachments.ids.value.length)
@@ -1175,11 +1166,14 @@ export const PersonalChat = defineComponent({
         if (problem.value === "MODEL_CHANGED" || problem.value === "ROOM_READ_ONLY") {
           await refreshChat(problem.value);
         } else if (problem.value === "REVISION_CONFLICT" || problem.value === "WORKSPACE_UNAVAILABLE") {
-          if (problem.value === "REVISION_CONFLICT") problem.value = "WORKSPACE_CHANGED";
+          if (problem.value === "REVISION_CONFLICT") {
+            problem.value = !current.value && request.directory?.preset_revision ? "PRESET_CHANGED" : "WORKSPACE_CHANGED";
+          }
           attempt = null;
           save();
           await folders.load();
           if (current.value) files.changed();
+          else if (problem.value === "PRESET_CHANGED") showList(false);
         } else if (problem.value === "CHAT_BUSY") {
           await history.read();
         } else if (problem.value === "MODEL_UNAVAILABLE") {
@@ -1317,7 +1311,7 @@ export const PersonalChat = defineComponent({
       window.removeEventListener("keydown", onGlobalKeydown);
     });
 
-    function face() { return h("span", { class: "pc-avatar", innerHTML: avatar }); }
+    function face() { return h("img", { class: "pc-avatar", src: avatar, alt: "", draggable: false }); }
     function message(value: string | ReturnType<typeof attachments.message>, mine = false) {
       return h("div", { class: ["pc-message", mine && "pc-mine"] }, [
         !mine && face(), h("div", { class: "pc-bubble" }, value),
@@ -1325,7 +1319,7 @@ export const PersonalChat = defineComponent({
     }
     function opening() {
       return h("div", { class: "pc-greeting" }, [
-        h("div", { class: "pc-greeting-art", innerHTML: greeting }),
+        h("img", { class: "illustration", src: greeting, alt: "", draggable: false }),
         h("h2", { class: "pc-greeting-title" }, "嗨，我是" + name.value),
         h("p", { class: "pc-greeting-sub" }, "想聊点什么？也可以直接把任务发给我。"),
         !text.value && h("div", { class: "pc-prompts" }, ["整理会议记录", "一起写点东西", "制定学习计划"].map(label =>
@@ -1720,7 +1714,10 @@ export const PersonalChat = defineComponent({
                   }
                   : t;
                 const card = turnCard(displayTurn, name.value, sanitizeDesktopPreview(history.preview(t)), stepDetails.forTurn(t.turn_id));
-                const approval = personalApproval(t);
+                const request = personalInput(t);
+                const canRespond = !readOnly && t === target && history.canRespond.value
+                  && !history.controlling.value && !!request && request.expires_at * 1000 > history.now.value;
+                const inputKey = request && JSON.stringify([request.request_id, t.generation, t.instance_id]);
                 const copyText = parsedDesktop?.plan
                   ? (parsedDesktop.prose || parsedDesktop.plan.summary)
                   : (displayTurn.reply?.text ?? "");
@@ -1755,11 +1752,16 @@ export const PersonalChat = defineComponent({
                       onClick: () => void retryDesktopPlan(t),
                     }, "重试桌面规划"),
                   ]),
-                  approval && h(WorkspaceApproval, {
-                    key: approval.request_id, request: approval,
-                    canRespond: !readOnly && folders.current.value.access !== "off" && history.canRespond.value && !history.stopping.value,
-                    respond: (answer: ApprovalAnswer) => respondToApproval(t, answer),
-                  }),
+                  request && ("questions" in request
+                    ? h(HumanInputForm, {
+                        key: inputKey, request, canRespond,
+                        respond: (answers: AskAnswer[] | null) => history.respond(t, answers),
+                      })
+                    : h(WorkspaceApproval, {
+                        key: inputKey, request,
+                        canRespond: canRespond && folders.current.value.access !== "off",
+                        respond: (answer: ApprovalAnswer) => respondToApproval(t, answer),
+                      })),
                   files.cards(t.delivery_id),
                   ((copyText && !parsedDesktop?.parseError)
                     || (forkEnabled.value && !readOnly && !!t.turn_id && ["completed", "failed", "interrupted"].includes(t.state)))
@@ -1962,8 +1964,8 @@ export const PersonalChat = defineComponent({
                       }, sendIcon()),
                       h("button", {
                         type: "button", class: "pc-stop pc-icon-btn", key: "stop",
-                        "aria-label": history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
-                        title: history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                        "aria-label": history.action.value === "respond" ? "正在提交答复…" : history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
+                        title: history.action.value === "respond" ? "正在提交答复…" : history.stopping.value ? "正在停止…" : target ? "停止回复" : "等待回复…",
                         disabled: !isTurnControlTarget(target) || history.stopping.value,
                         onClick: () => target && stopCurrentTurn(target),
                       }, history.stopping.value ? spinnerIcon() : stopIcon()),
